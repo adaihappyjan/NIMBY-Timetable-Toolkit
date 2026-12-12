@@ -205,8 +205,31 @@
           <select id="ls-save" aria-label="Select save"></select>
           <button class="secondary-button" id="ls-load">Read lines</button>
             <button id="ls-refresh">Refresh saves</button>
+          <button class="secondary-button" id="tt-open" aria-controls="tt-panel" aria-expanded="false">Game tags</button>
             <button class="primary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">＋ Custom icons</button>
         </div>
+        <article class="panel" id="tt-panel" hidden>
+          <div class="ls-heading"><h3>Game tags</h3><button id="tt-read">Read tags</button><button id="tt-export" disabled>Export custom tags as JSON</button></div>
+          <p>Supports 1.19.10 and 1.20.4. Adds tags and preserves line and train assignments. Only names and hierarchy transfer between saves.</p>
+          <div id="tt-content" hidden>
+            <div class="tt-columns">
+              <section>
+                <div class="ls-heading"><strong id="tt-count"></strong><label><input type="checkbox" id="tt-builtins"> Show built-in tags</label></div>
+                <input id="tt-search" type="search" placeholder="Search tags or parent names" aria-label="Search tags or parent names">
+                <div id="tt-tree" class="tt-scroll"></div>
+              </section>
+              <section>
+                <label>Parent for new tags<select id="tt-parent"></select></label>
+                <label>One path per line. Use &gt; to separate levels. Slashes stay in the name<textarea id="tt-editor" rows="4" maxlength="60000" placeholder="Metro &gt; Guangzhou Metro &gt; To depot"></textarea></label>
+                <div class="ls-actions"><button id="tt-import">Import tag JSON</button><input type="file" id="tt-file" accept=".json" hidden><span id="tt-filename"></span><button id="tt-clear" hidden>Remove template</button></div>
+                <p>Missing parents are created automatically. Identical paths are merged. Up to 40 UTF-8 bytes per name and 16 levels.</p>
+                <div class="ls-actions"><button class="secondary-button" id="tt-preview">Preview new tags</button><button class="primary-button" id="tt-write" disabled>Write a new copy</button></div>
+              </section>
+            </div>
+            <div id="tt-changes" class="tt-scroll"></div>
+          </div>
+          <p id="tt-status" role="status"></p>
+        </article>
           <article class="panel" id="ic-studio" hidden>
             <div class="ls-heading">
               <h3>Custom icons</h3>
@@ -1248,6 +1271,8 @@
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
   <script src="/linestyle.js"></script>
+  <script src="/tagtree.js"></script>
+  <script src="/demand.js"></script>
   <script src="/iconpack.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>

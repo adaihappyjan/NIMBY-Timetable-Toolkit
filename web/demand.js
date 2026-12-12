@@ -1,0 +1,267 @@
+/* Demand weights from a validated save snapshot or a separate curve TSV. */
+(() => {
+  'use strict';
+  const hours = Array.from({length:168}, (_, i) => i);
+  const km = [];
+  for (const [end, step] of [[100,5],[500,20],[2500,100],[10000,500],[20000,1000]]) {
+    for (let n = (km.at(-1) || 0) + step; n <= end; n += step) km.push(n);
+  }
+  function parse(text) {
+    const invalid = () => { throw Error('请使用游戏导出的完整需求曲线，包含 168 小时和 85 个距离点。'); };
+    const rows = text.replace(/^\ufeff/, '').trimEnd().split(/\r?\n/).map(r => r.replace(/\t+$/, '').split('\t'));
+    if (rows.length < 171 + km.length || rows[0].join('\t') !== 'hour\torigin\tdestination' ||
+        rows[169].join() !== '' || rows[170].join('\t') !== 'km\tdemand') invalid();
+    const data = {origin:[], destination:[], distance:[]};
+    function row(fields, index, keys) {
+      if (fields.length !== keys.length+1 || fields[0] !== String(index)) invalid();
+      keys.forEach((k,i) => {
+        const v = fields[i+1];
+        if (!/^(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?$/.test(v) || !(+v >= 0 && +v <= 100)) invalid();
+        data[k].push(v);
+      });
+    }
+    hours.forEach(i => row(rows[i+1], i, ['origin','destination']));
+    km.forEach((n,i) => row(rows[i+171], n, ['distance']));
+    // Keep 1.20 return and commuter settings in their original order and units.
+    let pos = 171+km.length;
+    const seen = new Set();
+    while (pos < rows.length) {
+      if (rows[pos].join() === '') ++pos;
+      const header = rows[pos++] || [], key = header[1];
+      if (header.length !== 2 || header[0] !== 'hour' || !['return_s','commuter_p'].includes(key) || seen.has(key)) invalid();
+      seen.add(key);
+      for (const i of hours) {
+        const r = rows[pos++] || [];
+        if (r.length !== 2 || r[0] !== String(i) || !/^\d+(?:\.\d+)?$/.test(r[1]) || !Number.isFinite(+r[1])) invalid();
+      }
+    }
+    if (seen.size) data.extra = rows.slice(171+km.length).map(r => r.join('\t'));
+    return data;
+  }
+  function serialize(data) {
+    return ['hour\torigin\tdestination', ...hours.map(i => [i,data.origin[i],data.destination[i]].join('\t')),
+      '', 'km\tdemand', ...km.map((n,i) => n+'\t'+data.distance[i]), ...(data.extra || []), ''].join('\r\n');
+  }
+  function adjust(data, {field, day, from, to, mode, amount}) {
+    const distance = field === 'distance';
+    if (!['distance','origin','destination'].includes(field) || !['scale','set'].includes(mode) ||
+        !Number.isFinite(amount) || amount < 0 || amount > (mode === 'scale' ? 10 : 100))
+      throw Error('请输入 0 至 10 的倍率或 0 至 100 的百分比。');
+    if (distance ? !km.includes(from) || !km.includes(to) || from > to :
+        !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > 24 ||
+        !/^(?:all|work|weekend|[0-6])$/.test(day)) throw Error('请选择有效的起止范围。');
+    let changed = 0, clipped = 0;
+    const values = data[field].map((v,i) => {
+      const d = Math.floor(i/24);
+      const matches = day === 'all' || String(d) === day || (day === 'work' && d < 5) || (day === 'weekend' && d >= 5);
+      if (distance ? km[i] < from || km[i] > to : !matches || i%24 < from || i%24 >= to) return v;
+      const n = mode === 'scale' ? +v * amount : amount;
+      if (n > 100) ++clipped;
+      if (n === +v) return v;
+      const next = Math.min(100,n).toFixed(8).replace(/\.?0+$/, '') || '0';
+      if (+next === +v) return v;
+      ++changed;
+      return next;
+    });
+    return {data:{...data, [field]:values}, changed, clipped};
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {parse, serialize, adjust, km};
+    return;
+  }
+
+  const el = name => document.getElementById('dc-' + name);
+  const weekdays = ['周一','周二','周三','周四','周五','周六','周日'];
+  const clock = n => String(n).padStart(2,'0') + ':00';
+  const history = [];
+  let original, current, pending, sequence = 0, saveData, selected, plan;
+  const source = $('#save-select');
+  const fields = ['origin','destination','distance'];
+  weekdays.forEach((d,i) => el('day').add(new Option(d, i)));
+  function draw() {
+    const field = el('field').value, distance = field === 'distance';
+    const x = distance ? km : hours;
+    const label = i => distance ? km[i] + ' km' : weekdays[Math.floor(i/24)] + ' ' + clock(i%24);
+    const fmt = v => Number(Number(v).toFixed(5));
+    const series = (data, color) => '<polyline fill="none" stroke="' + color + '" stroke-width="2" points="' +
+      x.map((_,i) => (35 + i*690/(x.length-1)).toFixed(1) + ',' + (117 - Number(data[field][i])).toFixed(2)).join(' ') + '"/>';
+    const ticks = distance ? [0,19,39,59,74,84] : [0,24,48,72,96,120,144];
+    el('chart').innerHTML = '<svg viewBox="0 0 770 150" aria-hidden="true"><g fill="currentColor" font-size="11">' +
+      [0,50,100].map(n => '<path stroke="currentColor" opacity=".2" d="M35 '+(117-n)+'h690"/><text y="'+(121-n)+'">'+n+'%</text>').join('') +
+      ticks.map(i => '<text x="'+(35+i*690/(x.length-1))+'" y="139" text-anchor="middle">'+(distance ? label(i) : weekdays[i/24])+'</text>').join('') +
+      '</g>' + series(original, 'var(--muted)') + series(pending || current, 'var(--aqua)') + '</svg>';
+    el('table').innerHTML = '<table><thead><tr><th>'+(distance ? '距离' : '时段')+'</th><th>原始值</th><th>已加入</th><th>预览值</th></tr></thead><tbody>' +
+      x.map((_,i) => '<tr><td>'+label(i)+'</td><td>'+fmt(original[field][i])+'</td><td>'+fmt(current[field][i])+'</td><td>'+fmt((pending || current)[field][i])+'</td></tr>').join('') + '</tbody></table>';
+  }
+  function hasChanges() {
+    return current && fields.some(k => current[k].some((v,i) => +v !== +original[k][i]));
+  }
+  function preview() {
+    if (!current) return;
+    ++sequence;
+    plan = pending = null;
+    el('changes').hidden = el('write').disabled = true;
+    el('preview').disabled = !hasChanges();
+    el('apply').disabled = true;
+    el('undo').disabled = el('reset').disabled = !history.length;
+    el('export').disabled = !hasChanges() || !!saveData;
+    el('status').textContent = '';
+    el('state').textContent = '';
+    try {
+      const result = adjust(current,{field:el('field').value, day:el('day').value,
+        from:+el('from').value, to:+el('to').value, mode:el('mode').value, amount:el('value').valueAsNumber});
+      pending = result.data;
+      el('apply').disabled = !result.changed || !!selected?.linked;
+      el('state').textContent = '已加入 ' + history.length + ' · 本次预览变更 ' + result.changed +
+        ' · 超过上限 ' + result.clipped + ' · 灰线为原始值，青线为预览值';
+    } catch (e) { el('status').textContent = e.message; }
+    draw();
+  }
+  function ranges() {
+    const distance = el('field').value === 'distance';
+    el('days').hidden = distance;
+    el('from-label').textContent = distance ? '最短距离' : '开始时间';
+    el('to-label').textContent = distance ? '最长距离' : '结束时间';
+    const list = distance ? km : hours.slice(0,25);
+    for (const id of ['from','to']) {
+      const values = distance ? list : id === 'from' ? list.slice(0,-1) : list.slice(1);
+      el(id).replaceChildren(...values.map(i => new Option(distance ? i+' km' : clock(i), i)));
+    }
+    el('to').value = String(list.at(-1));
+    preview();
+  }
+  function mode(factor = '1.2') {
+    const scale = el('mode').value === 'scale';
+    el('label').textContent = scale ? '倍率' : '百分比';
+    el('value').max = scale ? 10 : 100;
+    el('value').value = scale ? factor : '50';
+    preview();
+  }
+  el('field').onchange = ranges;
+  el('mode').onchange = () => mode();
+  for (const name of ['day','from','to','value']) el(name).oninput = preview;
+  function open(data, name) {
+    original = current = data;
+    history.length = 0;
+    el('name').textContent = name;
+    el('controls').hidden = false;
+    el('mode').disabled = el('value').disabled = !!selected?.linked;
+    el('field').value = 'origin';
+    el('day').value = 'all';
+    el('mode').value = 'scale';
+    el('source').hidden = !saveData;
+    el('copy').hidden = !saveData || selected.linked;
+
+    el('export').hidden = !!saveData;
+    el('guide').textContent = saveData ? (selected.linked ?
+      '模组曲线仅供查看。请在游戏内克隆后另存，再读取副本。' :
+      '仅将已加入的改动写入新副本。请核对曲线名称和 ID，编号 0x0 为人口曲线。保留返程和通勤设置。') :
+      '只导出已加入的调整。新曲线需在游戏内应用到人口或兴趣点。原文件保持不变。';
+    ranges();
+    mode('1');
+  }
+  const mayDiscard = () => !hasChanges() || confirm('读取新曲线将清空当前调整，是否继续？');
+  function choose() {
+    selected = saveData.curves[el('curve').selectedIndex];
+    open(selected.data, saveData.save.split(/[\\/]/).pop());
+  }
+  el('curve').onchange = () => {
+    if (mayDiscard()) choose();
+    else el('curve').value = selected.id;
+  };
+  source.addEventListener('change', () => {
+    ++sequence;
+    if (!saveData) return;
+    saveData = selected = current = original = plan = null;
+    el('source').hidden = el('controls').hidden = true;
+    el('name').textContent = '';
+    el('status').textContent = '存档已切换，请重新读取';
+  });
+  function task(req) {
+    return startTask('workspace', {operation:'demand', save:source.value, ...req}, {demand:true, sequence, req});
+  }
+  el('save').onclick = () => {
+    if (!source.value) return window.demandError('请先选择存档');
+    if (state.taskActive) return toast('已有后台任务，请等待完成或先取消。',true);
+    task({});
+  };
+  el('preview').onclick = () => {
+    if (!saveData || selected.linked || !hasChanges() || source.value !== saveData.save) return;
+    if ((!pending || !el('apply').disabled) && !confirm('当前预览尚未加入。只核对已加入的调整？')) return;
+    const changes = [];
+    fields.forEach(k => current[k].forEach((s,i) => {
+      if (Math.fround(+s/100) !== Math.fround(+original[k][i]/100)) changes.push([k,i,+s]);
+    }));
+    if (!changes.length) return window.demandError('没有需要写入的改动。');
+    task({fingerprint:saveData.fingerprint, curve:selected.id, changes});
+  };
+  el('write').onclick = () => {
+    if (!plan || saveData.save !== source.value || !confirm('确认将已核对的客流调整写入新副本？')) return;
+    const request = {...plan, apply:true, output:outputPath('Demand')};
+    el('write').disabled = true;
+    plan = null;
+    task(request);
+  };
+  window.demandError = message => {
+    el('status').textContent = message;
+    el('write').disabled = true;
+    plan = null;
+  };
+  window.demandResult = async (r, context) => {
+    if (r.output_save) {
+      await refreshFileLists();
+      const message = '已生成副本，请在游戏中加载检查。' + ' ' + r.output_save;
+      if (sequence === context.sequence) el('status').textContent = message;
+      else toast(message);
+      return;
+    }
+    if (sequence !== context.sequence) return;
+    if (r.preview) {
+      const labels = ['出发需求','目的地吸引力','距离权重'];
+      const value = n => Number(n.toFixed(5)) + '%';
+      el('changes').innerHTML = '<table><tbody>' + r.changes.map(c => {
+        const i = c.index, x = c.field === 'distance' ? km[i]+' km' : weekdays[Math.floor(i/24)]+' '+clock(i%24);
+        return '<tr><td>'+labels[fields.indexOf(c.field)]+'</td><td>'+x+'</td><td>'+value(c.before)+' → '+value(c.after)+'</td></tr>';
+      }).join('') + '</tbody></table>';
+      el('changes').hidden = el('write').disabled = false;
+      el('status').textContent = r.name+' · '+r.curve+' · '+r.changes.length;
+      plan = {...context.req, preview_hash:r.preview_hash};
+    } else if (r.save === source.value && mayDiscard()) {
+      saveData = r;
+      el('curve').replaceChildren(...r.curves.map(t => new Option(t.name+' · '+t.id+(t.linked?' · MOD':''), t.id)));
+      choose();
+    }
+  };
+  el('load').onclick = () => el('file').click();
+  el('file').onchange = async () => {
+    const file = el('file').files[0];
+    if (!file) return;
+    el('file').value = '';
+    const token = ++sequence;
+    try {
+      if (file.size > 256000) throw Error('文件过大，请选择需求曲线 TSV。');
+      const data = parse(await file.text());
+      if (token !== sequence || (hasChanges() && !confirm('读取新曲线将清空当前调整，是否继续？'))) return;
+      saveData = selected = null;
+      open(data, file.name);
+    } catch (e) {
+      if (token === sequence) el('status').textContent = e.message;
+    }
+  };
+  el('apply').onclick = () => {
+    if (!pending || el('apply').disabled) return;
+    history.push(current);
+    current = pending;
+    el('mode').value = 'scale';
+    mode('1');
+  };
+  el('undo').onclick = () => { if (history.length) {current = history.pop(); preview();} };
+  el('reset').onclick = () => { history.length = 0; current = original; el('mode').value = 'scale'; mode('1'); };
+  el('export').onclick = () => {
+    if (saveData || !hasChanges()) return;
+    if ((!pending || !el('apply').disabled) && !confirm('当前预览尚未加入。只导出已加入的调整？')) return;
+    const text = serialize(current);
+    if (JSON.stringify(parse(text)) !== JSON.stringify(current)) return window.demandError('需求曲线数值或范围无效，请重新读取。');
+    ttdDownload(text, 'NIMBY-Demand-' + timestamp() + '.tsv', 'text/tab-separated-values;charset=utf-8');
+  };
+})();

@@ -558,11 +558,11 @@ class TaskManager:
             return ['autotrack', '--request-file', str(request_path)]
         if action == 'workspace':
             operation = payload.get('operation')
-            if operation not in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'corridor', 'accounting', 'line-style'}:
+            if operation not in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'corridor', 'accounting', 'line-style', 'tag-tree', 'demand'}:
                 raise RuntimeError('工作台操作无效')
             request = dict(payload)
             request['_cache_dir'] = str(TASK_DIR)
-            if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style'}:
+            if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style', 'tag-tree', 'demand'}:
                 request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             if operation in {'audit','timeline'}:
                 request['export'] = str(validate_input_path(payload.get('export', ''), '.json'))
@@ -571,7 +571,7 @@ class TaskManager:
                                       if 'manifest' not in p.name.lower()][:12]
             if operation == 'accounting':
                 request['accounting'] = str(validate_input_path(payload.get('accounting', ''), '.tsv'))
-            if operation in {'batch', 'line-style'} and payload.get('apply'):
+            if operation in {'batch', 'line-style', 'tag-tree', 'demand'} and payload.get('apply'):
                 request['output'] = str(validate_output_path(payload.get('output', '')))
             TASK_DIR.mkdir(parents=True, exist_ok=True)
             request_path = TASK_DIR / (uuid.uuid4().hex + '.request.json')

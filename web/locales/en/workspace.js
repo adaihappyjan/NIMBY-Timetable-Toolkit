@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible">Select filtered results</button><button id="ws-select-none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Passenger demand"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>Batch presets · Preview before writing</h3><p>Change only specified fields in selected timetables. Blank fields retain their values; depot loops can be limited to one run.</p>
       <div class="ws-fields"><label>Operating days<select id="ws-days"><option value="">Leave unchanged</option><option value="127">Every day</option><option value="31">Monday–Friday</option><option value="15">Monday–Thursday</option><option value="96">Saturday and Sunday</option><option value="custom">Enable manually</option></select></label>
@@ -56,8 +56,32 @@
       <div class="ws-fields"><label>Branch A<select id="ws-line-a"></select></label><label>Branch B<select id="ws-line-b"></select></label><label>Shared entry section<select id="ws-segment"></select></label><label>A Time from origin to entry (s)<input id="ws-travel-a" type="number" value="0" min="0"></label><label>B Time from origin to entry (s)<input id="ws-travel-b" type="number" value="0" min="0"></label></div>
       <div class="ws-fields"><label>Window start<input id="ws-window-start" value="07:00"></label><label>Window end<input id="ws-window-end" value="09:30"></label><label>A Headway (s)<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B Headway (s)<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B Offset (s)<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
       <div class="ws-tools"><button id="ws-add-window">Add time window</button><button id="ws-clear-windows">Clear time windows</button><button id="ws-corridor" class="primary-button">Calculate merged departures</button><button id="ws-download-corridor" disabled>Export sequence CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
-    <article class="ws-panel" data-ws-panel="accounting" hidden><h3>Operating issues ranked</h3><p>Uses the game's Accounting TSV export, not timetable JSON. Export statistics from the game's accounting/statistics interface, place the TSV in the save directory and refresh. If unavailable, skip this without affecting other tools. These are historical statistics, not live monitoring.</p>
-      <div class="ws-fields"><label>Accounting export<select id="ws-account-file"></select></label><label>Objects<select id="ws-kind"><option value="line">Lines</option><option value="station">Stations</option><option value="train">Trains</option></select></label><label>Cycle<select id="ws-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label><label>Date / timestamp<select id="ws-account-stamp"><option value="">Latest cycle</option></select></label><label>Metrics<select id="ws-metric"><option value="trains_signal_stop_time">Total signal waiting time</option><option value="trains_late_arrival_time">Total arrival delay</option><option value="pax_waited_too_long">Passengers exceeding wait limit</option><option value="pax_lost">Lost passengers</option><option value="train_departed_full">Full-capacity departures</option><option value="full_departure_ratio">Share of full-capacity departures</option></select></label></div>
+    <article class="ws-panel" data-ws-panel="demand" hidden>
+      <h3>Passenger demand · Curve editor</h3>
+      <p>For network-wide changes, use Global demand factor in Company options. To adjust hours or distances, read a save and write a new copy, or edit an exported demand curve as a separate TSV.</p>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save">Read curves from selected save</button><button class="secondary-button" id="dc-load">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <div id="dc-source" class="ws-fields" hidden><label>Demand curves in this save<select id="dc-curve"></select></label></div>
+      <div id="dc-controls" hidden>
+        <div class="ws-fields">
+          <label>Adjust<select id="dc-field"><option value="origin">Origin demand</option><option value="destination">Destination attraction</option><option value="distance">Distance weight</option></select></label>
+          <label id="dc-days">Days<select id="dc-day"><option value="all">Every day</option><option value="work">Monday–Friday</option><option value="weekend">Weekend</option></select></label>
+          <label><span id="dc-from-label"></span><select id="dc-from"></select></label>
+          <label><span id="dc-to-label"></span><select id="dc-to"></select></label>
+          <label>Adjustment<select id="dc-mode"><option value="scale">Multiply by</option><option value="set">Set percentage</option></select></label>
+          <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
+        </div>
+        <p>End time is exclusive. Weights are capped at 100%. Destination and distance weights affect trip distribution. Fares, routes and capacity also affect actual boardings.</p>
+        <div class="ws-tools"><button id="dc-apply" class="secondary-button">Apply adjustment</button><button id="dc-undo">Undo</button><button id="dc-reset">Reset to original</button><button id="dc-export" class="primary-button">Export applied curve as TSV</button></div>
+        <p id="dc-state" role="status"></p><div id="dc-chart"></div>
+        <details><summary>Compare values</summary><div class="ws-scroll" id="dc-table"></div></details>
+        <p id="dc-guide"></p>
+        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview">Review save changes</button><button class="primary-button" id="dc-write" disabled>Write a new copy</button></div>
+        <div class="ws-scroll" id="dc-changes" hidden></div>
+      </div>
+      <p id="dc-status" role="alert"></p>
+    </article>
+    <article class="ws-panel" data-ws-panel="accounting" hidden><h3>Operating issues ranked</h3><p>View new passengers by company or station. Transfers count as additional boardings. The latest period may be incomplete.</p><p>Uses the game's Accounting TSV export, not timetable JSON. Export statistics from the game's accounting/statistics interface, place the TSV in the save directory and refresh. If unavailable, skip this without affecting other tools. These are historical statistics, not live monitoring.</p>
+      <div class="ws-fields"><label>Accounting export<select id="ws-account-file"></select></label><label>Objects<select id="ws-kind"><option value="line">Lines</option><option value="company">Whole company</option><option value="station">Stations</option><option value="train">Trains</option></select></label><label>Cycle<select id="ws-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label><label>Date / timestamp<select id="ws-account-stamp"><option value="">Latest cycle</option></select></label><label>Metrics<select id="ws-metric"><option value="trains_signal_stop_time">Total signal waiting time</option><option value="trains_late_arrival_time">Total arrival delay</option><option value="pax_new">New passengers</option><option value="pax_spawned">Spawned passengers</option><option value="pax_boarded">Boardings</option><option value="pax_reached_transfer">Transfer arrivals</option><option value="pax_reached_destination">Destination arrivals</option><option value="pax_waited_too_long">Passengers exceeding wait limit</option><option value="pax_lost">Lost passengers</option><option value="train_departed_full">Full-capacity departures</option><option value="full_departure_ratio">Share of full-capacity departures</option></select></label></div>
       <button id="ws-account-refresh">Refresh statistics files</button><button id="ws-accounting" class="primary-button">Load and rank</button><div id="ws-accounting-result"></div></article>
     <article class="ws-panel" data-ws-panel="diagnostic" hidden><h3>Read-only diagnostic mod · Preview</h3><p>Does not change dispatching, occupancy checks or train positions. Only trains with the extension enabled in game are sampled: at most once per 60 simulated seconds, or every 5 minutes when stable. Compilation and some runtime states were checked on 1.19.10; verify your own network separately.</p>
       <ol><li>Install places the mod in the current save directory's mods subfolder.</li><li>Enable the private mod in game, then enable the extension on the trains to inspect Toolkit read-only diagnostic.</li><li>Enable script logging manually for this session. Run briefly, disable logging, then paste the text below.</li></ol>
@@ -122,7 +146,7 @@
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
     if(W.catalog?.save!==key)return;
-    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
+    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{if(!e.id.startsWith('dc-'))fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`Could not save draft: ${e.message}`,true));
   },400);}
   async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
@@ -254,7 +278,7 @@
     return !!context && context.revision===W.revision && context.save===$('#save-select').value;
   }
   section.addEventListener('change',e=>{
-    if(e.target.id==='ws-depot-filter')return;
+    if(e.target.id==='ws-depot-filter'||e.target.id.startsWith('dc-'))return;
     if(e.target.matches('[data-ws-depot]')){resetWeek();showCapacities();}
     if(e.target.matches('[data-ws-capacity]'))resetWeek();
     if(e.target.matches('[data-ws-group]')){
@@ -264,7 +288,7 @@
     }
     eligibility();invalidate();saveProject();
   });
-  section.addEventListener('input',e=>{if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
+  section.addEventListener('input',e=>{if(e.target.id.startsWith('dc-'))return;if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
   $('#ws-load').onclick=()=>run('catalog');$('#ws-templates').onchange=renderCatalog;
   $('#ws-select-visible').onclick=()=>selectGroups(filtered());
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};

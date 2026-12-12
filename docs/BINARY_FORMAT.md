@@ -235,10 +235,29 @@ lat = degrees(2*atan(exp(y / R)) - pi/2)
 - 已接入后端命令 `network-read`、`align-coords` 与 Web UI（现实路网页“从存档直读路网（含信号）”“信号/道岔图层”“坐标对齐面板”），HTTP 端到端验证通过。
 - **是否还需要 JSON？** 线路图 / 路网对照 / 坐标对齐现已可**完全脱离导出 JSON**。仅“时刻表体检/迁移”仍以导出 JSON 作为**真值**做写前后逐班次校验（安全护栏，刻意保留）。
 
-### 8.12 Tag 标签系统直读（本轮攻克）
-- 导出的 `Tag`（64 个）是**层级分类**（`列车用途/捷运/地铁`、`轨距/标准/窄轨`、`列车动力/直线电机`…），被 Train（388/393）、Line（19/51）引用。tag id 是**小整数**（0x65、0xc9…，非 `type<<48` 对象 id）。
-- 记录布局（~14.0M 聚簇）：`[ff ff ff ff 0f][01][cat][00][id×2][id×2][parent×2][namelen][name]`。id 写两遍、随后 parent，均 ×2（末位奇偶做标记）。多数带前缀 marker；每个子组的**首个** tag 无 marker（如 `直线电机`），用**限定聚簇区的补扫**补齐。
-- **验证**：真实存档 **64/64**（名字 + parent 全精确，0 误报）。已落地 `read_tags_from_raw`，接入 `save-overview`（新增“标签 64”），单测 `test_read_tags`。
+### 8.12 Tag and demand tables / 标签与需求曲线
+
+For models 230 and 246, the observed tag map has a last-issued ID (doubled,
+initially 10000), a count, and records of two copies of the doubled ID, doubled
+parent ID, UTF-8 name, color, built-in flag, category and a final flag. The
+white color plus flags often used as a search marker belongs to the preceding
+record. A second count and pairs of doubled parent/child IDs follow. Append
+only after validating both maps, the allocator, the built-in ID set and the
+parent graph. Preserve sibling groups and allocate past any deleted IDs.
+
+标签定义和父子索引需逐项对应。编号起点为 10000，新增时递增，已删除编号留下的空位不会复用。
+白色标志和后续字段属于前一条记录。导入模板按名称层级匹配，不复制源档编号。
+
+The active demand map includes duplicate record keys, linkage metadata, names,
+168 origin and 168 destination float32 weights, then five distance segments
+with 19, 20, 20, 15 and 11 float32 weights. Model 246 has two further weekly
+arrays. The reader requires the observed boundary signature and a unique active
+table. A mod resource may contain another copy. Only unlinked curve positions
+are editable. Restore changed words in memory and compare the entire buffer
+with the original before publishing a copy.
+
+出发、目的地、距离的权重以 0 到 1 的浮点数保存，界面显示为百分比。每次仅修改选中曲线中的指定数值，
+保留返程、通勤参数和模组数据。结构检查只覆盖已观察到的布局，仍需用游戏加载验证。
 
 ### 8.13 破解进度全景 —— 还剩多少没破解
 > 导出 JSON 只有 7 类：`Station / Train / Motion / Schedule / Tag / Line / ExportMeta`。存档二进制另含导出**完全没有**的 Track 几何、Signal、扩展等。逐项状态如下。

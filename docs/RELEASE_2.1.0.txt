@@ -1,0 +1,15 @@
+NIMBY Timetable Toolkit v2.1.0
+
+English
+
+- Line icons and tags → Game tags. Add multiple paths, create missing parents, reuse matching paths and transfer custom tag trees as JSON. No line, train or schedule assignments transfer. Select the new copy to assign tags to independent lines on 1.20.4. Parent filters now include descendants.
+- Line workspace → Passenger demand. Read the selected save or a demand curve TSV. Change weekly origin and destination weights or distance weights. Preview the curve, apply adjustments and review the values before writing a copy. TSV input produces a separate TSV. Linked mod curves are read-only.
+- The accounting rankings now include new and spawned passengers, boardings, transfer arrivals and destination arrivals.
+- Save workflows target verified layouts in 1.19.10 and 1.20.4. Keep the original save, use the same mods and check the new copy in the game. These changes adjust demand weights. Actual trips depend on the simulation.
+
+简体中文
+
+- 「线路图标与标签 → 游戏标签库」可批量新建多级标签，自动创建缺少的上级，按完整路径复用已有标签。可用 JSON 跨存档转移分类树。线路、列车与时刻表的分配保持原样。选择新副本后，可在 1.20.4 给独立线路分配标签。按上级筛选时会包含下级线路。
+- 「线路工作台 → 客流调节」可读取存档或需求曲线 TSV。调整每周分时的出发需求、目的地吸引力和距离权重，支持预览、逐项对照和撤销。存档模式写入新副本，文件模式导出新的 TSV。模组绑定曲线只读。
+- 「运营排行」新增乘客、生成乘客、上车、到达换乘站、到达目的地五项客流统计。
+- 适用于已识别的 1.19.10 和 1.20.4 存档结构。请保留原档，用相同模组在游戏内加载检查。工具修改需求权重，实际客流由游戏模拟决定。

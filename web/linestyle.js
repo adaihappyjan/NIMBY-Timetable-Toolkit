@@ -8,14 +8,19 @@
   const basename = path => path.split(/[\\/]/).pop();
   const option = (key, name) => '<option value="' + escape(key) + '">' + escape(name) + '</option>';
   const label = key => !key ? '默认图标' : icons.get(key)?.name || basename(key);
-  const tagPath = id => {
+  const tagChain = id => {
     const chain = [], seen = new Set();
     while (tags.has(id) && !seen.has(id)) {
       seen.add(id);
-      chain.unshift(tags.get(id).name);
+      chain.unshift(id);
       id = tags.get(id).parent;
     }
-    return chain.join(' / ') || id;
+    return chain;
+  };
+  const tagPath = id => tagChain(id).map(k => tags.get(k).name).join(' / ') || id;
+  const lineage = id => {
+    const chain = tagChain(id);
+    return chain.length ? chain : [id];
   };
   const findLine = line => [line.name, line.code, line.id, line.schedule, line.station_name, line.station_id, ...line.tags.map(tagPath),
     label(line.icon), assigned.has(line.id) ? label(assigned.get(line.id)) : '', groups[line.id]].join(' ').toLowerCase();
@@ -47,7 +52,7 @@
     const names = [...new Set(Object.values(groups))].sort();
     field('names').innerHTML = names.map(n => option(n,n)).join('');
     const operators = [...new Set(data.lines.map(row => row.code.split(/[- /]/)[0]).filter(Boolean))].sort();
-    const used = [...new Set(data.lines.flatMap(row => row.tags))];
+    const used = [...new Set(data.lines.flatMap(row => row.tags.flatMap(lineage)))];
     field('filter').innerHTML = option('', '全部线路') +
       names.map(n => option('g'+n, '★ '+n)).join('') +
       operators.map(n => option('o'+n, n)).join('') +
@@ -63,7 +68,7 @@
       if (kind === 'independent' && branch || kind === 'branch' && !branch ||
           kind === 'depot' && !row.depot || kind === 'custom' && !row.icon) return false;
       if (type === 'g' && groups[row.id] !== key || type === 'o' && row.code.split(/[- /]/)[0] !== key ||
-          type === 't' && !row.tags.includes(key)) return false;
+          type === 't' && !row.tags.some(id => lineage(id).includes(key))) return false;
       return !query || findLine(row).includes(query);
     });
   }
@@ -136,7 +141,7 @@
   function list() {
     field('list').innerHTML = visible().map(row => {
       const extra = [row.code, row.depot ? '车辆段' : '', row.station_name, row.parent ? '分支' : '',
-        row.children.length ? '主线' : '', ...row.tags.map(t => tags.get(t)?.name || t)].filter(Boolean);
+        row.children.length ? '主线' : '', ...row.tags.map(tagPath)].filter(Boolean);
       const key = assigned.get(row.id) ?? row.icon;
       const badge = key ? thumbnail(key) : '<span class="ls-badge" style="--route:' +
         row.color + '">' + escape((row.code || row.name).split(/[- /]/).pop().slice(0,4)) + '</span>';
@@ -303,7 +308,7 @@
     if (context?.revision !== revision) return;
     if (result.preview) {
       preview = result.preview_hash;
-      const describe = row => [row.paired ? describeIcon(row) : '图标只读', ...row.tags.map(id => tags.get(id)?.name || id)].join(' · ');
+      const describe = row => [row.paired ? describeIcon(row) : '图标只读', ...row.tags.map(tagPath)].join(' · ');
       field('changes').innerHTML = result.changes.map(({id,name,before,after}) => '<div><b>' + escape(name) + ' · ' + escape(id) +
         '</b><s>' + escape(describe(before)) + '</s><strong>→ ' + escape(describe(after)) + '</strong></div>').join('') || '没有需要写入的改动。';
       field('write').disabled = !result.changes.length;

@@ -719,3 +719,14 @@ kbd { background:var(--surface-2); border:1px solid var(--line); border-bottom-w
 .script-expert label { display:grid; gap:6px; margin:10px 0; color:var(--muted); font-size:10px; }
 .script-expert textarea { min-height:180px; resize:vertical; border:1px solid var(--line); border-radius:8px; padding:9px; background:var(--surface); color:var(--ink); font:11px/1.5 ui-monospace,Consolas,monospace; }
 @media (max-width:640px) { .rule-option.speed-rule { grid-template-columns:22px 1fr 70px auto; } .rule-option.speed-rule>input:nth-of-type(3) { grid-column:3; } }
+
+#dc-controls[hidden], #dc-source[hidden], #dc-controls [hidden], #dc-file[hidden] { display:none; }
+#dc-controls .ws-fields { grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); }
+#dc-controls :is(label,input,select) { width:100%; min-width:0; }
+#dc-status, #dc-source select { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+#dc-name { overflow-wrap:anywhere; font-size:13px; }
+#dc-chart { overflow-x:auto; }
+#dc-chart svg { width:100%; min-width:480px; }
+#dc-table, #dc-changes { max-height:300px; }
+#view-workspace #dc-status { color:var(--orange); }
+#dc-status:empty { display:none; }

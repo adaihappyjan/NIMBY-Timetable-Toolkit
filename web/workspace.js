@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">等待读取</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible">勾选筛选结果</button><button id="ws-select-none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>尚未读取。</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['accounting','运营排行'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','客流调节'],['accounting','运营排行'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>批量预设 · 先预览，再写入</h3><p>只改勾选表中的指定字段。留空即保留原值；车库循环可固定为一次。</p>
       <div class="ws-fields"><label>运营日<select id="ws-days"><option value="">保持原样</option><option value="127">每天</option><option value="31">周一至周五</option><option value="15">周一至周四</option><option value="96">周六、周日</option><option value="custom">自行勾选</option></select></label>
@@ -56,8 +56,32 @@
       <div class="ws-fields"><label>支线 A<select id="ws-line-a"></select></label><label>支线 B<select id="ws-line-b"></select></label><label>共同入口区间<select id="ws-segment"></select></label><label>A 始发至入口秒数<input id="ws-travel-a" type="number" value="0" min="0"></label><label>B 始发至入口秒数<input id="ws-travel-b" type="number" value="0" min="0"></label></div>
       <div class="ws-fields"><label>时段开始<input id="ws-window-start" value="07:00"></label><label>时段结束<input id="ws-window-end" value="09:30"></label><label>A 班距秒数<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B 班距秒数<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B 错开秒数<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
       <div class="ws-tools"><button id="ws-add-window">加入时段</button><button id="ws-clear-windows">清空时段</button><button id="ws-corridor" class="primary-button">计算合流序列</button><button id="ws-download-corridor" disabled>导出序列 CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
-    <article class="ws-panel" data-ws-panel="accounting" hidden><h3>实际运营问题排行</h3><p>使用游戏导出的会计统计表（Accounting TSV），不是时刻表 JSON。先在游戏会计/统计界面执行统计数据导出，将 TSV 放入当前存档目录，再刷新列表。若游戏未提供该导出或没有统计数据，可跳过此项，不影响其他工具；这里显示历史统计，不是实时监控。</p>
-      <div class="ws-fields"><label>会计导出<select id="ws-account-file"></select></label><label>对象<select id="ws-kind"><option value="line">线路</option><option value="station">车站</option><option value="train">列车</option></select></label><label>周期<select id="ws-period"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label><label>日期 / 时间戳<select id="ws-account-stamp"><option value="">最新周期</option></select></label><label>指标<select id="ws-metric"><option value="trains_signal_stop_time">信号等待累计</option><option value="trains_late_arrival_time">到达晚点累计</option><option value="pax_waited_too_long">候车超时人数</option><option value="pax_lost">流失乘客</option><option value="train_departed_full">满载发车次数</option><option value="full_departure_ratio">满载发车比例</option></select></label></div>
+    <article class="ws-panel" data-ws-panel="demand" hidden>
+      <h3>客流调节 · 需求曲线</h3>
+      <p>全网增减可在游戏的公司选项调整全球需求系数。精调时段或距离时，可以读取所选存档并另存副本，也可以单独编辑游戏导出的 TSV。</p>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save">读取所选存档的曲线</button><button class="secondary-button" id="dc-load">读取需求曲线 TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <div id="dc-source" class="ws-fields" hidden><label>存档需求曲线<select id="dc-curve"></select></label></div>
+      <div id="dc-controls" hidden>
+        <div class="ws-fields">
+          <label>调整对象<select id="dc-field"><option value="origin">出发需求</option><option value="destination">目的地吸引力</option><option value="distance">距离权重</option></select></label>
+          <label id="dc-days">星期<select id="dc-day"><option value="all">每天</option><option value="work">周一至周五</option><option value="weekend">周末</option></select></label>
+          <label><span id="dc-from-label"></span><select id="dc-from"></select></label>
+          <label><span id="dc-to-label"></span><select id="dc-to"></select></label>
+          <label>计算方式<select id="dc-mode"><option value="scale">乘以倍率</option><option value="set">设为百分比</option></select></label>
+          <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
+        </div>
+        <p>时段不含结束时间。权重限制在 0–100%。调整目的地或距离会改变出行分布，实际乘车人次还受票价、路径和运力影响。</p>
+        <div class="ws-tools"><button id="dc-apply" class="secondary-button">加入本次调整</button><button id="dc-undo">撤销一步</button><button id="dc-reset">还原导入值</button><button id="dc-export" class="primary-button">导出已应用的曲线 TSV</button></div>
+        <p id="dc-state" role="status"></p><div id="dc-chart"></div>
+        <details><summary>逐项对照</summary><div class="ws-scroll" id="dc-table"></div></details>
+        <p id="dc-guide"></p>
+        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview">核对存档改动</button><button class="primary-button" id="dc-write" disabled>写入新副本</button></div>
+        <div class="ws-scroll" id="dc-changes" hidden></div>
+      </div>
+      <p id="dc-status" role="alert"></p>
+    </article>
+    <article class="ws-panel" data-ws-panel="accounting" hidden><h3>实际运营问题排行</h3><p>建议按公司全网或车站查看新增乘客。换乘会重复计算上车人次。最新周期可能尚未结束。</p><p>使用游戏导出的会计统计表（Accounting TSV），不是时刻表 JSON。先在游戏会计/统计界面执行统计数据导出，将 TSV 放入当前存档目录，再刷新列表。若游戏未提供该导出或没有统计数据，可跳过此项，不影响其他工具；这里显示历史统计，不是实时监控。</p>
+      <div class="ws-fields"><label>会计导出<select id="ws-account-file"></select></label><label>对象<select id="ws-kind"><option value="line">线路</option><option value="company">公司全网</option><option value="station">车站</option><option value="train">列车</option></select></label><label>周期<select id="ws-period"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label><label>日期 / 时间戳<select id="ws-account-stamp"><option value="">最新周期</option></select></label><label>指标<select id="ws-metric"><option value="trains_signal_stop_time">信号等待累计</option><option value="trains_late_arrival_time">到达晚点累计</option><option value="pax_new">新增乘客</option><option value="pax_spawned">生成乘客</option><option value="pax_boarded">上车人次</option><option value="pax_reached_transfer">到达换乘站人次</option><option value="pax_reached_destination">到达目的地人次</option><option value="pax_waited_too_long">候车超时人数</option><option value="pax_lost">流失乘客</option><option value="train_departed_full">满载发车次数</option><option value="full_departure_ratio">满载发车比例</option></select></label></div>
       <button id="ws-account-refresh">刷新统计文件列表</button><button id="ws-accounting" class="primary-button">读取并排行</button><div id="ws-accounting-result"></div></article>
     <article class="ws-panel" data-ws-panel="diagnostic" hidden><h3>只读诊断模组 · 预览版</h3><p>不改变调度、占用检查或列车位置。仅对游戏内勾选扩展的列车采集状态，最多每 60 模拟秒输出一次，稳定状态每 5 分钟一次。1.19.10 已有零编译错误及部分状态运行记录；你的具体路网仍需单独验收。</p>
       <ol><li>点击安装，将模组放入当前存档目录的 mods 子目录。</li><li>游戏内启用 private mod，并在需检查的列车上启用 Toolkit read-only diagnostic。</li><li>本次会话手动开启脚本日志。短时运行后关闭日志，将文本粘贴到下方。</li></ol>
@@ -122,7 +146,7 @@
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
     if(W.catalog?.save!==key)return;
-    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
+    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{if(!e.id.startsWith('dc-'))fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`草稿保存失败：${e.message}`,true));
   },400);}
   async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
@@ -254,7 +278,7 @@
     return !!context && context.revision===W.revision && context.save===$('#save-select').value;
   }
   section.addEventListener('change',e=>{
-    if(e.target.id==='ws-depot-filter')return;
+    if(e.target.id==='ws-depot-filter'||e.target.id.startsWith('dc-'))return;
     if(e.target.matches('[data-ws-depot]')){resetWeek();showCapacities();}
     if(e.target.matches('[data-ws-capacity]'))resetWeek();
     if(e.target.matches('[data-ws-group]')){
@@ -264,7 +288,7 @@
     }
     eligibility();invalidate();saveProject();
   });
-  section.addEventListener('input',e=>{if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
+  section.addEventListener('input',e=>{if(e.target.id.startsWith('dc-'))return;if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
   $('#ws-load').onclick=()=>run('catalog');$('#ws-templates').onchange=renderCatalog;
   $('#ws-select-visible').onclick=()=>selectGroups(filtered());
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};

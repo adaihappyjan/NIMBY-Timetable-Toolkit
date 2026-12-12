@@ -50,9 +50,9 @@
 
 ## 支持范围
 
-- 识别 1.20.4 存档头和时刻表导出模型 246。继续支持 [1.19.10](COMPATIBILITY_1.19.10.md) 的原有操作。旧存档需要用游戏另存为新版，才能使用图标和标签编辑。
+- 识别 1.20.4 存档头和时刻表导出模型 246。继续支持 [1.19.10](COMPATIBILITY_1.19.10.md) 的原有操作。1.19.10 也支持游戏标签库和客流调节。线路图标和标签分配仍需 1.20.4。
 - 可选图标来自当前存档已启用的本地或 Steam 创意工坊图标包。要求图标分组声明支持线路，当前支持 PNG。只保存资源引用，分享存档时对方也需要安装相同模组。
-- 只写入存档中已存在、并能在父子索引中核对的标签。父子线路涉及标签继承，暂时只允许独立线路修改游戏标签。
+- 游戏标签库可新建多级标签，详见[使用指南](USER_GUIDE.zh-CN.md)。分配给线路前请先选择包含这些标签的副本。父子线路涉及标签继承，暂时只允许独立线路修改游戏标签。
 - 图标绑定按真实 Line ID 与关联 Schedule ID 双向匹配。遇到独立自定义时刻表图标、无法确认记录边界或未知来源时，保留原图标。
 - 预览与写入核对源文件、勾选范围、标签和图标内容。写入前回读所有线路，再压缩、解压比对，并生成同名清单。结构验证无法替代游戏加载和运行验收。
 
@@ -75,4 +75,4 @@ Open **Custom icons** to import PNG, JPEG or WebP images up to 8 MB each, design
 
 For depots, the editor checks the station ID, stop key and tracks, then updates the line, schedule and station together. Choose an icon that supports both lines and stations. **Fill missing depot icons** queues matching defaults across the whole save, preserving custom station icons and pending assignments. Review the preview and save a copy.
 
-Open **Line icons and tags**, read a 1.20.4 save, filter and select lines, choose an icon or tags, preview changes and save a copy. The editor resolves PNG line icons from installed local and Steam Workshop packs enabled in that save. It checks both the line and its linked schedule before changing either icon. Game tag edits are limited to existing tags on independent lines. Custom categories stay in the toolkit. Load the copy in game with the same mods to check results.
+Open **Line icons and tags**, read a 1.20.4 save, filter and select lines, choose an icon or tags, preview changes and save a copy. The editor resolves PNG line icons from installed local and Steam Workshop packs enabled in that save. It checks both the line and its linked schedule before changing either icon. Create custom hierarchies in Game tags, then select the copy to assign tags to independent lines. Custom categories stay in the toolkit. Load the copy in game with the same mods to check results.

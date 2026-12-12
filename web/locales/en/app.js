@@ -1,4 +1,4 @@
-const APP_BUILD = '2.0.1';
+const APP_BUILD = '2.1.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -1724,7 +1724,7 @@ The toolkit still creates only a new save and never overwrites the original. Con
     if (worker) worker.postMessage('start'); else fallbackLoop();
     pollOnce();
     return true;
-  } catch (e) { finishTask(); if(action === 'autotrack') window.autotrackFailure?.(e.message); if(context?.lineStyle) window.lineStyleError?.(e.message); else window.workspaceFailure?.(e.message); toast(e.message, true); return false; }
+  } catch (e) { finishTask(); if(action === 'autotrack') window.autotrackFailure?.(e.message); if(context?.demand) window.demandError?.(e.message); else if(context?.tagTree) window.tagTreeError?.(e.message); else if(context?.lineStyle) window.lineStyleError?.(e.message); else window.workspaceFailure?.(e.message); toast(e.message, true); return false; }
 }
 async function pollOnce() {
   if (state.pollBusy || !state.taskActive) return;
@@ -1756,6 +1756,8 @@ async function pollOnce() {
       }
       if (snapshot) bindReadSnapshot(s.result);
       if (s.action === 'autotrack') { await window.autotrackResult?.(s.result, taskContext); }
+      else if (s.action === 'workspace' && s.result.operation === 'demand') { await window.demandResult(s.result, taskContext); }
+      else if (s.action === 'workspace' && s.result.operation === 'tag-tree') { await window.tagTreeResult(s.result, taskContext); }
       else if (s.action === 'workspace' && s.result.operation === 'line-style') { await window.lineStyleResult(s.result, taskContext); }
       else if (s.action === 'workspace') { await window.workspaceResult?.(s.result, taskContext); }
       else if (s.action === 'analyze') renderAnalysis(s.result);
@@ -1778,7 +1780,7 @@ async function pollOnce() {
       else { toast(`New save created: ${s.result.output_save?.split(/[\\/]/).pop() || "Operation complete"}`); await refreshFileLists(); refreshOutputNames(); }
       return;
     }
-    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || "Background operation failed"); if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || "Background operation failed"); else window.workspaceFailure?.(s.result?.error || "Background operation failed"); toast(s.result?.error || "Background operation failed", true); return; }
+    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || "Background operation failed"); if(taskContext?.demand) window.demandError?.(s.result?.error || "Background operation failed"); else if(taskContext?.tagTree) window.tagTreeError?.(s.result?.error || "Background operation failed"); else if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || "Background operation failed"); else window.workspaceFailure?.(s.result?.error || "Background operation failed"); toast(s.result?.error || "Background operation failed", true); return; }
   } catch (e) {
     if(!state.taskActive || state.taskSource!==source){ toast(e.message,true); return; }
     state.pollFailures = (state.pollFailures || 0) + 1;

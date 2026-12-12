@@ -530,8 +530,9 @@ def corridor(branches: list[dict], windows: list[dict]) -> dict:
 
 
 def accounting(path: Path, kind='line', period='daily', metric='trains_signal_stop_time', timestamp=None) -> dict:
-    metrics = {'trains_signal_stop_time', 'trains_late_arrival_time', 'pax_waited_too_long', 'pax_lost', 'train_departed_full', 'full_departure_ratio'}
-    if metric not in metrics or kind not in {'line', 'station', 'train'}:
+    metrics = {'pax_new', 'pax_spawned', 'pax_boarded', 'pax_reached_transfer', 'pax_reached_destination',
+               'trains_signal_stop_time', 'trains_late_arrival_time', 'pax_waited_too_long', 'pax_lost', 'train_departed_full', 'full_departure_ratio'}
+    if metric not in metrics or kind not in {'line', 'station', 'train', 'company'}:
         raise ValueError('统计指标或对象类型无效')
     mark = fingerprint(path)
     with path.open(encoding='utf-8-sig', newline='') as stream:
@@ -539,7 +540,11 @@ def accounting(path: Path, kind='line', period='daily', metric='trains_signal_st
         if not {'id', 'kind', 'period', 'timestamp'} <= set(reader.fieldnames or []):
             raise ValueError('不是受支持的游戏 Accounting TSV')
         rows = [r for r in reader if r['kind'] == kind and r['period'] == period]
-    stamps = sorted({r['timestamp'] for r in rows})
+    # Game exports use unpadded months and days (e.g. 2026-4-9).
+    def stamp_key(text):
+        return tuple((0, int(part)) if part.isdigit() and len(part) <= 20 else (1, part)
+                     for part in re.split(r'([0-9]+)', text))
+    stamps = sorted({r['timestamp'] for r in rows}, key=stamp_key)
     chosen = timestamp or (stamps[-1] if stamps else '')
     seen = set(); ranked = []
     for row in rows:
@@ -666,6 +671,12 @@ def dispatch(request: dict, workers=1) -> dict:
             if cache:
                 atomic_store(cache, result)
             result['cache_hit'] = False
+    elif action == 'demand':
+        from toolkit_demand import dispatch as demand
+        result = demand(path, request)
+    elif action == 'tag-tree':
+        from toolkit_tags import dispatch as tag_tree
+        result = tag_tree(path, request)
     elif action == 'line-style':
         from toolkit_linestyle import dispatch as line_style
         result = line_style(path, request)

@@ -478,48 +478,78 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
     return icons
 
 
-def verified_tags(raw):
-    """Cross-check every definition against the separate parent -> child index."""
+@dataclass
+class TagTable:
+    start: int
+    index_start: int
+    end: int
+    tags: dict
+    attributes: dict
+    pairs: list
+
+
+def _parse_tag_table(raw, start, expected):
+    r = Reader(raw, start)
+    count = r.num(16384)
+    check(count == len(expected))
+    tags, attributes = {}, {}
+    for _ in range(count):
+        ident = r.ident()
+        key = hex(ident)
+        check(ident and ident == r.ident() and key not in tags)
+        parent, name = hex(r.ident()), r.text()
+        check(name and expected.get(key) == (parent, name))
+        tags[key] = dict(id=key, parent=parent, name=name)
+        attributes[key] = (r.num(0xffffffff), r.num(1), r.num(), r.num())
+    index_start = r.pos
+    check(r.num() == count)
+    pairs = [(hex(r.ident()), hex(r.ident())) for _ in range(count)]
+    check(Counter(pairs) == Counter((t['parent'], key) for key, t in tags.items()))
+    done = {'0x0'}
+    for key in tags:
+        branch = set()
+        while key not in done:
+            check(key in tags and key not in branch)
+            branch.add(key)
+            key = tags[key]['parent']
+        done.update(branch)
+    return TagTable(start, index_start, r.pos, tags, attributes, pairs)
+
+
+def tag_table(raw):
+    """Locate a unique table. A marker hit alone is never a write boundary."""
     from toolkit_savereader import read_tags_from_raw
     hints = read_tags_from_raw(raw)
-    if not hints:
-        return {}
-    # Find the first candidate by its doubled id pair. The first entry has
-    # no color marker before it, and the table need not be sorted by id.
-    positions = []
-    for hint in hints:
-        token = uv(int(hint.id, 16)*2)*2 + uv(int(hint.parent, 16)*2) + string(hint.name)
-        p = raw.find(token)
-        if p >= 0:
-            positions.append(p)
-    if not positions:
-        return {}
-    first = min(positions)
-    for start in range(max(0, first-3), first):
-        try:
-            r = Reader(raw, start)
-            count = r.num(16384)
-            if r.pos != first or count != len(hints):
-                continue
-            tags = {}
-            for _ in range(count):
-                ident = r.ident()
-                check(ident and ident == r.ident() and hex(ident) not in tags)
-                parent, name = r.ident(), r.text()
-                check(name)
-                tags[hex(ident)] = dict(id=hex(ident), parent=hex(parent), name=name)
-                r.num(0xffffffff)  # color
-                r.num(1)
-                r.num()
-                r.num()
-            check(r.num() == count)
-            index = Counter((hex(r.ident()), hex(r.ident())) for _ in range(count))
-            check(index == Counter((t['parent'], key) for key, t in tags.items()))
-            check(all(t['parent'] == '0x0' or t['parent'] in tags for t in tags.values()))
-            return tags
-        except ValueError:
-            continue
-    return {}
+    if not 1 <= len(hints) <= 16384:
+        return None
+    expected = {t.id: (t.parent, t.name) for t in hints}
+    # One full-buffer anchor search, even for thousands of custom tags.
+    hint = hints[0]
+    anchor = uv(int(hint.id, 16)*2)*2 + uv(int(hint.parent, 16)*2) + string(hint.name)
+    prefix = uv(len(hints))
+    found = None
+    pos = raw.find(anchor)
+    while pos >= 0:
+        # At most 40 name bytes + three 3-byte IDs + metadata per record.
+        start = raw.find(prefix, max(0, pos - 80 * len(hints)), pos)
+        while start != -1:
+            try:
+                table = _parse_tag_table(raw, start, expected)
+            except ValueError:
+                pass
+            else:
+                if start < pos < table.index_start:
+                    if found and start != found.start:
+                        return None
+                    found = table
+            start = raw.find(prefix, start + 1, pos)
+        pos = raw.find(anchor, pos + 1)
+    return found
+
+
+def verified_tags(raw):
+    table = tag_table(raw)
+    return table.tags if table else {}
 
 
 def _tag_list(values):

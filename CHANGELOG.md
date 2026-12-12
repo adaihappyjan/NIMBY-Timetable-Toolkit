@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.1.0](docs/RELEASE_2.1.0.txt)
+
+- 新增游戏标签库，支持批量创建层级、跨存档导入导出和按上级筛选线路。
+- 新增客流调节，可编辑存档副本或 TSV 的需求权重。运营排行新增五项客流指标。
+- Create game tag trees, reuse JSON templates across saves and filter by parent.
+- Adjust demand weights in save copies or TSV files and review five new passenger metrics.
+
 ## [v2.0.1](docs/RELEASE_2.0.1.txt)
 
 - 修复自动铺轨漏接部分桥头，导致路线大幅绕行并误入既有线路的问题。区间中部冲突提示会标明轨道状态、参考里程和路线全长。

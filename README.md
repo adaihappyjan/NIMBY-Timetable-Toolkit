@@ -10,7 +10,7 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
-See the [v2.0.0 release notes](docs/RELEASE_2.0.0.txt) for batch scheduling, weekly plans, route checks and icon editing.
+See the [v2.1.0 notes](docs/RELEASE_2.1.0.txt) for game tag trees and passenger demand adjustments.
 
 **Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The source build supports [1.20.4](docs/COMPATIBILITY_1.20.4.md) and [1.19.10](docs/COMPATIBILITY_1.19.10.md) saves. Other formats are read-only.
 
@@ -21,7 +21,8 @@ The interface follows your system language, with English as the fallback. The he
 | Area | What you can do |
 | --- | --- |
 | Timetables | Edit and stack orders, set operating days and headways, adjust dwell times and preview batch changes. |
-| [Line icons and tags](docs/COMPATIBILITY_1.20.4.md) | Create and edit local icon packs, assign local or Workshop icons in bulk on 1.20.4, edit game tags and organize local categories. |
+| [Line icons and tags](docs/COMPATIBILITY_1.20.4.md) | Create and edit local icon packs, assign local or Workshop icons in bulk on 1.20.4, create game tag trees and transfer custom tags between saves. |
+| [Passenger demand](docs/USER_GUIDE.md#passenger-demand) | Adjust weekly origin and destination weights or trip distance weights from a save or TSV file. Compare boarding counts in accounting exports. |
 | Operations | Check fleet assignments, depot joins and weekly connections. Compare exports and estimate train requirements. |
 | Track planning | Route through existing or planned stations, preview conflicts and generate track blueprints. Connect stations and place signals in game. |
 | Maps | Draw route diagrams, export SVG or JSON, compare tracks with real railways and cache map tiles. |

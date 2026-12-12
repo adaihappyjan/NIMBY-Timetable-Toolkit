@@ -205,8 +205,31 @@
           <select id="ls-save" aria-label="选择存档"></select>
           <button class="secondary-button" id="ls-load">读取线路</button>
             <button id="ls-refresh">刷新存档列表</button>
+          <button class="secondary-button" id="tt-open" aria-controls="tt-panel" aria-expanded="false">游戏标签库</button>
             <button class="primary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">＋ 自定义图标</button>
         </div>
+        <article class="panel" id="tt-panel" hidden>
+          <div class="ls-heading"><h3>游戏标签库</h3><button id="tt-read">读取标签</button><button id="tt-export" disabled>导出自定义标签 JSON</button></div>
+          <p>支持 1.19.10 和 1.20.4。只新增标签，不改变线路和列车的分配。跨存档复用时只传递名称和层级。</p>
+          <div id="tt-content" hidden>
+            <div class="tt-columns">
+              <section>
+                <div class="ls-heading"><strong id="tt-count"></strong><label><input type="checkbox" id="tt-builtins"> 显示内置标签</label></div>
+                <input id="tt-search" type="search" placeholder="搜索标签或上级名称" aria-label="搜索标签或上级名称">
+                <div id="tt-tree" class="tt-scroll"></div>
+              </section>
+              <section>
+                <label>新标签的上级<select id="tt-parent"></select></label>
+                <label>每行一条路径，用 &gt; 分层，斜杠保留在名称中<textarea id="tt-editor" rows="4" maxlength="60000" placeholder="地铁 &gt; 广州地铁 &gt; 回库"></textarea></label>
+                <div class="ls-actions"><button id="tt-import">导入标签 JSON</button><input type="file" id="tt-file" accept=".json" hidden><span id="tt-filename"></span><button id="tt-clear" hidden>移除模板</button></div>
+                <p>缺少的上级会自动创建。同一路径只保留一份。每级最多 40 个 UTF-8 字节，最多 16 级。</p>
+                <div class="ls-actions"><button class="secondary-button" id="tt-preview">预览新增标签</button><button class="primary-button" id="tt-write" disabled>写入新副本</button></div>
+              </section>
+            </div>
+            <div id="tt-changes" class="tt-scroll"></div>
+          </div>
+          <p id="tt-status" role="status"></p>
+        </article>
           <article class="panel" id="ic-studio" hidden>
             <div class="ls-heading">
               <h3>自定义图标</h3>
@@ -1248,6 +1271,8 @@
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
   <script src="/linestyle.js"></script>
+  <script src="/tagtree.js"></script>
+  <script src="/demand.js"></script>
   <script src="/iconpack.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>

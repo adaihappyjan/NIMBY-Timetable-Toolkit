@@ -42,6 +42,40 @@ remove individual assignments or undo a batch. Tag edits apply only to checked
 independent lines. Preview everything and save one copy before reloading or
 switching saves. Custom categories stay local to the toolkit.
 
+### Game tags
+
+Open **Line icons and tags → Game tags** on a 1.19.10 or 1.20.4 save.
+Enter one path per line, such as `Metro > North > Depot`. Only `>` separates
+levels. Slashes are literal. Choose a parent to nest the entire batch under it.
+Preview and write a new copy. Select the copy before assigning the new tags
+to independent lines in 1.20.4. Filtering by a parent includes descendants.
+
+Export custom tags as JSON and import the template in another save. Only
+names and hierarchy travel. Each save keeps its own IDs, built-ins and existing
+assignments. Identical paths are reused. Ambiguous siblings or conflicts with
+built-ins stop the operation. The editor supports 16 levels and up to 40 UTF-8
+bytes per name. It only adds tags.
+
+## Passenger demand
+
+Open **Line workspace → Passenger demand**. Read the selected save or open
+a demand TSV. Check both the curve name and ID. The population curve has key
+`0x0` in the supported layouts, even if renamed. Linked mod curves are
+read-only. A custom curve changes demand only where it is used.
+
+1. Choose origin demand, destination attraction or distance weights.
+2. Select weekdays and hours, or an inclusive range of distance nodes.
+   The end hour is exclusive. Multiply by a factor or set a percentage.
+   Values above 100% are capped. For example, a factor of 0.85 for weekdays
+   from 07:00 to 10:00 reduces 15 origin weights by 15%.
+3. Apply each adjustment. For a save, review all changes and write a new copy.
+   For TSV input, export a new TSV and load it in the game demand curve editor.
+   Keep the original curve. Unsupported tables are blocked.
+4. Load the copy in game, verify the curve and compare equivalent periods
+   in Accounting exports. Boardings count transfers again. Prices, service and
+   commuter return trips can change results. Global demand remains in the
+   in-game company options.
+
 ## Work with timetables
 
 Use the direct-save overview and line workspace without JSON. For fleet migration,

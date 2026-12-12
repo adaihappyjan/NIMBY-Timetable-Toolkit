@@ -135,3 +135,18 @@
   #ic-items > div { grid-template-columns:18px 42px minmax(0,1fr) auto }
   #ic-items .ic-buttons { grid-row:2; grid-column:2/5 }
 }
+
+#tt-panel { margin:12px 0; min-width:0; }
+.tt-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
+.tt-columns section { min-width:0; }
+.tt-columns label { display:block; font-size:13px; }
+.tt-columns :is(input[type=search],select,textarea) { margin:8px 0 12px; width:100%; }
+#tt-editor { min-height:104px; resize:vertical; }
+.tt-scroll { max-height:250px; overflow:auto; overflow-wrap:anywhere; }
+.tt-scroll div { border-bottom:1px solid var(--line); padding:6px 4px; font-size:13px; }
+.tt-scroll small { padding-left:8px; }
+#tt-changes:not(:empty) { margin-top:16px; border-top:1px solid var(--line); }
+#tt-panel :is(#tt-status,#tt-filename) { overflow-wrap:anywhere; }
+#tt-panel #tt-status.ls-error { color:var(--orange); }
+#view-linestyle #tt-file[hidden] { display:none; }
+@media(max-width:800px) { .tt-columns { grid-template-columns:minmax(0,1fr); } }
