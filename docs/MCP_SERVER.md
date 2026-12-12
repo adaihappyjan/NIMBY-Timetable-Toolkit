@@ -58,12 +58,16 @@ The verified persisted hierarchy is:
 
 ```text
 Schedule (0x6 object ID)
-└─ inline Order List / offset group (no independent object ID observed)
+└─ inline Order List (paired key in full records, ten offset distributions)
    ├─ top-level Order (unique positive-even Order ID)
    │  ├─ stacked Order (its own unique Order ID)
    │  └─ stacked Order (its own unique Order ID)
    └─ top-level Order (unique Order ID)
 ```
+
+The 1.20.4 reader exposes the repeated encoded key before the list name as
+'''+chr(96)+'''order_list_id_raw'''+chr(96)+'''. This value is preserved on edits. It does not establish
+that entire lists can be stacked or treated as independent game objects.
 
 Parameter 7 of a top-level Order stores the number of complete child Order
 records immediately following it. Children are flat, not recursively nested,

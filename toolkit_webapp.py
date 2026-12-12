@@ -358,7 +358,7 @@ def file_info(path: Path) -> dict:
         "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
         "modified_ns": str(stat.st_mtime_ns),
         "tool_generated": bool(TOOL_COPY_RE.search(path.name) or
-                               re.search(r"_CustomTimetable_\d{8}_\d{6}\.nimbyrails5$", path.name, re.I)),
+                               re.search(r"_(?:CustomTimetable|Icons)_\d{8}_\d{6}\.nimbyrails5$", path.name, re.I)),
     }
 
 
@@ -558,11 +558,11 @@ class TaskManager:
             return ['autotrack', '--request-file', str(request_path)]
         if action == 'workspace':
             operation = payload.get('operation')
-            if operation not in {'catalog', 'pair', 'batch', 'audit', 'corridor', 'accounting'}:
+            if operation not in {'catalog', 'pair', 'batch', 'audit', 'corridor', 'accounting', 'line-style'}:
                 raise RuntimeError('工作台操作无效')
             request = dict(payload)
             request['_cache_dir'] = str(TASK_DIR)
-            if operation in {'catalog', 'pair', 'batch', 'audit'}:
+            if operation in {'catalog', 'pair', 'batch', 'audit', 'line-style'}:
                 request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             if operation == 'audit':
                 request['export'] = str(validate_input_path(payload.get('export', ''), '.json'))
@@ -571,7 +571,7 @@ class TaskManager:
                                       if 'manifest' not in p.name.lower()][:12]
             if operation == 'accounting':
                 request['accounting'] = str(validate_input_path(payload.get('accounting', ''), '.tsv'))
-            if operation == 'batch' and payload.get('apply'):
+            if operation in {'batch', 'line-style'} and payload.get('apply'):
                 request['output'] = str(validate_output_path(payload.get('output', '')))
             TASK_DIR.mkdir(parents=True, exist_ok=True)
             request_path = TASK_DIR / (uuid.uuid4().hex + '.request.json')

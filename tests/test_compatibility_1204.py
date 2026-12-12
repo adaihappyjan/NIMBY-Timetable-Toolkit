@@ -1,0 +1,235 @@
+"""Small structural fixtures. No player data or Workshop assets are bundled."""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import toolkit_backend as backend
+import toolkit_binary as binary
+import toolkit_linestyle as style
+import toolkit_savereader as sr
+import toolkit_scheduleconfig as sc
+import toolkit_workspace as ws
+from toolkit_binary import uvarint as u
+from test_toolkit_scheduleconfig import _raw, DAILY
+
+HEADER = bytes.fromhex('4e4d425902000100140004001c726b08f6000000') + bytes(40)
+KEY = '9876/Rail/badge.png'
+REF = b'\x04\x049876\x0eRail/badge.png'
+LINE_ID = hex((4 << 48) + 1)
+SECOND = hex((4 << 48) + 65537)
+
+
+def ident(kind, index=0):
+    return u(((kind << 48) + (index << 16) + 1) * 2)
+
+
+def table(kind, count):
+    return u(count) + b''.join(ident(kind, i) for i in range(count)) + u(count)
+
+
+def network():
+    lines = table(4, 2)
+    schedules = table(6, 2)
+    for i in range(2):
+        # Identical names and opposite Schedule slot order guard against positional pairing.
+        label = b'\x05Route\x01R'
+        color = u(0xff112233)
+        tags = b'\x01\xce\x01' if i else b'\x00'
+        lines += (ident(4, i) + b'\x02\0\0\0' + ident(6, 1-i) + label + b'\0' + color +
+                  b'\x01\0\x01' + tags + bytes(4) + b'\x04' + b'payload' + bytes.fromhex('0000000101'))
+        schedules += (ident(6, i) + b'\x02' + label + color + b'\x01\0\x02' + ident(4, 1-i)
+                      + b'shifts\0\x05icons\x1ctextures/line/icon_line2.svg\0\x01')
+    tags = u(20000) + u(2)
+    for tag, name in ((103, b'Bus'), (104, b'Rail')):
+        tags += u(2*tag)*2 + b'\0' + u(len(name)) + name + bytes.fromhex('ffffffff0f010200')
+    tags += b'\x02\x00\xce\x01\x00\xd0\x01'
+    return (lines + table(5, 1) + ident(5) + b'rolling-stock' + schedules +
+            table(7, 1) + ident(7) + b'asset' + tags)
+
+
+def test_model_gates():
+    meta = lambda n: [{'class':'ExportMeta','model_version':n}]
+    assert backend.detect_game_version(meta(246), HEADER)['safe_to_write']
+    for modified in (HEADER[:12], HEADER[:10]+b'\x05\0'+HEADER[12:], HEADER[:16]+bytes(20)):
+        assert not binary.save_version_info(modified)['safe_to_write']
+    for n in (230, 231, 245, 247, '246'):
+        assert not backend.detect_game_version(meta(n), HEADER)['safe_to_write']
+        with pytest.raises(RuntimeError):
+            backend.validate_save_export(b'', meta(n), HEADER)
+
+
+def test_two_icon_tails_and_tags_are_reversible():
+    raw = network()
+    rows = style.read_routes(raw)
+    tags = style.verified_tags(raw)
+    assert set(tags) == {'0x67', '0x68'}
+    request = dict(selected=[LINE_ID, SECOND], mode='add', tags=['0x68'], icon=KEY)
+    patched, changes = style.plan(raw, rows, tags, {KEY:{}}, request)
+    assert len(changes) == 2
+    assert patched.count(REF + b'\0\x01') == patched.count(REF + b'\0\0') == 2
+    readback = style.read_routes(patched)
+    assert readback[SECOND].tags == (103,104)
+    assert readback[LINE_ID].icon == KEY
+    restored, _ = style.plan(patched, readback, tags, {}, dict(request, mode='remove', icon=''))
+    assert restored == raw
+    for invalid in (dict(icon='999/other.png'), dict(tags=['0x123']), dict(selected=[LINE_ID,LINE_ID])):
+        with pytest.raises(ValueError):
+            style.plan(raw, rows, tags, {KEY:{}}, dict(request, **invalid))
+
+
+def test_assign_different_icons_in_one_copy(tmp_path, monkeypatch):
+    other = '9876/Rail/special-long-name.png'
+    catalog = {KEY: {'digest': 'one'}, other: {'digest': 'two'}}
+    monkeypatch.setattr(style, 'icon_catalog', lambda raw: catalog)
+    source = tmp_path / 'sample.nimbyrails5'
+    output = tmp_path / 'combined.nimbyrails5'
+    original = HEADER + binary.Zstd().compress(network())
+    source.write_bytes(original)
+    req = dict(operation='line-style', save=str(source), fingerprint=ws.fingerprint(source),
+               selected=[], icon_assignments={LINE_ID: KEY, SECOND: other})
+    preview = ws.dispatch(req)
+    assert {row['id']: row['after']['icon'] for row in preview['changes']} == req['icon_assignments']
+    req.update(apply=True, preview_hash=preview['preview_hash'], output=str(output))
+    for change in ({SECOND: KEY, LINE_ID: other}, {LINE_ID: KEY}, {LINE_ID: KEY, SECOND: ''}):
+        with pytest.raises(ValueError):
+            ws.dispatch(dict(req, icon_assignments=change))
+    catalog[other]['digest'] = 'changed'
+    with pytest.raises(ValueError):
+        ws.dispatch(req)
+    assert not output.exists()
+    catalog[other]['digest'] = 'two'
+    result = ws.dispatch(req)
+    assert result['compressed_readback_verified'] and result['atomic_write_verified']
+    assert source.read_bytes() == original
+    raw = binary.Zstd().decompress(binary.split_save(output)[1])
+    rows = style.read_routes(raw)
+    assert {k: v.icon for k, v in rows.items()} == req['icon_assignments']
+    restored, _ = style.plan(raw, rows, style.verified_tags(raw), {},
+                             dict(icon_assignments={LINE_ID: '', SECOND: ''}))
+    assert restored == network()
+
+
+def test_icons_and_tags_have_independent_scopes():
+    raw = network()
+    rows, tags = style.read_routes(raw), style.verified_tags(raw)
+    icons = {KEY: {}}
+    req = dict(selected=[SECOND], mode='add', tags=['0x68'], icon_assignments={LINE_ID: KEY})
+    patched, changes = style.plan(raw, rows, tags, icons, req)
+    assert len(changes) == 2
+    result = style.read_routes(patched)
+    assert result[SECOND].tags == (103,104) and result[SECOND].icon == ''
+    assert result[LINE_ID].tags == () and result[LINE_ID].icon == KEY
+    mixed, changes = style.plan(patched, result, tags, icons,
+                                dict(selected=[LINE_ID], mode='add', tags=['0x68'],
+                                     icon_assignments={LINE_ID: '', SECOND: KEY}))
+    assert len(changes) == 2 and style.read_routes(mixed)[LINE_ID].tags == (104,)
+    for invalid in (None, [], {'0x0': KEY}, {LINE_ID: None}, {SECOND: 'unknown'}, {SECOND: {}}):
+        with pytest.raises(ValueError):
+            style.plan(raw, rows, tags, icons, dict(req, icon_assignments=invalid))
+    for invalid in (dict(icon=KEY), dict(selected=[])):
+        with pytest.raises(ValueError):
+            style.plan(raw, rows, tags, icons, dict(req, **invalid))
+
+
+def test_corrupt_links_are_not_writable():
+    raw = network()
+    corrupt = raw.replace(b'icon_line2.svg', b'icon_broke.svg', 1)
+    rows = style.read_routes(corrupt)
+    assert not rows[SECOND].icon_spans and rows[LINE_ID].icon_spans
+    with pytest.raises(ValueError):
+        style.plan(corrupt, rows, style.verified_tags(raw), {KEY:{}}, dict(selected=[SECOND], icon=KEY))
+    assert not style.verified_tags(raw[:-1]+b'\x03')
+    with pytest.raises(ValueError):
+        style.read_routes(raw.replace(ident(4,1)+b'shifts', ident(4)+b'shifts'))
+    rows[LINE_ID].children = (int(SECOND,16),)
+    with pytest.raises(ValueError):
+        style.plan(raw, rows, style.verified_tags(raw), {}, dict(selected=[LINE_ID], mode='add', tags=['0x68']))
+
+
+def test_save_copy_requires_preview_and_fingerprint(tmp_path):
+    source = tmp_path / 'sample.nimbyrails5'
+    original = HEADER + binary.Zstd().compress(network())
+    source.write_bytes(original)
+    req = dict(operation='line-style',save=str(source))
+    catalog = ws.dispatch(req)
+    output = tmp_path / 'new.nimbyrails5'
+    req.update(fingerprint=catalog['fingerprint'],selected=[SECOND], mode='replace', tags=['0x68'])
+    preview = ws.dispatch(req)
+    assert not output.exists()
+    req.update(apply=True, output=str(output), preview_hash=preview['preview_hash'])
+    for mismatch in (dict(fingerprint='other'), dict(preview_hash='other'), dict(mode='add')):
+        with pytest.raises(ValueError):
+            ws.dispatch(dict(req, **mismatch))
+    assert not output.exists()
+    result = ws.dispatch(req)
+    assert result['compressed_readback_verified'] and result['atomic_write_verified']
+    header, frame, _ = binary.split_save(output)
+    assert header == HEADER
+    assert style.read_routes(binary.Zstd().decompress(frame))[SECOND].tags == (104,)
+    with pytest.raises(RuntimeError):
+        ws.dispatch(req)
+    assert source.read_bytes() == original
+
+
+def test_pack_requires_enabled_line_section_and_safe_path(tmp_path):
+    root = tmp_path/'steamapps/workshop/content/1134710/9876'
+    (root/'Rail').mkdir(parents=True)
+    (root/'mod.txt').write_text('[ModMeta]\nname=Pack\n[Icons]\nname=Group\nmodel=line,schedule\nfolder=Rail\n'
+                                '[Icons]\nname=Group\nmodel=station\nfolder=Rail\n'
+                                '[Icons]\nname=Group\nmodel=line\nfolder=../other\n')
+    (root/'Rail/badge.png').write_bytes(bytes.fromhex('89504e470d0a1a0a0000000d494844520000004000000040')+bytes(9))
+    assert not style.icon_catalog(network(),[tmp_path])
+    assert list(style.icon_catalog(b'\x04\x049876\x04Pack\x0e\x05Group\x05Group',[tmp_path])) == [KEY]
+
+
+def test_real_list_key_survives_localization_and_edit():
+    from test_toolkit_scheduleconfig import _group, _entry, AIRPORT
+    legacy = _group(DAILY, "Airport", [_entry(3600, 127, 7102, AIRPORT, 2)], AIRPORT)
+    header = (b'\0' + u(0xff112233) + b'\x01\0\x02\0\x0c\0\x01' + u(7100)*2)
+    raw = legacy.replace(style.string(sc.DEFAULT_GROUP_NAME), header + style.string("Default"))
+    before = sc.get_operating_group(raw, DAILY)
+    assert before.order_list_id_raw == 7100 and before.group_name == "Default"
+    _, _, after, _ = sc.set_operating_group(raw, DAILY, {0: {"days_mask":31}})
+    assert sc.group_to_dict(after)['order_list_id_raw'] == 7100
+    assert not sc.read_operating_groups(raw.replace(u(7100)*2, u(7100)+u(7102)))
+
+
+def test_mod_count_and_used_ids_are_independent():
+    raw = _raw() + u(8752) + u(123456) + u(987654) + b'\0\0' + u(33) + b'\0\x09buildings\x12Built-in buildings\x0dWeird and Wry'
+    plan = sc.group_to_dict(sc.get_operating_group(raw, DAILY))['entries']
+    extra = {'line_id':plan[-1]['line_id'],'time_seconds':30000}
+    plan.append(dict(extra,stacked_entries=[dict(extra,time_seconds=30420)]))
+    result, _, after, _ = sc.set_operating_group(raw, DAILY, entry_plan=plan)
+    assert [e.order_id for e in after.all_entries[-2:]] == [8754,8756]
+    assert sc._order_counter_field(result,8756).raw == 8756
+
+
+def test_skipped_stop_and_unassigned_waypoint_preserve_indices():
+    data = bytes.fromhex('02 01 28 50 64 08 04 01 00 00 00 00 06 01 28 8c01 a001 08')
+    assert sr._extract_stop_times(data, 0, len(data), 4) == [(0,20),(40,50),(0,0),(70,80)]
+    stops = u(3) + ident(1) + ident(2) + u(3320) + b'\0\1\1\0\0' + ident(1,1) + ident(2,1)
+    assert sr._collect_stops(stops,0,len(stops)) == [(2<<48)+1,0,(2<<48)+65537]
+
+
+def test_real_1204_pair():
+    save, export = os.environ.get('NIMBY_TEST_1204'), os.environ.get('NIMBY_TEST_1204_EXPORT')
+    if not (save and export):
+        pytest.skip('Set NIMBY_TEST_1204 and NIMBY_TEST_1204_EXPORT for a paired read-only test')
+    header, frame, _ = binary.split_save(Path(save))
+    raw = binary.Zstd().decompress(frame)
+    objs = backend.load_objects(Path(export))
+    assert backend.validate_save_export(raw,objs,header)['all_schedule_records_verified']
+    routes = style.read_routes(raw)
+    tags = style.verified_tags(raw)
+    assert set(tags) == {o['id'] for o in objs if o['class']=='Tag'}
+    direct = {route.name:route for route in sr.read_line_timetables(raw)}
+    for line in (o for o in objs if o['class']=='Line'):
+        row = routes[line['id']].public()
+        if len(line['stops']) >= 2:
+            observed = direct[line['name']]
+            assert [(s.station_id, s.arrival, s.departure) for s in observed.stops] == [
+                (s['station_id'], s['arrival'], s['departure']) for s in line['stops']]
+        assert (row['name'],row['code'],set(row['tags'])) == (line['name'],line['code'],set(line['tags']))

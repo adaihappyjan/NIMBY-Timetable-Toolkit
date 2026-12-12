@@ -297,6 +297,16 @@ def _find_stop_time_fields(raw: bytes, start: int, end: int) -> list[StopTimeFie
 
 def _find_default_stop_time(raw: bytes, start: int, end: int) -> StopTimeField | None:
     """Locate the line-level default stop time (follows the reference train id)."""
+    # Parent lines can omit the reference train. Only accept a zero
+    # reference between the two unit multipliers and the known defaults.
+    anchor = (b'\x01' + struct.pack('<f', 1.0)) * 2 + b'\0'
+    zero = raw.find(anchor, start, end)
+    if zero >= 0 and raw.find(anchor, zero + 1, end) < 0:
+        pos = zero + len(anchor)
+        value = sr._try_uv(raw, pos)
+        if (value and 0 < value[0] <= MAX_STOP_TIME_HALF
+                and raw.startswith(b'\xc0\xd1\x02\x00\x9f\x99\x02', value[1], end)):
+            return StopTimeField(off=pos, length=value[1]-pos, half=value[0], is_default=True)
     i = start
     while i < end - 9:
         if raw[i + 7] == sr.TYPE_TRAIN and sr._is_id(raw, i, {sr.TYPE_TRAIN}):
@@ -315,8 +325,19 @@ def find_line_timings(raw: bytes) -> list[LineTiming]:
     out: list[LineTiming] = []
     for idx, (start, ident, name, name_end) in enumerate(recs):
         end = starts[idx + 1] if idx + 1 < len(starts) else len(raw)
+        # Operating-only schedules can be followed by motion data with
+        # lookalike float pairs. Match the actual template stop count.
+        code = sr._read_name(raw, name_end, mn=0, mx=255)
+        if not code:
+            continue
+        color, stop_start = sr._route_color(raw, code[1])
+        if not color or not raw.startswith(b'\x01\x00\x01', stop_start):
+            continue
+        station_ids = sr._collect_stops(raw, stop_start, end)
+        if len(station_ids) < 2:
+            continue
         stops = _find_stop_time_fields(raw, name_end, end)
-        if not stops:
+        if len(stops) != len(station_ids):
             continue
         out.append(LineTiming(id=hex(ident), name=name, start=start, end=end,
                               stops=stops, default=_find_default_stop_time(raw, name_end, end)))

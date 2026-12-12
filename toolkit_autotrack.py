@@ -1,4 +1,4 @@
-"""Conservative 1.19.10 blueprint writer. Never edits or connects existing tracks.
+"""Conservative blueprint writer for verified saves. Never edits or connects existing tracks.
 
 The paired-node encoding was checked against five game-created samples; a
 Vandry–Dessane generated save was successfully loaded by the user. Construction,

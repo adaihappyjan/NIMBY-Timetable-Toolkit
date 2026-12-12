@@ -3,6 +3,7 @@
 - [Overview and download](../README.md)
 - [Quick start](../START%20HERE.txt)
 - [User guide](USER_GUIDE.md)
+- [NIMBY Rails 1.20.4 · 线路图标与标签](COMPATIBILITY_1.20.4.md)
 - [Localization](LOCALIZATION.md)
 - [Automatic updates](AUTO_UPDATE.md)
 - [MCP interface](MCP_SERVER.md)

@@ -412,7 +412,11 @@ def schedule_record_boundaries(
     return ends, starts, errors
 
 
-def validate_save_export(raw: bytes, objects: list[dict]) -> dict:
+def validate_save_export(raw: bytes, objects: list[dict], header: bytes | None = None) -> dict:
+    if header is not None and (header[:12] == core.SAVE_1204 or
+                               any(o.get('class') == 'ExportMeta' and o.get('model_version') == 246 for o in objects)):
+        if not detect_game_version(objects, header)['safe_to_write']:
+            raise RuntimeError('存档和导出版本不匹配，请重新导出。')
     trains = [obj for obj in objects if obj.get("class") == "Train"]
     train_positions: list[int] = []
     train_errors: list[str] = []
@@ -474,7 +478,7 @@ def validate_save_export(raw: bytes, objects: list[dict]) -> dict:
 
 # Export schema recognition is separate from the save-format write gate.
 # Add a save signature only after fixture and round-trip verification.
-KNOWN_MODEL_VERSIONS = {224, 225, 226, 227, 228, 229, 230}
+KNOWN_MODEL_VERSIONS = {224, 225, 226, 227, 228, 229, 230, 246}
 MIN_COMPATIBLE_MODEL_VERSION = 210
 
 
@@ -490,6 +494,9 @@ def detect_game_version(objects: list[dict], header: bytes | None = None) -> dic
     elif version in KNOWN_MODEL_VERSIONS:
         status = "supported"
         note = f"已适配游戏版本（model {version}）。"
+    elif 230 < version < latest_known:
+        status = "unknown"
+        note = "存档和导出版本不匹配，请重新导出。"
     elif version > latest_known:
         status = "newer"
         note = (
@@ -516,7 +523,11 @@ def detect_game_version(objects: list[dict], header: bytes | None = None) -> dic
         save_info = core.save_version_info(header)
         result.update(save_release=save_info['save_release'], save_format=save_info)
         result['safe_to_write'] = result['safe_to_write'] and save_info['safe_to_write']
-        if not save_info['safe_to_write']:
+        if save_info['safe_to_write'] and version is not None and (
+            (version == 246) != (save_info['save_release'] == '1.20.4')
+        ):
+            result.update(safe_to_write=False, status='unknown', note='存档和导出版本不匹配，请重新导出。')
+        elif not save_info['safe_to_write']:
             result.update(status='unknown', note=save_info['note'])
         else:
             result['note'] = save_info['note'] + ' ' + note
@@ -940,11 +951,12 @@ def analyze_save(save_path: Path, export_path: Path) -> dict:
         raw, objects, [position for position, _ in starts]
     )
     extension_state: dict[str, bool | None] = {}
+    last_end = _train_table_end(raw, starts)
     for index, (start, train) in enumerate(starts):
-        if index + 1 >= len(starts):
+        end = starts[index+1][0] if index+1 < len(starts) else last_end
+        if end is None:
             extension_state[train["id"]] = None
             continue
-        end = starts[index + 1][0]
         extension_state[train["id"]] = raw[start:end].endswith(GARAGE_JOIN_VECTOR)
 
     schedule_objects = {
@@ -2828,6 +2840,24 @@ def train_names_for_schedules(objects: list[dict], schedule_names: list[str]) ->
     return [names[train_id] for train_id in train_ids_for_schedules(objects, schedule_names)]
 
 
+def _train_table_end(raw: bytes, starts: list[tuple[int, dict]]) -> int | None:
+    """The Schedule registry follows the very last train, even with sparse slots."""
+    if not starts:
+        return None
+    from toolkit_linestyle import _registry
+    try:
+        _, first, ids = _registry(raw, 5)
+        if first != starts[0][0] or ids != [int(t["id"], 16) for _, t in starts]:
+            return None
+        end, _, _ = _registry(raw, 6)
+        if starts[-1][0] < end and (raw.endswith(bytes.fromhex('ffffffff0ffffffdfb0f0000'), 0, end)
+                                     or raw.endswith(GARAGE_JOIN_VECTOR, 0, end)):
+            return end
+    except (ValueError, IndexError):
+        return None
+    return None
+
+
 def extension_record_bounds(
     raw: bytes, objects: list[dict], target_train_ids: set[str]
 ) -> tuple[list[dict], dict[str, int], dict[str, int]]:
@@ -2843,6 +2873,10 @@ def extension_record_bounds(
         train_id: ordered[index + 1][0]
         for index, (_, train_id) in enumerate(ordered[:-1])
     }
+    if ordered and ordered[-1][1] in target_train_ids:
+        last = _train_table_end(raw, sorted(((starts[t["id"]], t) for t in trains), key=lambda x:x[0]))
+        if last is not None:
+            ends[ordered[-1][1]] = last
     for train in selected:
         if train["id"] not in ends:
             raise RuntimeError(f"cannot determine record end for {train['name']}")
@@ -3020,7 +3054,7 @@ def command_migrate(args: argparse.Namespace) -> dict:
     objects = load_objects(args.export)
     header, frame, frame_offset = split_save(args.save)
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     emit_progress("migrate", 60, 100, "正在重建目标时刻表…")
     patched, migration, train_ids = migrate_schedule(
         raw, objects, args.source, args.target
@@ -3064,7 +3098,7 @@ def command_batch_migrate(args: argparse.Namespace) -> dict:
     objects = load_objects(args.export)
     header, frame, frame_offset = split_save(args.save)
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     patched = raw
     migrations = []
     all_train_ids: set[str] = set()
@@ -3205,7 +3239,7 @@ def command_retire_overlaps(args: argparse.Namespace) -> dict:
     objects = load_objects(args.export)
     header, frame, frame_offset = split_save(args.save)
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     emit_progress("retire", 60, 100, "正在清空重叠的旧来源表…")
     patched, retired = retire_overlapping_sources(raw, objects, pairs)
     return write_output(
@@ -3390,7 +3424,7 @@ def command_recover_template(args: argparse.Namespace) -> dict:
     reference_objects = load_objects(args.reference_export)
     header, frame, frame_offset = split_save(args.save)
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, current_objects)
+    preflight = validate_save_export(raw, current_objects, header)
     emit_progress("recover", 60, 100, "正在用当前模板重建车队…")
     patched, migration, train_ids = clone_from_reference(
         raw,
@@ -3422,7 +3456,7 @@ def command_extension(args: argparse.Namespace) -> dict:
     train_ids = train_ids_for_schedules(objects, args.schedule)
     header, frame, frame_offset = split_save(args.save)
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     emit_progress("extension", 60, 100, "正在修改车库接班扩展…")
     if args.mode == "add":
         patched, extension = ensure_extensions(
@@ -3463,7 +3497,7 @@ def command_fix_tasks(args: argparse.Namespace) -> dict:
     header, frame, frame_offset = split_save(args.save)
     emit_progress("fix", 1, 100, "正在解压并执行全量安全核对…")
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     patched = raw
     retired = None
     depot = None
@@ -3509,7 +3543,7 @@ def command_repair(args: argparse.Namespace) -> dict:
     header, frame, frame_offset = split_save(args.save)
     emit_progress("repair", 1, 100, "正在解压存档…")
     raw = Zstd().decompress(frame)
-    preflight = validate_save_export(raw, objects)
+    preflight = validate_save_export(raw, objects, header)
     patched = raw
     depot = None
     extension = None

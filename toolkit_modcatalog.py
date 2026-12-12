@@ -21,7 +21,7 @@ def _value(value: str):
             return text
 
 
-def parse_mod_text(text: str, source: Path | None = None) -> dict:
+def mod_sections(text: str) -> list[dict]:
     sections: list[dict] = []
     current: dict | None = None
     for raw_line in text.lstrip("\ufeff").splitlines():
@@ -43,6 +43,11 @@ def parse_mod_text(text: str, source: Path | None = None) -> dict:
         else:
             current[key.strip()] = value.strip()
 
+    return sections
+
+
+def parse_mod_text(text: str, source: Path | None = None) -> dict:
+    sections = mod_sections(text)
     meta = next((item for item in sections if item["section"] == "ModMeta"), {})
     units = []
     issues = []

@@ -7,7 +7,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const viewMeta = {
   dashboard: ['CONTROL CENTER', '铁路运营总览'], analytics: ['OPERATIONS ANALYTICS', '运营分析'], map: ['TRANSIT MAP', '线路图'], realnet: ['REAL-WORLD REFERENCE', '现实路网参考图'], timetable: ['TIMETABLE STUDIO', '时刻表配置'],
   extensions: ['DEPOT CONTROL', '车库接班管理'], binder: ['BATCH BINDER', '批量扩展绑定器'], vehicle: ['ROLLING STOCK WORKSHOP', '车辆工坊'], scripts: ['SCRIPT WORKSHOP', 'NimbyScript 规则生成器'], history: ['FLEET HISTORY', '历史数据对比'], cleanup: ['STORAGE CARE', '副本清理中心'], roadmap: ['CAPABILITY LADDER', '功能一览'], author: ['MEET THE MAKER', '关于作者'],
-  workspace: ['LINE WORKSPACE', '线路工作台'], learn: ['GETTING STARTED', '教程中心']
+  linestyle: ['LINE IDENTITY', '线路图标与标签'], workspace: ['LINE WORKSPACE', '线路工作台'], learn: ['GETTING STARTED', '教程中心']
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function lineColor(raw) {
@@ -75,6 +75,7 @@ function switchView(name) {
   $$('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === name));
   $$('.view').forEach(el => el.classList.toggle('active', el.id === `view-${name}`));
   $('#view-eyebrow').textContent = viewMeta[name][0]; $('#view-title').textContent = viewMeta[name][1];
+  if (name === 'linestyle') window.openLineStyle?.();
   if (name === 'realnet') initRealnet();
   if (name === 'tilecache') window.refreshTileCache?.();
   if (name === 'map') applyMapZoom();
@@ -119,6 +120,7 @@ async function loadBootstrap() {
   await window.restoreWorkspaceSelection?.();
   state.bootstrapReady=true;
   window.startLiveFiles?.(data);
+  if (location.hash.split('?')[0] === '#linestyle') switchView('linestyle');
   window.toolkitStartup?.ready();
 }
 
@@ -1717,7 +1719,7 @@ async function startTask(action, payload, context = null) {
     if (worker) worker.postMessage('start'); else fallbackLoop();
     pollOnce();
     return true;
-  } catch (e) { finishTask(); if(action === 'autotrack') window.autotrackFailure?.(e.message); window.workspaceFailure?.(e.message); toast(e.message, true); return false; }
+  } catch (e) { finishTask(); if(action === 'autotrack') window.autotrackFailure?.(e.message); if(context?.lineStyle) window.lineStyleError?.(e.message); else window.workspaceFailure?.(e.message); toast(e.message, true); return false; }
 }
 async function pollOnce() {
   if (state.pollBusy || !state.taskActive) return;
@@ -1749,6 +1751,7 @@ async function pollOnce() {
       }
       if (snapshot) bindReadSnapshot(s.result);
       if (s.action === 'autotrack') { await window.autotrackResult?.(s.result, taskContext); }
+      else if (s.action === 'workspace' && s.result.operation === 'line-style') { await window.lineStyleResult(s.result, taskContext); }
       else if (s.action === 'workspace') { await window.workspaceResult?.(s.result, taskContext); }
       else if (s.action === 'analyze') renderAnalysis(s.result);
       else if (s.action === 'inventory') renderInventory(s.result);
@@ -1770,7 +1773,7 @@ async function pollOnce() {
       else { toast(`新存档已创建：${s.result.output_save?.split(/[\\/]/).pop() || '操作完成'}`); await refreshFileLists(); refreshOutputNames(); }
       return;
     }
-    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || '后台操作失败'); window.workspaceFailure?.(s.result?.error || '后台操作失败'); toast(s.result?.error || '后台操作失败', true); return; }
+    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || '后台操作失败'); if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || '后台操作失败'); else window.workspaceFailure?.(s.result?.error || '后台操作失败'); toast(s.result?.error || '后台操作失败', true); return; }
   } catch (e) {
     if(!state.taskActive || state.taskSource!==source){ toast(e.message,true); return; }
     state.pollFailures = (state.pollFailures || 0) + 1;
@@ -2622,7 +2625,7 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
     +(!stacked?`<button type="button" class="text-button" data-entry-insert="${path}">在后插入</button><button type="button" class="text-button" data-entry-stack="${path}">添加堆积</button>`:'')
     +(isNew?`<button type="button" class="text-button danger" data-entry-remove="${path}">移除新增</button>`:'')
     +`</div><details class="oprule-advanced"><summary>结构详情 · ${isNew?'Order ID 将在写入时自动生成':`Order ${escapeHtml(entry.order_id)}`}</summary><div class="oprule-raw-grid">`
-    +`<span>Line ID<b>${escapeHtml(entry.line_id)}</b></span><span>Loop bias<b>${escapeHtml(entry.timing_loop_bias??p.timing_loop_bias??0)}</b></span><span>堆积数量<b>${(entry.stacked_entries||[]).length}</b></span><span>原始参数<b>${escapeHtml(entry.order_parameters_hex||'新增')}</b></span>`
+    +`<span>Order List ID (raw)<b>${escapeHtml(OPR.draft?.order_list_id_raw ?? "—")}</b></span><span>Line ID<b>${escapeHtml(entry.line_id)}</b></span><span>Loop bias<b>${escapeHtml(entry.timing_loop_bias??p.timing_loop_bias??0)}</b></span><span>堆积数量<b>${(entry.stacked_entries||[]).length}</b></span><span>原始参数<b>${escapeHtml(entry.order_parameters_hex||'新增')}</b></span>`
     +`</div></details></div>`;
 }
 function opruleRenderEntries(){

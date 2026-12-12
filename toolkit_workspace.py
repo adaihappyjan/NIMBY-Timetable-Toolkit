@@ -232,9 +232,9 @@ def _pair_one(args):
     save, export = map(Path, args)
     from toolkit_backend import validate_save_export, load_objects
     try:
-        sm, _, raw, _ = read_save(save)
+        sm, header, raw, _ = read_save(save)
         em = fingerprint(export)
-        check = validate_save_export(raw, load_objects(export))
+        check = validate_save_export(raw, load_objects(export), header)
         if em != fingerprint(export) or sm != fingerprint(save):
             raise ValueError('文件在检查期间改变')
         return {'path': str(export), 'matched': True, 'fingerprint': em, 'check': check}
@@ -439,7 +439,7 @@ def dispatch(request: dict, workers=1) -> dict:
     if action == 'catalog':
         cache_root = request.get('_cache_dir')
         mark = fingerprint(path)
-        cache = Path(cache_root) / ('catalog-v2-' + mark + '.json') if cache_root else None
+        cache = Path(cache_root) / ('catalog-v4-' + mark + '.json') if cache_root else None
         if cache and cache.is_file():
             result = json.loads(cache.read_text('utf-8'))
             result.update(save=str(path), cache_hit=True)
@@ -448,15 +448,18 @@ def dispatch(request: dict, workers=1) -> dict:
             if cache:
                 atomic_store(cache, result)
             result['cache_hit'] = False
+    elif action == 'line-style':
+        from toolkit_linestyle import dispatch as line_style
+        result = line_style(path, request)
     elif action == 'pair':
         result = pair_exports(path, request['exports'], workers)
     elif action == 'batch':
         result = batch(path, request)
     elif action == 'audit':
         from toolkit_backend import load_objects, validate_save_export
-        mark, _, raw, _ = read_save(path)
+        mark, header, raw, _ = read_save(path)
         ep = Path(request['export']); em = fingerprint(ep); objects = load_objects(ep)
-        validate_save_export(raw, objects)
+        validate_save_export(raw, objects, header)
         result = continuity(objects, request.get('depots'))
         if fingerprint(ep) != em or fingerprint(path) != mark:
             raise ValueError('文件已改变，请重新检查')

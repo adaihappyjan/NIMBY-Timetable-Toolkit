@@ -10,7 +10,7 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and run a health check. No JSON export is needed.
 
-**Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The toolkit supports writes to the [1.19.10 save format](docs/COMPATIBILITY_1.19.10.md). Other formats are read-only.
+**Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The source build supports [1.20.4](docs/COMPATIBILITY_1.20.4.md) and [1.19.10](docs/COMPATIBILITY_1.19.10.md) saves. Other formats are read-only.
 
 The interface follows your system language, with English as the fallback. The header lets you select English or 简体中文 and check for updates. If startup fails, run `Diagnostics.exe` or see [START HERE.txt](START%20HERE.txt).
 
@@ -19,6 +19,7 @@ The interface follows your system language, with English as the fallback. The he
 | Area | What you can do |
 | --- | --- |
 | Timetables | Edit and stack orders, set operating days and headways, adjust dwell times and preview batch changes. |
+| [Line icons and tags](docs/COMPATIBILITY_1.20.4.md) | On 1.20.4, batch-assign Workshop icons, edit game tags and organize local categories. |
 | Operations | Check fleet assignments, depot joins and weekly connections. Compare exports and estimate train requirements. |
 | Track planning | Route through existing or planned stations, preview conflicts and generate track blueprints. Connect stations and place signals in game. |
 | Maps | Draw route diagrams, export SVG or JSON, compare tracks with real railways and cache map tiles. |

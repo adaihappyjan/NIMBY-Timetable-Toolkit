@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/autotrack.css">
   <link rel="stylesheet" href="/usability.css">
   <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/linestyle.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
@@ -30,6 +31,7 @@
         <div class="nav-group">开始</div>
         <button class="nav-item active" data-view="dashboard" title="总览与体检"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg></span>总览与体检</button>
         <button class="nav-item" data-view="workspace" title="读取存档，按线路批量配置、诊断和验收"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>线路工作台</button>
+        <button class="nav-item" data-view="linestyle" title="线路图标与标签"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1.5"/></svg></span>线路图标与标签</button>
         <button class="nav-item" data-view="learn" title="教程中心"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.3-4.5-2-8-2v13c3.5 0 6 .7 8 2 2-1.3 4.5-2 8-2v-13c-3.5 0-6 .7-8 2z"/><path d="M12 6.5v13"/></svg></span>教程中心</button>
         <div class="nav-group">分析与地图</div>
         <button class="nav-item" data-view="analytics" title="运营分析"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5h18"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/></svg></span>运营分析</button>
@@ -184,6 +186,68 @@
           <details><summary>使用规则与故障说明</summary><p>普通联网缓存遵守服务器有效期，过期时按需检查更新。只读缓存可显示旧地图，不保证最新。限流（429）时全局暂停联网，并在重启后保留等待时间；网络错误不会保存成图片。没有区域批量下载或全球预缓存功能。</p><p>数据 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>；样式 © <a href="https://www.openrailwaymap.org/" target="_blank" rel="noopener">OpenRailwayMap</a>，<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC-BY-SA 2.0</a>。<a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/API" target="_blank" rel="noopener">服务使用规则</a>。</p></details>
         </article>
       </section>
+      <section class="view" id="view-linestyle">
+        <div class="ls-source">
+          <span class="ls-version">1.20.4</span>
+          <select id="ls-save" aria-label="选择存档"></select>
+          <button class="secondary-button" id="ls-load">读取线路</button>
+        </div>
+        <p id="ls-status" role="status">选择存档后读取线路，无需导出文件。</p>
+        <div id="ls-content" hidden>
+          <div class="ls-columns">
+            <article class="panel">
+              <div class="ls-heading"><h3>线路</h3><strong id="ls-total"></strong></div>
+              <input id="ls-query" type="search" placeholder="搜索线路、编号或标签" aria-label="搜索线路、编号或标签">
+              <div class="ls-pair">
+                <select id="ls-filter" aria-label="筛选分类"></select>
+                <select id="ls-kind" aria-label="线路类型"><option value="all">所有类型</option><option value="independent">独立线路</option><option value="depot">车辆段</option><option value="branch">含分支的线路</option><option value="custom">已绑定图标</option></select>
+              </div>
+              <div class="ls-actions"><button id="ls-visible">全选筛选结果</button><button id="ls-none">清空选择</button><span id="ls-count"></span></div>
+              <div id="ls-list"></div>
+              <div class="ls-queue" id="ls-queue" hidden>
+                <div class="ls-heading">
+                  <h4>待导出图标 <span id="ls-pending"></span></h4>
+                  <button id="ls-reset">清空分配</button>
+                </div>
+                <div id="ls-assignments"></div>
+              </div>
+              <div class="ls-local">
+                <h4>自定义分类 <small>仅工具箱本地</small></h4>
+                <div class="ls-actions">
+                  <input id="ls-category" maxlength="60" placeholder="分类名称" aria-label="分类名称" list="ls-names">
+                  <datalist id="ls-names"></datalist>
+                  <button id="ls-group">归类</button><button id="ls-ungroup">移出</button>
+                </div>
+              </div>
+            </article>
+            <article class="panel">
+              <div class="ls-heading"><h3>线路图标</h3><small id="ls-size"></small></div>
+              <p id="ls-instruction">勾选线路后点击图标，自动记下分配并清空勾选。可重复操作，最后一次导出。</p>
+              <div class="ls-pair">
+                <select id="ls-pack" aria-label="图标分组"></select>
+                <input id="ls-find" type="search" placeholder="搜索图标" aria-label="搜索图标">
+              </div>
+              <div id="ls-gallery"></div>
+              <div id="ls-choice">
+                <button id="ls-default">恢复默认</button>
+                <button id="ls-undo">撤销上次分配</button>
+                <span id="ls-summary" role="status"></span>
+              </div>
+              <div class="ls-heading"><h3>游戏标签</h3>
+                <select id="ls-mode" aria-label="标签操作"><option value="keep">保持不变</option><option value="add">追加</option><option value="remove">移除指定标签</option><option value="replace">替换全部</option><option value="clear">清空全部</option></select>
+              </div>
+              <div id="ls-tags" hidden></div>
+              <p id="ls-hint"></p>
+              <div class="ls-actions">
+                <button class="secondary-button" id="ls-preview">预览修改</button>
+                <button class="primary-button" id="ls-write" disabled>另存为副本</button>
+              </div>
+              <div id="ls-changes" aria-live="polite"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <section class="view active" id="view-dashboard">
         <div class="hero-grid">
           <article class="hero-card">
@@ -1042,6 +1106,7 @@
   <script src="/tilecache.js"></script>
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
+  <script src="/linestyle.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>
   <script src="/stationnames.js"></script>

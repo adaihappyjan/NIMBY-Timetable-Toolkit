@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/autotrack.css">
   <link rel="stylesheet" href="/usability.css">
   <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/linestyle.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
@@ -30,6 +31,7 @@
         <div class="nav-group">Start</div>
         <button class="nav-item active" data-view="dashboard" title="Overview &amp; health"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg></span>Overview & health</button>
         <button class="nav-item" data-view="workspace" title="Read saves; configure, diagnose and verify lines in batches"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Line workspace</button>
+        <button class="nav-item" data-view="linestyle" title="Line icons and tags"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1.5"/></svg></span>Line icons and tags</button>
         <button class="nav-item" data-view="learn" title="Tutorials"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.3-4.5-2-8-2v13c3.5 0 6 .7 8 2 2-1.3 4.5-2 8-2v-13c-3.5 0-6 .7-8 2z"/><path d="M12 6.5v13"/></svg></span>Tutorials</button>
         <div class="nav-group">Analysis & maps</div>
         <button class="nav-item" data-view="analytics" title="Operating analysis"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5h18"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/></svg></span>Operating analysis</button>
@@ -184,6 +186,68 @@
           <details><summary>Usage rules and troubleshooting</summary><p>Online caching respects server expiry and revalidates on demand. Read-only caches may show old maps. HTTP 429 pauses all upstream requests and preserves the wait across restarts. Network errors are never stored as images. No regional batch downloading or global pre-caching.</p><p>Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>; Style © <a href="https://www.openrailwaymap.org/" target="_blank" rel="noopener">OpenRailwayMap</a>，<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC-BY-SA 2.0</a>。<a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/API" target="_blank" rel="noopener">Service usage rules</a>。</p></details>
         </article>
       </section>
+      <section class="view" id="view-linestyle">
+        <div class="ls-source">
+          <span class="ls-version">1.20.4</span>
+          <select id="ls-save" aria-label="Select save"></select>
+          <button class="secondary-button" id="ls-load">Read lines</button>
+        </div>
+        <p id="ls-status" role="status">Select a save to read lines. No export required.</p>
+        <div id="ls-content" hidden>
+          <div class="ls-columns">
+            <article class="panel">
+              <div class="ls-heading"><h3>Lines</h3><strong id="ls-total"></strong></div>
+              <input id="ls-query" type="search" placeholder="Search lines, codes or tags" aria-label="Search lines, codes or tags">
+              <div class="ls-pair">
+                <select id="ls-filter" aria-label="Filter by category"></select>
+                <select id="ls-kind" aria-label="Line type"><option value="all">All types</option><option value="independent">Independent lines</option><option value="depot">Depot</option><option value="branch">Line families</option><option value="custom">Custom icons</option></select>
+              </div>
+              <div class="ls-actions"><button id="ls-visible">Select visible</button><button id="ls-none">Deselect all</button><span id="ls-count"></span></div>
+              <div id="ls-list"></div>
+              <div class="ls-queue" id="ls-queue" hidden>
+                <div class="ls-heading">
+                  <h4>Pending icons <span id="ls-pending"></span></h4>
+                  <button id="ls-reset">Clear assignments</button>
+                </div>
+                <div id="ls-assignments"></div>
+              </div>
+              <div class="ls-local">
+                <h4>Custom categories <small>Local to the toolkit</small></h4>
+                <div class="ls-actions">
+                  <input id="ls-category" maxlength="60" placeholder="Category name" aria-label="Category name" list="ls-names">
+                  <datalist id="ls-names"></datalist>
+                  <button id="ls-group">Assign</button><button id="ls-ungroup">Unassign</button>
+                </div>
+              </div>
+            </article>
+            <article class="panel">
+              <div class="ls-heading"><h3>Line icon</h3><small id="ls-size"></small></div>
+              <p id="ls-instruction">Select lines and click an icon. The selection clears after each assignment. Repeat and export all changes together.</p>
+              <div class="ls-pair">
+                <select id="ls-pack" aria-label="Icon group"></select>
+                <input id="ls-find" type="search" placeholder="Search icons" aria-label="Search icons">
+              </div>
+              <div id="ls-gallery"></div>
+              <div id="ls-choice">
+                <button id="ls-default">Use default</button>
+                <button id="ls-undo">Undo assignment</button>
+                <span id="ls-summary" role="status"></span>
+              </div>
+              <div class="ls-heading"><h3>Game tags</h3>
+                <select id="ls-mode" aria-label="Tag action"><option value="keep">Keep current</option><option value="add">Add</option><option value="remove">Remove selected</option><option value="replace">Replace all</option><option value="clear">Clear all</option></select>
+              </div>
+              <div id="ls-tags" hidden></div>
+              <p id="ls-hint"></p>
+              <div class="ls-actions">
+                <button class="secondary-button" id="ls-preview">Preview changes</button>
+                <button class="primary-button" id="ls-write" disabled>Save a copy</button>
+              </div>
+              <div id="ls-changes" aria-live="polite"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <section class="view active" id="view-dashboard">
         <div class="hero-grid">
           <article class="hero-card">
@@ -1042,6 +1106,7 @@
   <script src="/tilecache.js"></script>
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
+  <script src="/linestyle.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>
   <script src="/stationnames.js"></script>

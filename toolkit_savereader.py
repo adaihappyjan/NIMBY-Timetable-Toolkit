@@ -180,6 +180,15 @@ def _collect_stops(raw: bytes, color_end: int, end: int) -> list[int]:
     stops: list[int] = []
     i = first_id_pos
     while i < end and (count is None or len(stops) < count):
+        # A waypoint may have no Station ID. Keep the slot so subsequent
+        # times and selector indices still point at the correct stations.
+        if (raw.startswith(b'\x00\x01\x01\x00\x00', i)
+                and i + 13 <= end and _is_id(raw, i + 5, {TYPE_TRACK})
+                and i > first_id_pos and raw[i - 1] < 0x80
+                and _uvarint_ending_at(raw, i) and count is not None):
+            stops.append(0)
+            i += 5
+            continue
         r = _is_id(raw, i, {TYPE_STATION})
         if r:
             ident, nxt = r
@@ -190,6 +199,17 @@ def _collect_stops(raw: bytes, color_end: int, end: int) -> list[int]:
         r2 = _try_uv(raw, i)
         i = r2[1] if r2 else i + 1
     return stops
+
+
+def _route_color(raw: bytes, cur: int):
+    # Branch templates carry a UTF-8 suffix between code and color.
+    suffix = _read_name(raw, cur, mn=0, mx=255)
+    value = _try_uv(raw, suffix[1]) if suffix else None
+    if value and value[0] <= 0xffffffff and raw[value[1]:value[1]+3] == b'\x01\x00\x01':
+        return value
+    if cur < len(raw) and raw[cur] == 0:
+        return _try_uv(raw, cur + 1) or (None, cur)
+    return None, cur
 
 
 def read_lines_from_raw(raw: bytes) -> list[LineRecord]:
@@ -204,13 +224,7 @@ def read_lines_from_raw(raw: bytes) -> list[LineRecord]:
         cr = _read_name(raw, cur, mn=0, mx=40)
         if cr:
             code, cur = cr
-        color = None
-        color_end = cur
-        if cur < end and raw[cur] == 0:  # tag count 0
-            cv = _try_uv(raw, cur + 1)
-            if cv:
-                color = cv[0]
-                color_end = cv[1]
+        color, color_end = _route_color(raw, cur)
         stops = _collect_stops(raw, color_end, end)
         out.append(LineRecord(
             id=hex(ident), name=name, code=code,
@@ -272,6 +286,13 @@ def _extract_stop_times(raw: bytes, start: int, end: int, max_stops: int):
                 p = rr[1]
             if ok:
                 leg2, arr2, dep2 = trip
+                # Skipped stops have no times. Retain their station positions
+                # without resetting the previous scheduled departure.
+                if times and leg2 == arr2 == dep2 == 0 and raw[p:p+1] == b'\0':
+                    times.append((0, 0))
+                    expected += 2
+                    i = p
+                    continue
                 if (arr2 % 2 == 0 and dep2 % 2 == 0 and 0 <= dep2 - arr2 <= 3600
                         and arr2 // 2 > prev_dep - 1 and dep2 < 10 ** 7):
                     if first_leg is None:
@@ -306,13 +327,7 @@ def read_line_timetables(raw: bytes) -> list[TimetableRecord]:
         cr = _read_name(raw, cur, mn=0, mx=40)
         if cr:
             _code, cur = cr
-        color = None
-        color_end = cur
-        if cur < end and raw[cur] == 0:
-            cv = _try_uv(raw, cur + 1)
-            if cv:
-                color = cv[0]
-                color_end = cv[1]
+        color, color_end = _route_color(raw, cur)
         stops = _collect_stops(raw, color_end, end)
         if len(stops) < 2:
             continue

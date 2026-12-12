@@ -20,13 +20,18 @@ GARAGE_JOIN_VECTOR = bytes.fromhex(
 )
 EMPTY_SCHEDULE_ZERO_TAIL = b"\x00" * 43
 
-# Observed and round-trip tested against the 1.19.10 Windows save fixtures.
-# Export model 230 alone is NOT a save-format signature.
-VERIFIED_SAVE_PREFIXES = {bytes.fromhex("4e4d42590200010013000a00"): "1.19.10"}
+# Exact Windows save signatures. The JSON schema alone cannot identify a save.
+SAVE_1204 = bytes.fromhex("4e4d42590200010014000400")
+VERIFIED_SAVE_PREFIXES = {
+    bytes.fromhex("4e4d42590200010013000a00"): "1.19.10",
+    SAVE_1204: "1.20.4",
+}
 
 
 def save_version_info(header: bytes) -> dict:
     release = VERIFIED_SAVE_PREFIXES.get(header[:12])
+    if header[:12] == SAVE_1204 and int.from_bytes(header[16:20], 'little') != 246:
+        release = None
     valid = len(header) >= 12 and header[:4] == b"NMBY"
     hint = (".".join(str(int.from_bytes(header[i:i + 2], "little"))
                      for i in (6, 8, 10)) if valid else None)

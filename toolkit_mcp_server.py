@@ -33,13 +33,13 @@ def order_structure_schema() -> dict:
             "schedule": {
                 "has_object_id": True,
                 "id_family": "0x6 Schedule",
-                "children": "ten inline Order/offset groups",
+                "children": "inline Order List with ten offset distributions",
             },
             "order_list_group": {
                 "has_independent_object_id_observed": False,
-                "identity": "Schedule id + inline group/list position and name",
+                "identity": "Schedule id and paired inline list key (order_list_id_raw when present)",
                 "is_stackable_order_record": False,
-                "note": "No independent globally allocated ID has been observed for the list container.",
+                "note": "Two matching encoded list keys precede the list name in verified full records. These are preserved on edit.",
             },
             "top_level_order": {
                 "has_order_id": True,
@@ -56,7 +56,7 @@ def order_structure_schema() -> dict:
         },
         "binary_layout": [
             "Schedule id and fields",
-            "Order-list/group name",
+            "paired list keys, then Order-list/group name",
             "top-level Order count",
             "top-level Order record",
             "N complete stacked child records immediately following the parent",

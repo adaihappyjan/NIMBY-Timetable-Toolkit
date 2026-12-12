@@ -31,7 +31,7 @@ MAX_NETWORK_TILES=16384
 NETWORK_SEARCH_SECONDS=240
 
 
-def game_maps():
+def steam_roots():
     roots=[]
     if os.name=='nt':
         try:
@@ -48,8 +48,12 @@ def game_maps():
         library=root/'steamapps/libraryfolders.vdf'
         if library.is_file():
             roots += [Path(p.replace('\\\\','\\')) for p in re.findall(r'"path"\s+"([^"]+)"',library.read_text('utf-8',errors='replace'))]
+    return list(dict.fromkeys(roots))
+
+
+def game_maps():
     found=[]
-    for root in roots:
+    for root in steam_roots():
         path=root/'steamapps/common/NIMBY Rails/resources/maps/osm400.pmtiles'
         if path.is_file() and str(path.resolve()) not in found:found.append(str(path.resolve()))
     return found

@@ -1,0 +1,23 @@
+NIMBY Timetable Toolkit v1.9.3
+
+### 简体中文
+
+- 新增 NIMBY Rails 1.20.4 存档与模型 246 时刻表导出支持，保留 1.19.10 原有功能。
+- 新增「线路图标与标签」。勾选线路后点击创意工坊图标或恢复默认，可继续为其他线路分配不同图标，逐条移出、撤销、统一预览和一次导出。
+- 支持批量编辑独立线路已有标签。自定义分类仅保存在工具箱本地。
+- 时刻表结构详情和 MCP 现在显示指令列表的原始 ID。
+- 修复跳站时刻截断、经由点错位、分支颜色缺失和末辆列车接班状态识别问题。
+- 修复模组数量变化后无法插入或堆积指令、部分主线无法编辑默认停站时间的问题。
+
+图标和标签编辑需要 1.20.4 存档。请保留原档，预览修改后另存副本，并在游戏中检查图标、标签和发车情况。
+
+### English
+
+- Added support for NIMBY Rails 1.20.4 saves and model 246 timetable exports. Existing 1.19.10 features remain available.
+- Assign different Workshop icons to different lines or restore defaults. Remove individual assignments, undo batches, preview all changes and export a single copy.
+- Edit existing tags on independent lines in bulk. Custom categories stay local to the toolkit.
+- Timetable details and MCP now show raw order list IDs.
+- Fixed truncated times at skipped stops, misaligned waypoints, missing branch colors and incorrect join detection for the last train.
+- Fixed inserting and stacking orders after the mod count changes and editing default dwell times on some parent lines.
+
+Editing icons and tags requires a 1.20.4 save. Keep the original, preview the changes and save a copy. Check icons, tags and departures in the game.

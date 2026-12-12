@@ -171,6 +171,7 @@ class OperatingGroup:
     offset_b_field: IntField
     count_field: IntField
     entries_end: int
+    order_list_id_raw: int | None = None
 
     @property
     def all_entries(self) -> tuple[OperatingEntry, ...]:
@@ -408,21 +409,35 @@ def _parse_group_at(
 def read_operating_groups(raw: bytes) -> list[OperatingGroup]:
     """Read every operating group matching the verified save signature."""
     records = _all_schedule_names(raw)
-    anchor = uvarint(len(DEFAULT_GROUP_NAME.encode("utf-8"))) + DEFAULT_GROUP_NAME.encode("utf-8")
     groups: list[OperatingGroup] = []
-    q = 0
-    while True:
-        q = raw.find(anchor, q)
-        if q < 0:
-            break
-        candidates = [r for r in records if r[3] <= q and q - r[3] <= 256]
-        if candidates:
-            schedule_record = max(candidates, key=lambda r: r[0])
-            try:
-                groups.append(_parse_group_at(raw, q, schedule_record))
-            except (IndexError, ValueError):
-                pass
-        q += 1
+    # The single-list header contains identical list ids. Locate its name
+    # structurally so localized and renamed lists can be read as well.
+    for record in records:
+        name_end = record[3]
+        list_key = None
+        code = sr._read_name(raw, name_end, mn=0, mx=255)
+        color = sr._try_uv(raw, code[1]) if code else None
+        if color and raw.startswith(b'\x01\x00\x02', color[1]):
+            owner = sr._try_uv(raw, color[1]+3)
+            if not owner or (owner[0] and (owner[0] & 1 or owner[0] >> 49 != 4)):
+                continue
+            if not raw.startswith(b'\x0c\x00\x01', owner[1]):
+                continue
+            list_id = sr._try_uv(raw, owner[1]+3)
+            repeated = sr._try_uv(raw, list_id[1]) if list_id else None
+            if not repeated or not list_id[0] or list_id[0] != repeated[0] or list_id[0] & 1:
+                continue
+            list_key, q = repeated
+        else:
+            # Compact fixtures / legacy records have no list header.
+            q = name_end
+            if not raw.startswith(uvarint(len(DEFAULT_GROUP_NAME.encode())) + DEFAULT_GROUP_NAME.encode(), q):
+                continue
+        try:
+            group = _parse_group_at(raw, q, record)
+            groups.append(replace(group, order_list_id_raw=list_key))
+        except (IndexError, ValueError):
+            continue
 
     # A one-entry route definition gives us the physical Line-id -> human name
     # mapping needed to label the multi-entry Daily timetable groups.
@@ -611,6 +626,7 @@ def _snapshot(group: OperatingGroup) -> tuple:
         group.schedule_id,
         group.schedule_name,
         group.group_name,
+        group.order_list_id_raw,
         tuple(
             (
                 e.line_id, e.time_seconds, e.days_mask, e.offset_group_field.raw,
@@ -735,11 +751,10 @@ def _selector_is_valid(line: OperatingLine | None, selector: int) -> bool:
 def _order_counter_field(raw: bytes, expected: int) -> IntField:
     """Locate the global order-id allocator beside the root ``buildings`` tag.
 
-    Controlled insertion saves changed exactly the inserted record plus this
-    field.  The allocator is followed by two unrelated uvarints and the fixed
-    four-byte prefix immediately before ``\x09buildings``.  Walking the three
-    uvarints instead of relying on a fixed byte offset remains valid when any
-    of their encoded lengths changes.
+    The mod count before the first ModMeta varies with enabled content.
+    In a full save the counter can exceed the highest surviving order ID,
+    for instance when newer shifts or deleted orders used intervening IDs.
+    Preserve the strict old signature for minimal legacy records.
     """
     anchor = b"\x09buildings"
     candidates: list[IntField] = []
@@ -748,9 +763,15 @@ def _order_counter_field(raw: bytes, expected: int) -> IntField:
         q = raw.find(anchor, q)
         if q < 0:
             break
-        chain_end = q - 4
-        if chain_end > 0 and raw[chain_end:q] == b"\x00\x00\x1e\x00":
-            for start in range(max(0, chain_end - 48), chain_end):
+        full = raw.startswith(b"\x09buildings\x12Built-in buildings\x0dWeird and Wry", q)
+        # Two zero fields, a varint mod count, then built-in source type 0.
+        for chain_end in range(max(1, q - 6), q - 3):
+            if raw[chain_end:chain_end+2] != bytes(2) or raw[q-1] != 0:
+                continue
+            count, after = read_uvarint(raw, chain_end + 2)
+            if not count or after != q-1 or (not full and count != 30):
+                continue
+            for start in range(max(0, chain_end - 30), chain_end):
                 if start and raw[start - 1] & 0x80:
                     continue
                 try:
@@ -759,7 +780,9 @@ def _order_counter_field(raw: bytes, expected: int) -> IntField:
                     _third, end3 = read_uvarint(raw, end2)
                 except (IndexError, ValueError):
                     continue
-                if first == expected and end3 == chain_end:
+                valid = (expected <= first < 2**32 and first % 2 == 0 and _second and _third
+                         if full else first == expected)
+                if valid and end3 == chain_end:
                     candidates.append(IntField(start, end1 - start, first))
         q += 1
     unique = {(field.off, field.length, field.raw): field for field in candidates}
@@ -922,7 +945,11 @@ def _build_entry_plan(
     current_counter = max(allocated_ids, default=0)
     next_order = current_counter
     if new_count:
+        current_counter = max([current_counter] + [g.order_list_id_raw or 0 for g in groups])
         allocator_field = _order_counter_field(raw, current_counter)
+        next_order = allocator_field.raw
+        if next_order + new_count * 2 >= 2**32 or next_order < 200000 <= next_order + new_count * 2:
+            raise ValueError('Order id allocation would cross a reserved value')
 
     encoded = bytearray(uvarint(len(plan)))
     expected: list[tuple] = []
@@ -1207,6 +1234,8 @@ def set_operating_group(
     new_raw = _apply_spans(raw, edits)
     after_groups = read_operating_groups(new_raw)
     after = _select_group(after_groups, before.schedule_id)
+    if before.order_list_id_raw != after.order_list_id_raw:
+        raise ValueError("operating-rule edit changed the list identity")
 
     before_other = {
         (g.schedule_id, g.schedule_name, g.group_start): _snapshot(g)
@@ -1320,6 +1349,7 @@ def group_to_dict(group: OperatingGroup) -> dict:
         "schedule_name": group.schedule_name,
         "group_name": group.group_name,
         "order_list_name": group.group_name,
+        "order_list_id_raw": group.order_list_id_raw,
         "entries": [entry_dict(entry, index) for index, entry in enumerate(group.entries)],
         "offset_mode": group.offset_mode_name,
         "offset_a_seconds": group.offset_a_seconds,

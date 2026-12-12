@@ -2,7 +2,7 @@
 const LiveFilePolicy = (() => {
   const signature=f=>f?`${f.path}|${f.size}|${f.modified_ns||f.modified_utc}`:'';
   const project=p=>String(p).split(/[\\/]/).pop().replace(/\.nimbyrails5$/i,'')
-    .replace(/_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|CustomTimetable|Names|StopTime(?:s|\d+s)?|GarageJoin|Align)_\d{8}_\d{6}/gi,'')
+    .replace(/_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Icons|CustomTimetable|Names|StopTime(?:s|\d+s)?|GarageJoin|Align)_\d{8}_\d{6}/gi,'')
     .replace(/ Autosave \d+$/i,'').toLowerCase();
   function choose(files,save){
     const key=project(save), top=files.saves.find(f=>!f.tool_generated&&(!key||project(f.path)===key));

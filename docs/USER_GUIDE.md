@@ -12,6 +12,15 @@ The toolkit remembers your choice across launches.
 Language changes reload the interface after confirmation. Finish tasks and save
 or export drafts first. Game data and player-defined names are never translated.
 
+## Line icons and tags
+
+For [1.20.4 saves](COMPATIBILITY_1.20.4.md), select **Line icons and tags**.
+Read a save, select lines and click a Workshop icon or **Use default**. Repeat for
+other lines. **Pending icons** keeps the assignments across filters. You can
+remove individual assignments or undo a batch. Tag edits apply only to checked
+independent lines. Preview everything and save one copy before reloading or
+switching saves. Custom categories stay local to the toolkit.
+
 ## Work with timetables
 
 Use the direct-save overview and line workspace without JSON. For fleet migration,
