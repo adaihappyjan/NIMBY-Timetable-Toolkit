@@ -340,3 +340,25 @@ test('quick intervals switch to fixed mode in one edit and preserve inactive hal
   edit('[data-group-line]','L2');
   assert.deepEqual(group,{mode:'manual-duration',fixed_interval_seconds:420.5,manual_duration_seconds:353.5,duration_line_id:'L2'});
 });
+
+test('sibling order lists stay distinct after a write and when reopening drafts',()=>{
+  const c=harness();
+  vm.runInContext(between(app,'function onOperatingRuleWriteDone(', "$('#oprule-read')?.addEventListener"),c);
+  vm.runInContext(between(ws,'  function draftSelection(', '  function persistDraft('),c);
+  const one={schedule_id:'A',selection_key:'A/12',order_list_count:2,order_list_id_raw:12,group_name:'Local',schedule_name:'Test',entries:[]};
+  const two={...one,selection_key:'A/14',order_list_id_raw:14};
+  c.OPR={groups:[one,two],draft:two,selected:'A/14',revision:2,fingerprint:'old',baseSave:'source'};
+  c.opruleClone=structuredClone;c.opruleRenderEntries=c.opruleRenderDerived=c.opruleRenderGroupEditor=c.opruleRefreshOutput=()=>{};
+  c.opruleSetDirty=()=>{};c.escapeHtml=String;
+  assert.notEqual(c.opruleLabel(one),c.opruleLabel(two));
+  assert.equal(c.draftKey(),'draft:old:A/14');
+  c.OPR.draft=one;
+  assert.equal(c.draftKey(),null);
+  c.OPR.draft=two;
+  const updated={...two,edited:true};
+  c.onOperatingRuleWriteDone({output_save:'new',output_file_sha256:'hash',after:updated},
+    {revision:2,schedule:'A/14',fingerprint:'old',save:'source'});
+  assert.equal(c.OPR.groups[0],one);
+  assert.equal(c.OPR.groups[1],updated);
+  assert.equal(c.draftKey(),'draft:hash:A/14');
+});

@@ -1,0 +1,19 @@
+NIMBY Timetable Toolkit v1.9.4
+
+### 简体中文
+
+- 修复部分大型存档无法自动铺轨或编辑站名的问题。现在能读取存档中定义完整的模组轨道、带限速的轨道和较深的轨道层级。
+- 自动铺轨会检查轨道索引、顺序和双向连接。仍有记录无法识别时，工具箱会停止写入，显示已识别数量和首个异常节点。
+- 修复工作台漏读带标签及多指令列表的时刻表。有多个指令列表时，可选中其中一个单独编辑。共用偏移设置和空列表保持只读。
+- 用 ID 区分同名时刻表，修正班次与配车统计，补齐漏读的标签和站名。首次读取存档时会重建旧版工作台缓存。
+
+请保留原存档。自动铺轨生成的是待建蓝图，请在游戏中加载副本，检查走向、连接和高程。
+
+### English
+
+- Fixed automatic track placement and station renaming in some large saves. The reader now recognizes modded tracks with complete definitions, nonzero speed limits and a wider range of track levels.
+- Automatic track placement checks the track index, record order and two-way connections. If a record is still unrecognized, the toolkit blocks the write and reports the number of matched nodes and the first discrepancy.
+- Fixed missing tagged timetables and timetables with multiple order lists. You can edit one list at a time. Shared offsets and empty lists remain read-only.
+- The toolkit uses IDs to distinguish timetables with the same name, counts shifts separately from assigned trains and recovers previously missed tags and station names. It rebuilds the old workspace cache on first read.
+
+Keep your original save. Automatic track placement creates a blueprint. Load the copy in the game and check its alignment, connections and elevations.

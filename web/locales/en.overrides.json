@@ -2807,5 +2807,17 @@
   "清空分配": "Clear assignments",
   "继续将清空当前的图标分配，是否继续": "Discard the current icon assignments and continue",
   "请先勾选线路": "Select lines first",
-  "请取消勾选图标只读的线路": "Deselect lines with read-only icons first"
+  "请取消勾选图标只读的线路": "Deselect lines with read-only icons first",
+  "空列表只读": "Empty list (read only)",
+  "多个指令列表共用偏移组，偏移设置只读。仍可编辑当前列表的运营指令": "These offset groups are shared by several lists and are read only. You can still edit orders in this list",
+  "独立运营表 · 全表共享车辆": "Timetable · Shared fleet",
+  "轨道对象顺序与索引不一致": "Track records do not match the registry order",
+  "原有轨道邻接关系不完整，已禁止写入": "Existing track connections are incomplete. Writing is blocked",
+  "请选择 1–100 个不同的指令列表": "Select 1–100 distinct order lists",
+  "存在尚未识别的轨道类型或记录，已禁止写入。已识别": "Unrecognized track types or records. Writing is blocked. Matched",
+  "与其他列表共用偏移组，不能批量修改间隔": "shares offsets with other lists. Batch interval edits are unavailable",
+  "个指令列表，并生成一个新存档。继续": "order lists and create a new save. Continue",
+  "首个额外节点": "First extra node",
+  "个指令列表": "order lists",
+  "首个未识别节点": "First unrecognized node"
 }

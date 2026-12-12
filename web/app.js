@@ -1,4 +1,4 @@
-const APP_BUILD = '2026-09-30-independent-corridor-clearance';
+const APP_BUILD = '1.9.4';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2511,7 +2511,7 @@ const OPR_DAYS = [['一',1],['二',2],['三',4],['四',8],['五',16],['六',32],
 function opruleClone(value){ return JSON.parse(JSON.stringify(value)); }
 function opruleCurrent(){
   const id=$('#oprule-schedule')?.value;
-  return OPR.groups.find(g=>g.schedule_id===id) || null;
+  return OPR.groups.find(g=>opruleKey(g)===id) || null;
 }
 function opruleFormatTime(seconds){
   if(seconds==null || !Number.isFinite(+seconds)) return '';
@@ -2719,6 +2719,12 @@ function opruleRenderGroupEditor(){
     +`<label class="oprule-field">时长来源线路<select data-group-line>${opruleLineOptions(group.duration_line_id)}</select><small>${group.mode==='line-duration'?'当前模式必须选择':'固定/手动模式不使用'}</small></label>`
     +`<div class="oprule-quick-intervals">快速固定间隔：${[1,2,5,7,10,15,30].map(x=>`<button type="button" class="text-button" data-fixed-min="${x}">${x}分</button>`).join('')}</div>`
     +`<div class="oprule-group-note">三个输入会分别保存在存档中，切换模式不会丢失暂不生效的值。固定间隔是列车在同一指令上的逐车偏移，不是线路站间运行时间。</div>`;
+  const shared=OPR.draft.order_list_count>1;
+  const copy=$('#oprule-copy-group'); if(copy) copy.disabled=shared;
+  if(shared){
+    box.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
+    box.querySelector('.oprule-group-note').textContent='多个指令列表共用偏移组，偏移设置只读。仍可编辑当前列表的运营指令。';
+  }
 }
 function opruleRenderDerived(){ opruleRenderSummary(); opruleRenderTimeline(); opruleRenderGroupTabs(); }
 function opruleRenderAll(){
@@ -2730,7 +2736,7 @@ function opruleRenderAll(){
   const result=$('#oprule-result'); if(result) result.hidden=true;
 }
 function opruleLoadGroup(group){
-  OPR.selected=group?.schedule_id||null; OPR.original=group?opruleClone(group):null; OPR.draft=group?opruleClone(group):null; OPR.activeGroup=0; OPR.copiedGroup=null;
+  OPR.selected=opruleKey(group)||null; OPR.original=group?opruleClone(group):null; OPR.draft=group?opruleClone(group):null; OPR.activeGroup=0; OPR.copiedGroup=null;
   opruleSetDirty(false); const paste=$('#oprule-paste-group'); if(paste) paste.disabled=true; opruleRenderAll();
   window.workspaceDraftLoad?.();
 }
@@ -2746,7 +2752,7 @@ function renderOperatingRules(res){
   OPR.groups.sort((a,b)=>(a.entries.length>1?0:1)-(b.entries.length>1?0:1)||a.schedule_name.localeCompare(b.schedule_name,globalThis.document?.documentElement?.lang || 'en'));
   const sel=$('#oprule-schedule'); if(!sel) return;
   sel.disabled=!OPR.groups.length;
-  sel.innerHTML=OPR.groups.length?OPR.groups.map(g=>`<option value="${escapeHtml(g.schedule_id)}">${escapeHtml(g.schedule_name)} · ${escapeHtml(g.entries.map(e=>e.line_name||e.line_id).join(' → '))}</option>`).join(''):'<option value="">未找到可安全编辑的运营规则</option>';
+  sel.innerHTML=OPR.groups.length?OPR.groups.map(g=>`<option value="${escapeHtml(opruleKey(g))}">${escapeHtml(opruleLabel(g))} · ${escapeHtml(g.entries.map(e=>e.line_name||e.line_id).join(' → '))}</option>`).join(''):'<option value="">未找到可安全编辑的运营规则</option>';
   const airport=OPR.groups.findIndex(g=>g.schedule_name==='OT Line 4 Daily'); if(airport>=0) sel.selectedIndex=airport;
   ['#oprule-export','#oprule-import'].forEach(id=>{const el=$(id);if(el)el.disabled=!OPR.groups.length;});
   opruleLoadGroup(opruleCurrent());
@@ -2855,7 +2861,7 @@ function opruleDiff(){
   const distributions=OPR.draft.offset_distributions.map(opruleDistributionEditable);
   for(const group of distributions){
     if(group.fixed_interval_seconds<0||group.fixed_interval_seconds>86400||group.manual_duration_seconds<0||group.manual_duration_seconds>86400) throw new Error(`偏移组 ${group.group_index+1} 的分钟数超出范围`);
-    if(group.group_index===0&&!group.duration_line_id) throw new Error('偏移组 1 必须保留时长来源线路');
+    if(group.group_index===0&&OPR.original.offset_distributions[0].duration_line_id&&!group.duration_line_id) throw new Error('偏移组 1 必须保留时长来源线路');
     if(group.mode==='line-duration'&&!group.duration_line_id) throw new Error(`偏移组 ${group.group_index+1} 使用线路时长时必须选择来源线路`);
   }
   const beforeEntries=OPR.original.entries.map(opruleEntryEditable);
@@ -2866,19 +2872,19 @@ function opruleDiff(){
 async function opruleWrite(){
   const save=OPR.baseSave||$('#save-select')?.value;
   if(!save) return toast('请先选择存档',true); if(!OPR.draft) return toast('请先读取并选择时刻表',true);
-  if (!OPR.fingerprint || OPR.selected!==OPR.draft.schedule_id) return toast('请重新读取当前存档后再写入',true);
+  if (!OPR.fingerprint || OPR.selected!==opruleKey(OPR.draft)) return toast('请重新读取当前存档后再写入',true);
   let changes; try{ changes=opruleDiff(); }catch(e){ return toast(e.message,true); }
   if(!changes.entry_plan&&!changes.distributions.length) return toast('当前方案没有实际修改',true);
   opruleRefreshOutput(); const output=$('#oprule-output')?.value; if(!output) return toast('无法生成输出文件名',true);
   const newCount=(changes.entry_plan||[]).flatMap(entry=>[entry,...entry.stacked_entries]).filter(entry=>entry.order_id==null).length;
   if(!confirm(`将写入完整指令计划${newCount?`（新增 ${newCount} 个 Order ID）`:''}、修改 ${changes.distributions.length} 个偏移组，并创建新存档。\n原存档不会被覆盖。继续吗？`)) return;
   const box=$('#oprule-result'); if(box){box.hidden=false;box.className='ttd-write-result';box.textContent='正在创建并验证自定义时刻表存档…';}
-  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:OPR.draft.schedule_id,entry_plan:changes.entry_plan,distributions:changes.distributions},
+  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:opruleKey(OPR.draft),entry_plan:changes.entry_plan,distributions:changes.distributions},
     {revision:OPR.revision, schedule:OPR.selected, fingerprint:OPR.fingerprint, save:OPR.baseSave});
 }
 function oprulePlan(){
   const diff=opruleDiff();
-  return { format:'nimby-custom-timetable-v2', exported_at:new Date().toISOString(), schedule_id:OPR.draft.schedule_id, schedule_name:OPR.draft.schedule_name,
+  return { format:'nimby-custom-timetable-v2', exported_at:new Date().toISOString(), schedule_id:OPR.draft.schedule_id, selection_key:opruleKey(OPR.draft), schedule_name:OPR.draft.schedule_name,
     entries:OPR.draft.entries.map(opruleEntryEditable), offset_distributions:OPR.draft.offset_distributions.map(opruleDistributionEditable), changed:diff };
 }
 function opruleExportPlan(){
@@ -2907,14 +2913,16 @@ async function opruleImportPlan(file){
       if(imported.some(entry=>!OPR.lines.some(line=>line.id===entry.line_id)))throw new Error('方案引用了当前存档不存在的 Line ID');
       OPR.draft.entries=plan.entries.map((entry,index)=>opruleEntryEditable(entry,index));
     }
-    plan.offset_distributions.forEach((group,index)=>Object.assign(OPR.draft.offset_distributions[index],opruleDistributionEditable(group,index)));
+    if(OPR.original.order_list_count>1){
+      OPR.draft.offset_distributions=opruleClone(OPR.original.offset_distributions);
+    }else plan.offset_distributions.forEach((group,index)=>Object.assign(OPR.draft.offset_distributions[index],opruleDistributionEditable(group,index)));
     opruleSetDirty(); opruleRenderAll(); toast(`已导入方案：${plan.schedule_name||file.name}`);
   }catch(e){toast(`导入失败：${e.message}`,true);}
   finally{const input=$('#oprule-import');if(input)input.value='';}
 }
 function onOperatingRuleWriteDone(res, context){
   if(!context || context.revision!==OPR.revision || context.schedule!==OPR.selected ||
-     context.schedule!==res.after?.schedule_id || context.fingerprint!==OPR.fingerprint || context.save!==OPR.baseSave){
+     context.schedule!==opruleKey(res.after) || context.fingerprint!==OPR.fingerprint || context.save!==OPR.baseSave){
     const pending=$('#oprule-result');
     if(pending) pending.hidden=true;
     toast('新存档已创建，保留当前编辑内容 · '+res.output_save);
@@ -2922,12 +2930,17 @@ function onOperatingRuleWriteDone(res, context){
   }
   OPR.fingerprint=res.output_file_sha256||null;
   const box=$('#oprule-result'), after=res.after||{}, file=(res.output_save||'').split(/[\\/]/).pop()||'新存档';
-  const index=OPR.groups.findIndex(g=>g.schedule_id===after.schedule_id); if(index>=0) OPR.groups[index]=after;
+  const index=OPR.groups.findIndex(g=>opruleKey(g)===opruleKey(after)); if(index>=0) OPR.groups[index]=after;
   OPR.baseSave=res.output_save||OPR.baseSave; OPR.original=opruleClone(after); OPR.draft=opruleClone(after); opruleSetDirty(false); opruleRenderEntries(); opruleRenderDerived(); opruleRenderGroupEditor(); opruleRefreshOutput();
   window.workspaceDraftLoad?.();
   toast(`自定义时刻表存档已创建：${file}`); if(!box)return;
   const rows=(after.entries||[]).map(e=>`${escapeHtml(e.line_name||e.line_id)} ${opruleFormatTime(e.time_seconds)} · ${opruleDayText(e.days_mask)} · 组 ${e.offset_group_number} · ${e.repeat_is_max?'∞':`x${e.repeat_count}`}`).join('<br>');
   box.hidden=false; box.className='ttd-write-result ok'; box.innerHTML=`<b>✓ 自定义时刻表写入成功</b><br>${rows}<br>指令参数回读✓ · 十个偏移组回读✓ · 其它时刻表零波及✓ · 压缩回读✓<br>新存档：<code>${escapeHtml(file)}</code><br><small>原存档未改动；继续编辑会以上述新存档为基础。请在游戏暂停状态加载并核对“指令 / 偏移 / 时刻表”页。</small>`;
+}
+function opruleKey(g){return g?.selection_key||g?.schedule_id;}
+function opruleLabel(g){
+  const suffix=g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:'';
+  return g.schedule_name+suffix+' · '+(g.kind==='template'?'线路模板':'独立运营表')+' · '+g.schedule_id;
 }
 $('#oprule-read')?.addEventListener('click',()=>{const save=$('#save-select')?.value;if(!save)return toast('请先选择存档',true);startTask('operating-rules',{save});});
 $('#oprule-schedule')?.addEventListener('change',event=>{if(OPR.dirty&&!confirm('切换到另一张表？自动保存成功的草稿可在同一存档中恢复；失败时请先导出方案。')){event.target.value=OPR.selected;return;}opruleLoadGroup(opruleCurrent());});

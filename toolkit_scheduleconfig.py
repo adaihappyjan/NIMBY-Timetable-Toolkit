@@ -1,6 +1,6 @@
 """Read and safely edit persisted timetable operating rules.
 
-The NIMBY Rails save stores an order list followed by offset-group settings::
+The NIMBY Rails save stores one or more order lists followed by shared offset groups::
 
     <Schedule id> ... <order-list name> <top-level order count>
       <time*2> <days_mask*2> <offset group*2> <order id> <Line id>
@@ -165,13 +165,21 @@ class OperatingGroup:
     offset_mode: int
     offset_a_seconds: float
     offset_b_seconds: float
-    group_line_id: str
+    group_line_id: str | None
     mode_field: IntField
     offset_a_field: IntField
     offset_b_field: IntField
     count_field: IntField
     entries_end: int
     order_list_id_raw: int | None = None
+    order_list_count: int = 1
+    owner_line_id: str | None = None
+
+    @property
+    def selection_key(self) -> str:
+        if self.order_list_count > 1:
+            return f"{self.schedule_id}/{self.order_list_id_raw}"
+        return self.schedule_id
 
     @property
     def all_entries(self) -> tuple[OperatingEntry, ...]:
@@ -201,7 +209,7 @@ class OperatingGroup:
         return self.offset_b_seconds
 
     @property
-    def duration_line_id(self) -> str:
+    def duration_line_id(self) -> str | None:
         return self.group_line_id
 
 
@@ -229,27 +237,7 @@ def _field(raw: bytes, off: int) -> tuple[IntField, int]:
 
 def _all_schedule_names(raw: bytes) -> list[tuple[int, int, str, int]]:
     """Return every name-bearing Schedule occurrence, without id de-duplication."""
-    out: list[tuple[int, int, str, int]] = []
-    i = 0
-    end = len(raw) - 12
-    marker = bytes([sr.TYPE_SCHEDULE])
-    while i < end:
-        # Skip non-candidates in native code. Keep every occurrence, including
-        # the second record containing the operating group for a route.
-        pos = raw.find(marker, i + 7, end + 7)
-        if pos == -1:
-            break
-        i = pos - 7
-        record = sr._is_id(raw, i, {sr.TYPE_SCHEDULE})
-        if record:
-            ident, after_id = record
-            name = sr._name_after_id(raw, after_id)
-            if name:
-                out.append((i, ident, name[0], name[1]))
-                i = after_id
-                continue
-        i += 1
-    return out
+    return sr._find_name_records(raw, sr.TYPE_SCHEDULE, unique=False)
 
 
 def _parse_entry_at(
@@ -325,17 +313,13 @@ def _parse_entry_at(
     ), p
 
 
-def _parse_group_at(
-    raw: bytes,
-    group_start: int,
-    schedule_record: tuple[int, int, str, int],
-) -> OperatingGroup:
+def _read_list(raw: bytes, group_start: int, *, compact: bool):
     group = sr._read_name(raw, group_start, mn=1, mx=80)
     if not group:
         raise ValueError("invalid operating-group name")
     group_name, p = group
     count_field, p = _field(raw, p)
-    if not 1 <= count_field.raw <= 32:
+    if count_field.raw > 32 or (compact and not count_field.raw):
         raise ValueError("invalid operating-entry count")
 
     entries: list[OperatingEntry] = []
@@ -346,8 +330,38 @@ def _parse_group_at(
             child, p = _parse_entry_at(raw, p, allow_stacked=False)
             children.append(child)
         entries.append(replace(entry, stacked_entries=tuple(children)))
-    entries_end = p
+    return group_name, count_field, tuple(entries), p
 
+
+def _parse_groups_at(raw: bytes, record: tuple[int, int, str, int]) -> list[OperatingGroup]:
+    record_start, schedule_id, schedule_name, name_end = record
+    header = sr._operating_header(raw, name_end)
+    if header:
+        owner, list_count, p = header
+    else:
+        # Compact fixtures / legacy records have no list header.
+        default = DEFAULT_GROUP_NAME.encode()
+        if not raw.startswith(uvarint(len(default)) + default, name_end):
+            return []
+        owner, list_count, p = 0, 1, name_end
+    lists = []
+    seen = set()
+    for _ in range(list_count):
+        key = None
+        if header:
+            first = sr._try_uv(raw, p, 5)
+            repeated = sr._try_uv(raw, first[1], 5) if first else None
+            if not repeated:
+                raise ValueError("missing order-list key")
+            key, p = repeated
+            if not key or key >= 2**32 or key & 1 or key != first[0] or key in seen:
+                raise ValueError("invalid or duplicate order-list key")
+            seen.add(key)
+        start = p
+        name, count, entries, p = _read_list(raw, start, compact=not header)
+        lists.append((key, start, name, count, entries, p))
+
+    # All lists of one Schedule share the same ten distribution records.
     distributions: list[OffsetDistribution] = []
     for group_index in range(OFFSET_GROUP_COUNT):
         mode_field, p = _field(raw, p)
@@ -382,69 +396,41 @@ def _parse_group_at(
             )
         )
     primary = distributions[0]
-    if primary.duration_line_id is None:
+    if primary.duration_line_id is None and (owner or not header or primary.mode == OFFSET_LINE_DURATION):
         raise ValueError("missing primary offset-group line id")
 
-    record_start, schedule_id, schedule_name, _ = schedule_record
-    return OperatingGroup(
-        schedule_id=hex(schedule_id),
-        schedule_name=schedule_name,
-        group_name=group_name,
-        record_start=record_start,
-        group_start=group_start,
-        entries=tuple(entries),
-        distributions=tuple(distributions),
-        offset_mode=primary.mode,
-        offset_a_seconds=primary.fixed_interval_seconds,
-        offset_b_seconds=primary.manual_duration_seconds,
-        group_line_id=primary.duration_line_id,
-        mode_field=primary.mode_field,
-        offset_a_field=primary.fixed_interval_field,
-        offset_b_field=primary.manual_duration_field,
-        count_field=count_field,
-        entries_end=entries_end,
-    )
+    owner_id = hex(owner) if owner else None
+    if not header and len(entries) == 1 and entries[0].line_id == primary.duration_line_id:
+        owner_id = primary.duration_line_id
+    return [
+        OperatingGroup(
+            schedule_id=hex(schedule_id), schedule_name=schedule_name,
+            group_name=name, record_start=record_start, group_start=start,
+            entries=items, distributions=tuple(distributions),
+            offset_mode=primary.mode,
+            offset_a_seconds=primary.fixed_interval_seconds,
+            offset_b_seconds=primary.manual_duration_seconds,
+            group_line_id=primary.duration_line_id,
+            mode_field=primary.mode_field,
+            offset_a_field=primary.fixed_interval_field,
+            offset_b_field=primary.manual_duration_field,
+            count_field=count, entries_end=end,
+            order_list_id_raw=key, order_list_count=list_count, owner_line_id=owner_id,
+        )
+        for key, start, name, count, items, end in lists
+    ]
 
 
 def read_operating_groups(raw: bytes) -> list[OperatingGroup]:
-    """Read every operating group matching the verified save signature."""
-    records = _all_schedule_names(raw)
+    """Validate each Schedule atomically, including empty and sibling lists."""
     groups: list[OperatingGroup] = []
-    # The single-list header contains identical list ids. Locate its name
-    # structurally so localized and renamed lists can be read as well.
-    for record in records:
-        name_end = record[3]
-        list_key = None
-        code = sr._read_name(raw, name_end, mn=0, mx=255)
-        color = sr._try_uv(raw, code[1]) if code else None
-        if color and raw.startswith(b'\x01\x00\x02', color[1]):
-            owner = sr._try_uv(raw, color[1]+3)
-            if not owner or (owner[0] and (owner[0] & 1 or owner[0] >> 49 != 4)):
-                continue
-            if not raw.startswith(b'\x0c\x00\x01', owner[1]):
-                continue
-            list_id = sr._try_uv(raw, owner[1]+3)
-            repeated = sr._try_uv(raw, list_id[1]) if list_id else None
-            if not repeated or not list_id[0] or list_id[0] != repeated[0] or list_id[0] & 1:
-                continue
-            list_key, q = repeated
-        else:
-            # Compact fixtures / legacy records have no list header.
-            q = name_end
-            if not raw.startswith(uvarint(len(DEFAULT_GROUP_NAME.encode())) + DEFAULT_GROUP_NAME.encode(), q):
-                continue
+    for record in _all_schedule_names(raw):
         try:
-            group = _parse_group_at(raw, q, record)
-            groups.append(replace(group, order_list_id_raw=list_key))
+            groups.extend(_parse_groups_at(raw, record))
         except (IndexError, ValueError):
             continue
 
-    # A one-entry route definition gives us the physical Line-id -> human name
-    # mapping needed to label the multi-entry Daily timetable groups.
-    line_names: dict[str, str] = {}
-    for group in groups:
-        if len(group.entries) == 1 and group.entries[0].line_id == group.group_line_id:
-            line_names[group.group_line_id] = group.schedule_name
+    line_names = {g.owner_line_id: g.schedule_name for g in groups if g.owner_line_id}
 
     def label_entry(entry: OperatingEntry) -> OperatingEntry:
         return replace(
@@ -460,6 +446,26 @@ def read_operating_groups(raw: bytes) -> list[OperatingGroup]:
         )
         for group in groups
     ]
+
+
+def read_shift_counts(raw: bytes) -> dict[str, int]:
+    """The shift vector follows the shared distributions, even for idle fleets."""
+    counts = {}
+    for group in read_operating_groups(raw):
+        if group.order_list_id_raw is None or group.schedule_id in counts:
+            continue
+        field = group.distributions[-1].duration_line_field
+        size = sr._try_uv(raw, field.off + field.length)
+        if not size or size[0] > 100000:
+            continue
+        # A nonempty vector starts with the repeated, doubled first Shift id.
+        if size[0]:
+            key = sr._try_uv(raw, size[1])
+            repeated = sr._try_uv(raw, key[1]) if key else None
+            if not repeated or not key[0] or key[0] & 1 or repeated[0] != key[0]:
+                continue
+        counts[group.schedule_id] = size[0]
+    return counts
 
 
 def _selector_table_for_record(
@@ -520,8 +526,8 @@ def read_operating_lines(
     groups = groups if groups is not None else read_operating_groups(raw)
     route_groups: dict[str, OperatingGroup] = {}
     for group in groups:
-        if len(group.entries) == 1 and group.entries[0].line_id == group.group_line_id:
-            route_groups.setdefault(group.group_line_id, group)
+        if group.owner_line_id:
+            route_groups.setdefault(group.owner_line_id, group)
 
     schedule_records = sorted(_all_schedule_names(raw), key=lambda record: record[0])
     next_start: dict[int, int] = {}
@@ -601,7 +607,7 @@ def get_operating_group(raw: bytes, key: str) -> OperatingGroup:
 def _select_group(groups: list[OperatingGroup], key: str) -> OperatingGroup:
     matches = [
         group for group in groups
-        if group.schedule_id == key or group.schedule_name == key
+        if key in (group.selection_key, group.schedule_id, group.schedule_name)
     ]
     if not matches:
         raise ValueError(f"operating timetable not found: {key}")
@@ -626,7 +632,7 @@ def _snapshot(group: OperatingGroup) -> tuple:
         group.schedule_id,
         group.schedule_name,
         group.group_name,
-        group.order_list_id_raw,
+        group.order_list_id_raw, group.order_list_count, group.owner_line_id,
         tuple(
             (
                 e.line_id, e.time_seconds, e.days_mask, e.offset_group_field.raw,
@@ -764,12 +770,13 @@ def _order_counter_field(raw: bytes, expected: int) -> IntField:
         if q < 0:
             break
         full = raw.startswith(b"\x09buildings\x12Built-in buildings\x0dWeird and Wry", q)
-        # Two zero fields, a varint mod count, then built-in source type 0.
+        # Two flags, a varint mod count, then built-in source type 0.
         for chain_end in range(max(1, q - 6), q - 3):
-            if raw[chain_end:chain_end+2] != bytes(2) or raw[q-1] != 0:
+            flags = raw[chain_end:chain_end+2]
+            if raw[q-1] != 0 or (flags != bytes(2) and not (full and flags == b'\x01\x01')):
                 continue
             count, after = read_uvarint(raw, chain_end + 2)
-            if not count or after != q-1 or (not full and count != 30):
+            if not count or after != q-1 or (not full and count != 30) or raw[chain_end+2:after] != uvarint(count):
                 continue
             for start in range(max(0, chain_end - 30), chain_end):
                 if start and raw[start - 1] & 0x80:
@@ -782,6 +789,11 @@ def _order_counter_field(raw: bytes, expected: int) -> IntField:
                     continue
                 valid = (expected <= first < 2**32 and first % 2 == 0 and _second and _third
                          if full else first == expected)
+                if flags != bytes(2):
+                    # Reject shifted candidates from adjacent data. Full saves
+                    # have two canonical 32-bit values following the counter.
+                    valid = (valid and _second < 2**32 and _third < 2**32
+                             and raw[start:end3] == uvarint(first) + uvarint(_second) + uvarint(_third))
                 if valid and end3 == chain_end:
                     candidates.append(IntField(start, end1 - start, first))
         q += 1
@@ -1033,6 +1045,8 @@ def set_operating_group(
     """
     before_groups = read_operating_groups(raw)
     before = _select_group(before_groups, key)
+    if not before.entries:
+        raise ValueError("empty order lists are read-only")
     if not roundtrip_identity(raw, before):
         raise ValueError(f"round-trip identity failed for {before.schedule_name}")
     if entry_updates and entry_plan is not None:
@@ -1214,12 +1228,17 @@ def set_operating_group(
             )
         if "duration_line_id" in values:
             line_raw = _duration_line_raw(values["duration_line_id"])
-        if group_index == 0 and line_raw == 0:
+        if group_index == 0 and line_raw == 0 and before.group_line_id:
             raise ValueError("primary offset group requires a duration-source Line")
         if mode == OFFSET_LINE_DURATION and line_raw == 0:
             raise ValueError(
                 f"offset group {group_index + 1} line-duration mode requires a Line"
             )
+        if before.order_list_count > 1 and (mode, fixed_raw, manual_raw, line_raw) != (
+            distribution.mode_field.raw, distribution.fixed_interval_field.raw,
+            distribution.manual_duration_field.raw, distribution.duration_line_field.raw,
+        ):
+            raise ValueError("shared offset distributions are read-only for multi-list schedules")
         queue(distribution.mode_field, mode)
         queue(distribution.fixed_interval_field, fixed_raw)
         queue(distribution.manual_duration_field, manual_raw)
@@ -1233,18 +1252,16 @@ def set_operating_group(
 
     new_raw = _apply_spans(raw, edits)
     after_groups = read_operating_groups(new_raw)
-    after = _select_group(after_groups, before.schedule_id)
-    if before.order_list_id_raw != after.order_list_id_raw:
+    after = _select_group(after_groups, before.selection_key)
+    if (before.order_list_id_raw != after.order_list_id_raw or before.schedule_id != after.schedule_id
+            or before.order_list_count != after.order_list_count
+            or (before.order_list_id_raw is not None and before.owner_line_id != after.owner_line_id)):
         raise ValueError("operating-rule edit changed the list identity")
 
-    before_other = {
-        (g.schedule_id, g.schedule_name, g.group_start): _snapshot(g)
-        for g in before_groups if g.schedule_id != before.schedule_id
-    }
-    # Variable-length writes shift later offsets, so compare all non-target
-    # groups in stable file order rather than using their absolute positions.
-    after_other = [_snapshot(g) for g in after_groups if g.schedule_id != before.schedule_id]
-    if list(before_other.values()) != after_other:
+    # Include siblings of the target, comparing in file order after offsets shift.
+    before_other = [_snapshot(g) for g in before_groups if g is not before]
+    after_other = [_snapshot(g) for g in after_groups if g is not after]
+    if before_other != after_other:
         raise ValueError("operating-rule edit changed another timetable")
 
     if expected_entry_plan is not None:
@@ -1255,6 +1272,8 @@ def set_operating_group(
             )
             for entry in after.entries
         ]
+        if allocator_field is not None and _order_counter_field(new_raw, final_counter).raw != final_counter:
+            raise ValueError("Order id allocator failed structural read-back")
         if actual_entry_plan != expected_entry_plan:
             raise ValueError("entry-plan write failed structural read-back")
 
@@ -1346,6 +1365,9 @@ def group_to_dict(group: OperatingGroup) -> dict:
 
     return {
         "schedule_id": group.schedule_id,
+        "selection_key": group.selection_key,
+        "kind": "template" if group.owner_line_id else "timetable",
+        "order_list_count": group.order_list_count,
         "schedule_name": group.schedule_name,
         "group_name": group.group_name,
         "order_list_name": group.group_name,
@@ -1368,7 +1390,7 @@ def group_to_dict(group: OperatingGroup) -> dict:
             }
             for distribution in group.distributions
         ],
-        "editable": group.offset_mode in (
+        "editable": bool(group.entries) and group.offset_mode in (
             OFFSET_FIXED, OFFSET_MANUAL_DURATION, OFFSET_LINE_DURATION,
         ),
     }

@@ -2,6 +2,12 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v1.9.4](docs/RELEASE_1.9.4.txt)
+
+- **修复** 自动铺轨和站名编辑可识别存档中有完整定义的模组轨道、非零限速及多字节层级。生成蓝图前后均核对轨道索引与连接，未识别记录仍会阻止写入。
+- **修复** 工作台支持带标签及多指令列表的运营表。以时刻表 ID 和列表 ID 识别编辑目标，保留其他列表，共用偏移设置和空列表只读。
+- **修复** 体检按 ID 区分同名时刻表，分别统计班次与配车，补齐部分漏读的标签和已保存站名。工作台自动跳过旧版缓存。
+
 ## [v1.9.3](docs/RELEASE_1.9.3.txt)
 
 - **新增** 支持 NIMBY Rails 1.20.4 存档和模型 246 时刻表导出。

@@ -60,10 +60,10 @@
   }
   function requireCatalog(){if(!W.catalog||W.catalog.save!==$('#save-select').value)throw new Error("The save changed or has not been loaded. Read the selected save first.");}
   const guard = fn => async () => {try{await fn();}catch(e){status(e.message,true);toast(e.message,true);}};
-  function filtered(){const term=$('#ws-search').value.trim().toLowerCase();return (W.catalog?.groups||[]).filter(g=>($('#ws-templates').checked||g.kind==='timetable')&&JSON.stringify([g.schedule_name,g.schedule_id,g.entries.map(e=>e.line_name),g.trains]).toLowerCase().includes(term));}
+  function filtered(){const term=$('#ws-search').value.trim().toLowerCase();return (W.catalog?.groups||[]).filter(g=>($('#ws-templates').checked||g.kind==='timetable')&&JSON.stringify([g.schedule_name,g.group_name,opruleKey(g),g.entries.map(e=>e.line_name),g.trains]).toLowerCase().includes(term));}
   function renderCatalog(){
-    $('#ws-count').textContent=`Selected ${W.selected.size} timetables`;
-    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(g.schedule_id)}" ${W.selected.has(g.schedule_id)?'checked':''} ${g.kind==='template'?'disabled':''}><div><strong>${esc(g.schedule_name)}</strong><small>${g.kind==='template'?"Line templates":"Independent operating timetable"} · ${g.trains.length} Trains · ${g.entries.length} orders</small><span>${esc(g.entries.map(e=>`${clock(e.time_seconds)} ${e.line_name||e.line_id}`).join(' → '))}</span><details><summary>Trains & objects ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||"No trains assigned")}</p></details></div></label>`).join('')||"<p>No matches. Try part of a line name or enable line templates.</p>";
+    $('#ws-count').textContent=`Selected ${W.selected.size} order lists`;
+    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?"Line templates":!g.editable?"Empty list (read only)":g.order_list_count>1?"Timetable · Shared fleet":"Independent operating timetable"} · ${g.trains.length} Trains · ${g.entries.length} orders</small><span>${esc(g.entries.map(e=>`${clock(e.time_seconds)} ${e.line_name||e.line_id}`).join(' → '))}</span><details><summary>Trains & objects ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||"No trains assigned")}</p></details></div></label>`).join('')||"<p>No matches. Try part of a line name or enable line templates.</p>";
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
@@ -72,7 +72,7 @@
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`Could not save draft: ${e.message}`,true));
   },400);}
   async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
-    W.selected=new Set((value.selected||[]).filter(id=>W.catalog.groups.some(g=>g.schedule_id===id&&g.kind==='timetable')));W.windows=value.windows||[];
+    W.selected=new Set((value.selected||[]).filter(id=>W.catalog.groups.some(g=>opruleKey(g)===id&&g.editable&&g.kind==='timetable')));W.windows=value.windows||[];
     for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
     for(const [id,cap] of Object.entries(value.depots||{})){const check=$$('[data-ws-depot]').find(e=>e.dataset.wsDepot===id);if(check)check.checked=true;const field=$$('[data-ws-capacity]').find(e=>e.dataset.wsCapacity===id);if(field)field.value=cap;}
     $$('[data-ws-day]').forEach(e=>e.checked=(value.weekdays||[]).includes(e.dataset.wsDay));
@@ -87,13 +87,13 @@
   section.addEventListener('change',e=>{if(e.target.matches('[data-ws-group]')){e.target.checked?W.selected.add(e.target.dataset.wsGroup):W.selected.delete(e.target.dataset.wsGroup);renderCatalog();}invalidate();saveProject();});
   section.addEventListener('input',e=>{if(e.target.id==='ws-search')renderCatalog(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
   $('#ws-load').onclick=()=>run('catalog');$('#ws-templates').onchange=renderCatalog;
-  $('#ws-select-visible').onclick=()=>{filtered().filter(g=>g.kind==='timetable').forEach(g=>W.selected.add(g.schedule_id));invalidate();renderCatalog();saveProject();};
+  $('#ws-select-visible').onclick=()=>{filtered().filter(g=>g.kind==='timetable'&&g.editable).forEach(g=>W.selected.add(opruleKey(g)));invalidate();renderCatalog();saveProject();};
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};
   $('#ws-days').onchange=()=>{$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';};
   $$('[data-ws-tab]').forEach(b=>b.onclick=()=>{$$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==b.dataset.wsTab);$$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t===b));if(b.dataset.wsTab==='tasks'||b.dataset.wsTab==='accounting')files();});
   $('#ws-preview').onclick=guard(()=>{if(state.taskActive){toast("A task is running; wait for it to finish.",true);return;}const payload=batchRequest();invalidate();run('batch',payload);});
-  $('#ws-apply').onclick=guard(()=>{if(!W.preview||!previewIsCurrent(W.previewContext)||JSON.stringify(batchRequest())!==JSON.stringify(W.batchPayload)){invalidate();throw new Error("Parameters or save changed; preview again.");}if(confirm(`Will modify ${W.preview.changes.length} operating timetables and create a new save. Continue?`))run('batch',{...W.batchPayload,apply:true,preview_hash:W.preview.preview_hash,output:outputPath('Workspace')});});
-  $('#ws-open-editor').onclick=guard(()=>{requireCatalog();if(W.selected.size!==1)throw new Error("Select exactly one timetable to open the editor.");renderOperatingRules({save:W.catalog.save,groups:W.catalog.groups,lines:W.catalog.lines,fingerprint:W.catalog.fingerprint});const id=[...W.selected][0];$('#oprule-schedule').value=id;opruleLoadGroup(W.catalog.groups.find(g=>g.schedule_id===id));switchView('timetable');$('#oprule-editor').scrollIntoView({behavior:'smooth'});});
+  $('#ws-apply').onclick=guard(()=>{if(!W.preview||!previewIsCurrent(W.previewContext)||JSON.stringify(batchRequest())!==JSON.stringify(W.batchPayload)){invalidate();throw new Error("Parameters or save changed; preview again.");}if(confirm(`Will modify ${W.preview.changes.length} order lists and create a new save. Continue?`))run('batch',{...W.batchPayload,apply:true,preview_hash:W.preview.preview_hash,output:outputPath('Workspace')});});
+  $('#ws-open-editor').onclick=guard(()=>{requireCatalog();if(W.selected.size!==1)throw new Error("Select exactly one timetable to open the editor.");renderOperatingRules({save:W.catalog.save,groups:W.catalog.groups,lines:W.catalog.lines,fingerprint:W.catalog.fingerprint});const id=[...W.selected][0];$('#oprule-schedule').value=id;opruleLoadGroup(W.catalog.groups.find(g=>opruleKey(g)===id));switchView('timetable');$('#oprule-editor').scrollIntoView({behavior:'smooth'});});
   $('#ws-pair').onclick=()=>run('pair');
   $('#ws-audit').onclick=guard(()=>{requireCatalog();run('audit',{export:$('#export-select').value,depots:depotValues()});});
   function updateSegments(){
@@ -143,7 +143,7 @@
       }
       W.previewContext=context;W.batchPayload=r.preview?context.payload:null;
       W.preview=r.preview&&!r.no_changes?r:null;$('#ws-apply').disabled=!W.preview;
-      const skipped=r.unchanged?.length?"<p>Already matches the preset. Skipped "+r.unchanged.length+" timetables · "+r.unchanged.map(g=>esc(g.name)).join(' / ')+'</p>':'';
+      const skipped=r.unchanged?.length?"<p>Already matches the preset. Skipped "+r.unchanged.length+" order lists · "+r.unchanged.map(g=>esc(g.name)).join(' / ')+'</p>':'';
       $('#ws-batch-result').innerHTML=`<h4>${r.preview?"Change preview · Not written yet":"New save written and readback verified"}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+skipped+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(["Orders","Original time / day","New time / day","New repetition"],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:"Added",`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(["Offset groups","Original mode / seconds","New mode / seconds"],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
       if(!r.preview){acceptance(r);await send('/api/workspace/state',{key:`workspace:${r.input_save}`,patch:{last_output:{output_save:r.output_save,output_file_sha256:r.output_file_sha256}}});await refreshFileLists();await files();}
     }else if(r.operation==='audit'){
@@ -166,7 +166,8 @@
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
   const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML="<button id=\"ws-undo\">Undo</button><button id=\"ws-redo\">Redo</button><span id=\"ws-draft-state\">Drafts stay on this computer; no save writes</span>";$('#oprule-editor')?.prepend(draftBar);
   let journal=Promise.resolve();
-  function draftKey(){return OPR.fingerprint&&OPR.selected&&OPR.draft?.schedule_id===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
+  function draftSelection(g){return g?.selection_key||g?.schedule_id;}
+  function draftKey(){return OPR.fingerprint&&OPR.selected&&draftSelection(OPR.draft)===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
   function persistDraft(){
     const key=draftKey();
     if(!key)return;
@@ -197,10 +198,10 @@
       await journal;
       const {value}=await send('/api/workspace/state',{key});
       if(key!==draftKey()||revision!==OPR.revision||OPR.dirty)return;
-      if(value.draft?.schedule_id!==OPR.selected)return;
+      if(draftSelection(value.draft)!==OPR.selected)return;
       OPR.draft=value.draft;W.draft=clone(value.draft);
-      W.undo=(value.undo||[]).filter(d=>d?.schedule_id===OPR.selected);
-      W.redo=(value.redo||[]).filter(d=>d?.schedule_id===OPR.selected);
+      W.undo=(value.undo||[]).filter(d=>draftSelection(d)===OPR.selected);
+      W.redo=(value.redo||[]).filter(d=>draftSelection(d)===OPR.selected);
       W.restoring=true;
       try{opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();}
       finally{W.restoring=false;}

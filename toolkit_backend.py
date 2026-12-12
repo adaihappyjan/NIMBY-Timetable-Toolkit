@@ -387,15 +387,17 @@ def schedule_record_boundaries(
     raw: bytes,
     objects: list[dict],
     extra_record_starts: list[int] | None = None,
+    *, by_id: bool = False,
 ) -> tuple[dict[str, int], dict[str, int], dict[str, str]]:
     positions: list[tuple[int, int, str]] = []
     errors: dict[str, str] = {}
     for schedule in (obj for obj in objects if obj.get("class") == "Schedule"):
+        key = schedule["id"] if by_id else schedule["name"]
         try:
             record_start, name_pos = core.locate_schedule_record(raw, schedule)
-            positions.append((record_start, name_pos, schedule["name"]))
+            positions.append((record_start, name_pos, key))
         except Exception as exc:
-            errors[schedule["name"]] = str(exc)
+            errors[key] = str(exc)
     positions.sort()
     all_starts = sorted(
         {record_start for record_start, _, _ in positions}
@@ -404,6 +406,8 @@ def schedule_record_boundaries(
     ends: dict[str, int] = {}
     starts: dict[str, int] = {}
     for record_start, _, name in positions:
+        if name in starts:
+            errors[name] = f"无法唯一确定时刻表：{name!r}"
         starts[name] = record_start
         ends[name] = next(
             (candidate for candidate in all_starts if candidate > record_start),
@@ -434,20 +438,20 @@ def validate_save_export(raw: bytes, objects: list[dict], header: bytes | None =
                 f"写入前核对列车 {train_index}/{len(trains)}…",
             )
     schedule_ends, schedule_starts, boundary_errors = schedule_record_boundaries(
-        raw, objects, train_positions
+        raw, objects, train_positions, by_id=True
     )
     schedule_errors: list[str] = []
     schedules = [obj for obj in objects if obj.get("class") == "Schedule"]
     for schedule_index, schedule in enumerate(schedules, 1):
         name = schedule["name"]
         try:
-            if name in boundary_errors:
-                raise RuntimeError(boundary_errors[name])
+            if schedule["id"] in boundary_errors:
+                raise RuntimeError(boundary_errors[schedule["id"]])
             if schedule.get("shifts"):
-                core.schedule_layout(raw, schedule, schedule_ends.get(name))
+                core.schedule_layout(raw, schedule, schedule_ends.get(schedule["id"]))
             else:
                 core.validate_empty_schedule_record(
-                    raw, schedule, schedule_ends.get(name)
+                    raw, schedule, schedule_ends.get(schedule["id"])
                 )
         except Exception as exc:
             schedule_errors.append(f"{name}: {exc}")
@@ -603,23 +607,24 @@ def scan_export(path: Path) -> dict:
                 f"正在分析时刻表 {schedule_index + 1}/{len(schedule_objects)}…",
             )
     schedules.sort(key=lambda item: item["name"].casefold())
-    schedule_by_name = {item["name"]: item for item in schedules}
+    schedule_by_id = {item["id"]: item for item in schedules}
     shift_owners: dict[str, set[str]] = {}
     for schedule in schedule_objects:
         for shift in schedule.get("shifts") or []:
-            shift_owners.setdefault(shift["id"], set()).add(schedule["name"])
+            shift_owners.setdefault(shift["id"], set()).add(schedule["id"])
     duplicate_pairs: dict[tuple[str, ...], list[str]] = {}
     for shift_id, owners in shift_owners.items():
         if len(owners) > 1:
             duplicate_pairs.setdefault(tuple(sorted(owners)), []).append(shift_id)
-    for owners, shift_ids in duplicate_pairs.items():
+    for owner_ids, shift_ids in duplicate_pairs.items():
+        owners = [schedule_by_id[key]["name"] for key in owner_ids]
         detail = (
             f"{len(shift_ids)} 个班次 ID 同时出现在："
             + "、".join(owners)
             + "。这通常表示旧来源表没有真正清空。"
         )
-        for owner in owners:
-            item = schedule_by_name[owner]
+        for key, owner in zip(owner_ids, owners):
+            item = schedule_by_id[key]
             item["findings"].append(
                 {
                     "severity": "critical",
@@ -636,7 +641,7 @@ def scan_export(path: Path) -> dict:
     train_owners: dict[str, set[str]] = {}
     for schedule in schedule_objects:
         for train_id in (schedule.get("trains") or {}):
-            train_owners.setdefault(train_id, set()).add(schedule["name"])
+            train_owners.setdefault(train_id, set()).add(schedule["id"])
     train_overlap_pairs: dict[tuple[str, str], int] = {}
     for owners in train_owners.values():
         ordered_owners = sorted(owners)
@@ -644,9 +649,10 @@ def scan_export(path: Path) -> dict:
             for right in ordered_owners[left_index + 1 :]:
                 key = (left, right)
                 train_overlap_pairs[key] = train_overlap_pairs.get(key, 0) + 1
-    for (left_name, right_name), overlap_count in train_overlap_pairs.items():
-        left = schedule_by_name[left_name]
-        right = schedule_by_name[right_name]
+    for (left_id, right_id), overlap_count in train_overlap_pairs.items():
+        left = schedule_by_id[left_id]
+        right = schedule_by_id[right_id]
+        left_name, right_name = left["name"], right["name"]
         smaller_fleet = min(left["train_count"], right["train_count"])
         if not smaller_fleet:
             continue
@@ -666,8 +672,8 @@ def scan_export(path: Path) -> dict:
             f"占较小车队的 {round(overlap_ratio * 100)}%。动态调度允许这样做，"
             "但旧表迁移到 Daily 表后通常不应保留。"
         )
-        for owner, related in ((left_name, right_name), (right_name, left_name)):
-            item = schedule_by_name[owner]
+        for item, related in ((left, right_name), (right, left_name)):
+            owner = item["name"]
             item["findings"].append(
                 {
                     "severity": "critical",
@@ -948,7 +954,7 @@ def analyze_save(save_path: Path, export_path: Path) -> dict:
             )
     starts.sort(key=lambda row: row[0])
     schedule_ends, schedule_starts, schedule_boundary_errors = schedule_record_boundaries(
-        raw, objects, [position for position, _ in starts]
+        raw, objects, [position for position, _ in starts], by_id=True
     )
     extension_state: dict[str, bool | None] = {}
     last_end = _train_table_end(raw, starts)
@@ -960,27 +966,27 @@ def analyze_save(save_path: Path, export_path: Path) -> dict:
         extension_state[train["id"]] = raw[start:end].endswith(GARAGE_JOIN_VECTOR)
 
     schedule_objects = {
-        obj["name"]: obj for obj in objects if obj.get("class") == "Schedule"
+        obj["id"]: obj for obj in objects if obj.get("class") == "Schedule"
     }
     health_schedules = []
     compatible = 0
     warnings = []
     save_findings: list[dict] = []
     for schedule_index, item in enumerate(scan["schedules"]):
-        schedule = schedule_objects[item["name"]]
+        schedule = schedule_objects[item["id"]]
         ids = list((schedule.get("trains") or {}).keys())
         enabled = sum(extension_state.get(train_id) is True for train_id in ids)
         unknown = sum(extension_state.get(train_id) is None for train_id in ids)
         record_ok = None
         record_error = None
         try:
-            if item["name"] in schedule_boundary_errors:
-                raise RuntimeError(schedule_boundary_errors[item["name"]])
+            if item["id"] in schedule_boundary_errors:
+                raise RuntimeError(schedule_boundary_errors[item["id"]])
             if item["shift_count"]:
-                core.schedule_layout(raw, schedule, schedule_ends.get(item["name"]))
+                core.schedule_layout(raw, schedule, schedule_ends.get(item["id"]))
             else:
                 core.validate_empty_schedule_record(
-                    raw, schedule, schedule_ends.get(item["name"])
+                    raw, schedule, schedule_ends.get(item["id"])
                 )
             record_ok = True
             compatible += 1
@@ -1362,7 +1368,10 @@ def command_save_overview(args: argparse.Namespace) -> dict:
     routes = [s for s in schedules if s.stop_count >= 2]
     containers = [s for s in schedules if s.stop_count < 2]
     named_stations = sum(1 for s in stations if not s.name.startswith("车站 "))
-    total_shifts = sum(a.count for a in assignments)
+    from toolkit_scheduleconfig import read_shift_counts
+    shift_counts = {a.schedule_id: len(a.shift_ids) for a in assignments}
+    shift_counts.update(read_shift_counts(raw))
+    total_shifts = sum(shift_counts.values())
     assigned_train_ids = {t for a in assignments for t in a.train_ids}
 
     def _row(s, with_stops):
@@ -1370,7 +1379,7 @@ def command_save_overview(args: argparse.Namespace) -> dict:
         row = {
             "id": s.id, "name": s.name, "color": s.color,
             "train_count": a.count if a else 0,
-            "shift_count": a.count if a else 0,
+            "shift_count": shift_counts.get(s.id, 0),
             "served_lines": len(a.line_ids) if a else 0,
             "is_service": bool(a and a.line_ids),
         }
@@ -1475,7 +1484,7 @@ def _overview_health(
             })
 
     for r in container_rows:
-        if r["train_count"] == 0 and not _DEPOT_RE.search(r["name"] or ""):
+        if r["train_count"] == 0 and not r.get("shift_count") and not _DEPOT_RE.search(r["name"] or ""):
             findings.append({
                 "code": "EMPTY_SCHEDULE", "severity": "info", "schedule": r["name"],
                 "title": f"空时刻表：{r['name']}",
@@ -1534,7 +1543,10 @@ def command_save_health(args: argparse.Namespace) -> dict:
     routes = [s for s in schedules if s.stop_count >= 2]
     containers = [s for s in schedules if s.stop_count < 2]
     named_stations = sum(1 for s in stations if not s.name.startswith("车站 "))
-    total_shifts = sum(a.count for a in assignments)
+    from toolkit_scheduleconfig import read_shift_counts
+    shift_counts = {a.schedule_id: len(a.shift_ids) for a in assignments}
+    shift_counts.update(read_shift_counts(raw))
+    total_shifts = sum(shift_counts.values())
     assigned_train_ids = {t for a in assignments for t in a.train_ids}
 
     target = getattr(args, "target_headway", None)
@@ -1544,7 +1556,7 @@ def command_save_health(args: argparse.Namespace) -> dict:
         row = {
             "id": s.id, "name": s.name, "color": s.color,
             "train_count": a.count if a else 0,
-            "shift_count": a.count if a else 0,
+            "shift_count": shift_counts.get(s.id, 0),
             "served_lines": len(a.line_ids) if a else 0,
             "is_service": bool(a and a.line_ids),
         }
@@ -2167,6 +2179,7 @@ def command_operating_rule_write(args: argparse.Namespace) -> dict:
         "action": "operating-rule-write",
         "source_fingerprint": source_mark,
         "schedule_id": before.schedule_id,
+        "selection_key": before.selection_key,
         "schedule_name": before.schedule_name,
         "group_name": before.group_name,
         "fields_written": fields_written,
@@ -2475,12 +2488,10 @@ def one_stop_line_repeat_fields(
 
 
 def resolve_schedule_names(objects: list[dict], requested_names: list[str]) -> list[str]:
-    available = {
-        obj["name"]: obj for obj in objects if obj.get("class") == "Schedule"
-    }
+    available = [obj["name"] for obj in objects if obj.get("class") == "Schedule"]
     resolved = []
     for requested in requested_names:
-        if requested in available:
+        if available.count(requested) == 1:
             resolved.append(requested)
             continue
         normalized = requested.strip().casefold()
@@ -2514,7 +2525,7 @@ def repair_depot_repeats(
     replacements: list[tuple[int, int, bytes]] = []
     changes = []
     skipped = []
-    for index, schedule_name in enumerate(schedule_names, 1):
+    for index, schedule_name in enumerate(resolve_schedule_names(objects, schedule_names), 1):
         schedule = schedules[schedule_name]
         if not (schedule.get("shifts") or []):
             skipped.append({"schedule": schedule_name, "reason": "没有班次"})
@@ -2598,19 +2609,8 @@ def migrate_schedule(
         for obj in objects
         if obj.get("class") == "Train"
     }
-    def resolve_name(requested: str) -> str:
-        if requested in schedules:
-            return requested
-        normalized = requested.strip().casefold()
-        matches = [name for name in schedules if name.strip().casefold() == normalized]
-        if len(matches) == 1:
-            return matches[0]
-        if not matches:
-            raise RuntimeError(f"时刻表不存在于导出文件中：{requested!r}")
-        raise RuntimeError(f"多个时刻表去除空格后同名，无法确定：{requested!r}")
 
-    source_name = resolve_name(source_name)
-    target_name = resolve_name(target_name)
+    source_name, target_name = resolve_schedule_names(objects, [source_name, target_name])
     if source_name == target_name:
         raise RuntimeError("source and target schedules must be different")
 
@@ -2819,6 +2819,7 @@ def train_ids_for_schedules(objects: list[dict], schedule_names: list[str]) -> l
     for schedule_name in schedule_names:
         if schedule_name not in schedules:
             raise RuntimeError(f"schedule not found: {schedule_name}")
+        resolve_schedule_names(objects, [schedule_name])
         for train_id in (schedules[schedule_name].get("trains") or {}).keys():
             if train_id not in known_train_ids:
                 raise RuntimeError(f"train ID missing from export: {train_id}")
@@ -3270,20 +3271,8 @@ def clone_from_reference(
         if obj.get("class") == "Schedule"
     }
 
-    def resolve(mapping: dict[str, dict], requested: str) -> str:
-        if requested in mapping:
-            return requested
-        matches = [
-            name
-            for name in mapping
-            if name.strip().casefold() == requested.strip().casefold()
-        ]
-        if len(matches) != 1:
-            raise RuntimeError(f"无法唯一确定时刻表：{requested!r}")
-        return matches[0]
-
-    reference_source_name = resolve(reference_schedules, reference_source_name)
-    target_name = resolve(current_schedules, target_name)
+    reference_source_name, = resolve_schedule_names(reference_objects, [reference_source_name])
+    target_name, = resolve_schedule_names(current_objects, [target_name])
     source = reference_schedules[reference_source_name]
     target = current_schedules[target_name]
     source_shifts = source.get("shifts") or []

@@ -1,4 +1,4 @@
-const APP_BUILD = '2026-09-30-independent-corridor-clearance';
+const APP_BUILD = '1.9.4';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2515,7 +2515,7 @@ const OPR_DAYS = [["Mon",1],["Tue",2],["Wed",4],["Thu",8],["Fri",16],["Sat",32],
 function opruleClone(value){ return JSON.parse(JSON.stringify(value)); }
 function opruleCurrent(){
   const id=$('#oprule-schedule')?.value;
-  return OPR.groups.find(g=>g.schedule_id===id) || null;
+  return OPR.groups.find(g=>opruleKey(g)===id) || null;
 }
 function opruleFormatTime(seconds){
   if(seconds==null || !Number.isFinite(+seconds)) return '';
@@ -2723,6 +2723,12 @@ function opruleRenderGroupEditor(){
     +`<label class="oprule-field">Duration source line<select data-group-line>${opruleLineOptions(group.duration_line_id)}</select><small>${group.mode==='line-duration'?"This mode requires a selection":"Not used in fixed/manual mode"}</small></label>`
     +`<div class="oprule-quick-intervals">Quick fixed interval: ${[1,2,5,7,10,15,30].map(x=>`<button type="button" class="text-button" data-fixed-min="${x}">${x} min</button>`).join('')}</div>`
     +`<div class="oprule-group-note">All three inputs are stored separately; changing modes retains inactive values. A fixed interval offsets individual trains on the same order. It is not the running time between stations.</div>`;
+  const shared=OPR.draft.order_list_count>1;
+  const copy=$('#oprule-copy-group'); if(copy) copy.disabled=shared;
+  if(shared){
+    box.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
+    box.querySelector('.oprule-group-note').textContent="These offset groups are shared by several lists and are read only. You can still edit orders in this list.";
+  }
 }
 function opruleRenderDerived(){ opruleRenderSummary(); opruleRenderTimeline(); opruleRenderGroupTabs(); }
 function opruleRenderAll(){
@@ -2734,7 +2740,7 @@ function opruleRenderAll(){
   const result=$('#oprule-result'); if(result) result.hidden=true;
 }
 function opruleLoadGroup(group){
-  OPR.selected=group?.schedule_id||null; OPR.original=group?opruleClone(group):null; OPR.draft=group?opruleClone(group):null; OPR.activeGroup=0; OPR.copiedGroup=null;
+  OPR.selected=opruleKey(group)||null; OPR.original=group?opruleClone(group):null; OPR.draft=group?opruleClone(group):null; OPR.activeGroup=0; OPR.copiedGroup=null;
   opruleSetDirty(false); const paste=$('#oprule-paste-group'); if(paste) paste.disabled=true; opruleRenderAll();
   window.workspaceDraftLoad?.();
 }
@@ -2750,7 +2756,7 @@ function renderOperatingRules(res){
   OPR.groups.sort((a,b)=>(a.entries.length>1?0:1)-(b.entries.length>1?0:1)||a.schedule_name.localeCompare(b.schedule_name,globalThis.document?.documentElement?.lang || 'en'));
   const sel=$('#oprule-schedule'); if(!sel) return;
   sel.disabled=!OPR.groups.length;
-  sel.innerHTML=OPR.groups.length?OPR.groups.map(g=>`<option value="${escapeHtml(g.schedule_id)}">${escapeHtml(g.schedule_name)} · ${escapeHtml(g.entries.map(e=>e.line_name||e.line_id).join(' → '))}</option>`).join(''):"<option value=\"\">No operating rules eligible for safe editing</option>";
+  sel.innerHTML=OPR.groups.length?OPR.groups.map(g=>`<option value="${escapeHtml(opruleKey(g))}">${escapeHtml(opruleLabel(g))} · ${escapeHtml(g.entries.map(e=>e.line_name||e.line_id).join(' → '))}</option>`).join(''):"<option value=\"\">No operating rules eligible for safe editing</option>";
   const airport=OPR.groups.findIndex(g=>g.schedule_name==='OT Line 4 Daily'); if(airport>=0) sel.selectedIndex=airport;
   ['#oprule-export','#oprule-import'].forEach(id=>{const el=$(id);if(el)el.disabled=!OPR.groups.length;});
   opruleLoadGroup(opruleCurrent());
@@ -2859,7 +2865,7 @@ function opruleDiff(){
   const distributions=OPR.draft.offset_distributions.map(opruleDistributionEditable);
   for(const group of distributions){
     if(group.fixed_interval_seconds<0||group.fixed_interval_seconds>86400||group.manual_duration_seconds<0||group.manual_duration_seconds>86400) throw new Error(`Offset groups ${group.group_index+1} has minutes outside the valid range`);
-    if(group.group_index===0&&!group.duration_line_id) throw new Error("Offset group 1 must retain its duration source line");
+    if(group.group_index===0&&OPR.original.offset_distributions[0].duration_line_id&&!group.duration_line_id) throw new Error("Offset group 1 must retain its duration source line");
     if(group.mode==='line-duration'&&!group.duration_line_id) throw new Error(`Offset groups ${group.group_index+1} Select a source line when using line duration`);
   }
   const beforeEntries=OPR.original.entries.map(opruleEntryEditable);
@@ -2870,7 +2876,7 @@ function opruleDiff(){
 async function opruleWrite(){
   const save=OPR.baseSave||$('#save-select')?.value;
   if(!save) return toast("Select a save first",true); if(!OPR.draft) return toast("Load and select a timetable first",true);
-  if (!OPR.fingerprint || OPR.selected!==OPR.draft.schedule_id) return toast("Reload the selected save before writing",true);
+  if (!OPR.fingerprint || OPR.selected!==opruleKey(OPR.draft)) return toast("Reload the selected save before writing",true);
   let changes; try{ changes=opruleDiff(); }catch(e){ return toast(e.message,true); }
   if(!changes.entry_plan&&!changes.distributions.length) return toast("The current plan makes no changes",true);
   opruleRefreshOutput(); const output=$('#oprule-output')?.value; if(!output) return toast("Cannot generate output filename",true);
@@ -2878,12 +2884,12 @@ async function opruleWrite(){
   if(!confirm(`Will write the complete order plan ${newCount?`(Added ${newCount} items Order ID)`:''}, Edit ${changes.distributions.length} offset groups and create a new save.
 The original save will not be overwritten. Continue?`)) return;
   const box=$('#oprule-result'); if(box){box.hidden=false;box.className='ttd-write-result';box.textContent="Creating and verifying a custom-timetable save…";}
-  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:OPR.draft.schedule_id,entry_plan:changes.entry_plan,distributions:changes.distributions},
+  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:opruleKey(OPR.draft),entry_plan:changes.entry_plan,distributions:changes.distributions},
     {revision:OPR.revision, schedule:OPR.selected, fingerprint:OPR.fingerprint, save:OPR.baseSave});
 }
 function oprulePlan(){
   const diff=opruleDiff();
-  return { format:'nimby-custom-timetable-v2', exported_at:new Date().toISOString(), schedule_id:OPR.draft.schedule_id, schedule_name:OPR.draft.schedule_name,
+  return { format:'nimby-custom-timetable-v2', exported_at:new Date().toISOString(), schedule_id:OPR.draft.schedule_id, selection_key:opruleKey(OPR.draft), schedule_name:OPR.draft.schedule_name,
     entries:OPR.draft.entries.map(opruleEntryEditable), offset_distributions:OPR.draft.offset_distributions.map(opruleDistributionEditable), changed:diff };
 }
 function opruleExportPlan(){
@@ -2912,14 +2918,16 @@ async function opruleImportPlan(file){
       if(imported.some(entry=>!OPR.lines.some(line=>line.id===entry.line_id)))throw new Error("The plan references objects absent from this save Line ID");
       OPR.draft.entries=plan.entries.map((entry,index)=>opruleEntryEditable(entry,index));
     }
-    plan.offset_distributions.forEach((group,index)=>Object.assign(OPR.draft.offset_distributions[index],opruleDistributionEditable(group,index)));
+    if(OPR.original.order_list_count>1){
+      OPR.draft.offset_distributions=opruleClone(OPR.original.offset_distributions);
+    }else plan.offset_distributions.forEach((group,index)=>Object.assign(OPR.draft.offset_distributions[index],opruleDistributionEditable(group,index)));
     opruleSetDirty(); opruleRenderAll(); toast(`Plan imported: ${plan.schedule_name||file.name}`);
   }catch(e){toast(`Import failed: ${e.message}`,true);}
   finally{const input=$('#oprule-import');if(input)input.value='';}
 }
 function onOperatingRuleWriteDone(res, context){
   if(!context || context.revision!==OPR.revision || context.schedule!==OPR.selected ||
-     context.schedule!==res.after?.schedule_id || context.fingerprint!==OPR.fingerprint || context.save!==OPR.baseSave){
+     context.schedule!==opruleKey(res.after) || context.fingerprint!==OPR.fingerprint || context.save!==OPR.baseSave){
     const pending=$('#oprule-result');
     if(pending) pending.hidden=true;
     toast("New save created. Your current edits have been kept · "+res.output_save);
@@ -2927,12 +2935,17 @@ function onOperatingRuleWriteDone(res, context){
   }
   OPR.fingerprint=res.output_file_sha256||null;
   const box=$('#oprule-result'), after=res.after||{}, file=(res.output_save||'').split(/[\\/]/).pop()||"New save";
-  const index=OPR.groups.findIndex(g=>g.schedule_id===after.schedule_id); if(index>=0) OPR.groups[index]=after;
+  const index=OPR.groups.findIndex(g=>opruleKey(g)===opruleKey(after)); if(index>=0) OPR.groups[index]=after;
   OPR.baseSave=res.output_save||OPR.baseSave; OPR.original=opruleClone(after); OPR.draft=opruleClone(after); opruleSetDirty(false); opruleRenderEntries(); opruleRenderDerived(); opruleRenderGroupEditor(); opruleRefreshOutput();
   window.workspaceDraftLoad?.();
   toast(`Custom-timetable save created: ${file}`); if(!box)return;
   const rows=(after.entries||[]).map(e=>`${escapeHtml(e.line_name||e.line_id)} ${opruleFormatTime(e.time_seconds)} · ${opruleDayText(e.days_mask)} · groups ${e.offset_group_number} · ${e.repeat_is_max?'∞':`x${e.repeat_count}`}`).join('<br>');
   box.hidden=false; box.className='ttd-write-result ok'; box.innerHTML=`<b>✓ Custom timetable written</b><br>${rows}<br>Order-parameter readback✓ · Read back all ten offset groups✓ · Other timetables unchanged✓ · Compression readback✓<br>New save: <code>${escapeHtml(file)}</code><br><small>The original save was not changed. Further edits use the new save above. Load it while paused and check the Orders, Offsets and Timetable pages.</small>`;
+}
+function opruleKey(g){return g?.selection_key||g?.schedule_id;}
+function opruleLabel(g){
+  const suffix=g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:'';
+  return g.schedule_name+suffix+' · '+(g.kind==='template'?"Line templates":"Independent operating timetable")+' · '+g.schedule_id;
 }
 $('#oprule-read')?.addEventListener('click',()=>{const save=$('#save-select')?.value;if(!save)return toast("Select a save first",true);startTask('operating-rules',{save});});
 $('#oprule-schedule')?.addEventListener('change',event=>{if(OPR.dirty&&!confirm("Switch timetable? Successfully saved drafts can be restored for the same save. If draft saving failed, export the plan first.")){event.target.value=OPR.selected;return;}opruleLoadGroup(opruleCurrent());});

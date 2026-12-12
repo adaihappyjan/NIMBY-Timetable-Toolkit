@@ -140,23 +140,22 @@ def _name_after_id(raw: bytes, end: int, skip: int = 2):
     return None
 
 
-def _find_name_records(raw: bytes, type_nibble: int):
+def _find_name_records(raw: bytes, type_nibble: int, *, unique=True):
     recs = []
     seen: set[int] = set()
     n = len(raw)
     i = 0
+    marker = bytes([type_nibble])
     while i < n - 12:
-        # Fast pre-filter: every object id is an 8-byte varint whose 8th byte
-        # equals the type nibble (idx<2**48 never reaches that byte). This skips
-        # the full uvarint decode on ~255/256 positions.
-        if raw[i + 7] != type_nibble:
-            i += 1
-            continue
+        pos = raw.find(marker, i + 7, n - 5)
+        if pos < 0:
+            break
+        i = pos - 7
         r = _is_id(raw, i, {type_nibble})
         if r:
             ident, end = r
             nm = _name_after_id(raw, end)
-            if nm and ident not in seen:
+            if nm and (not unique or ident not in seen):
                 seen.add(ident)
                 recs.append((i, ident, nm[0], nm[1]))
                 i = end
@@ -201,6 +200,34 @@ def _collect_stops(raw: bytes, color_end: int, end: int) -> list[int]:
     return stops
 
 
+def _operating_header(raw: bytes, name_end: int):
+    """Schedule config, distinct from the similarly named physical route."""
+    code = _read_name(raw, name_end, 0, 255)
+    color = _try_uv(raw, code[1]) if code else None
+    if not color or color[0] > 0xffffffff or raw[color[1]:color[1]+1] not in (b'\0', b'\1'):
+        return None
+    tags = _try_uv(raw, color[1] + 1)
+    if not tags or tags[0] > 256:
+        return None
+    p = tags[1]
+    for _ in range(tags[0]):
+        tag = _try_uv(raw, p)
+        if not tag or not tag[0] or tag[0] & 1:
+            return None
+        p = tag[1]
+    if raw[p:p+1] != b'\x02':
+        return None
+    owner = _try_uv(raw, p + 1)
+    if not owner or owner[0] & 1 or (owner[0] and (owner[0] >> 49 != TYPE_LINE or not owner[0] & ((1 << 49) - 1))):
+        return None
+    if raw[owner[1]:owner[1]+2] != b'\x0c\x00':
+        return None
+    lists = _try_uv(raw, owner[1] + 2)
+    if not lists or not 1 <= lists[0] <= 256:
+        return None
+    return owner[0] >> 1, lists[0], lists[1]
+
+
 def _route_color(raw: bytes, cur: int):
     # Branch templates carry a UTF-8 suffix between code and color.
     suffix = _read_name(raw, cur, mn=0, mx=255)
@@ -224,8 +251,13 @@ def read_lines_from_raw(raw: bytes) -> list[LineRecord]:
         cr = _read_name(raw, cur, mn=0, mx=40)
         if cr:
             code, cur = cr
-        color, color_end = _route_color(raw, cur)
-        stops = _collect_stops(raw, color_end, end)
+        if _operating_header(raw, name_end):
+            code, cur = _read_name(raw, name_end, mn=0, mx=255)
+            color, _ = _try_uv(raw, cur)
+            stops = []
+        else:
+            color, color_end = _route_color(raw, cur)
+            stops = _collect_stops(raw, color_end, end)
         out.append(LineRecord(
             id=hex(ident), name=name, code=code,
             color=("0x%08x" % color) if color else None,
@@ -328,6 +360,8 @@ def read_line_timetables(raw: bytes) -> list[TimetableRecord]:
         if cr:
             _code, cur = cr
         color, color_end = _route_color(raw, cur)
+        if _operating_header(raw, name_end):
+            continue
         stops = _collect_stops(raw, color_end, end)
         if len(stops) < 2:
             continue
@@ -379,8 +413,8 @@ def _tag_at(raw: bytes, q: int):
 def read_tags_from_raw(raw: bytes) -> list[TagRecord]:
     """Hierarchical tag taxonomy (train purpose / gauge / power / …).
 
-    Definitions sit in one cluster; most are prefixed by the marker
-    ``ff ff ff ff 0f 01 <cat> 00`` then the tag body. A few (first in a
+    Definitions sit in one cluster. Some have three zero flag bytes after
+    the marker and others have flag 1, category, zero. A few (first in a
     sub-group) lack the marker, so after locating the marker-anchored tags we
     sweep the bounded cluster for the ``[id][id][parent][name]`` body to pick up
     stragglers without risking false positives outside the tag region.
@@ -397,7 +431,7 @@ def read_tags_from_raw(raw: bytes) -> list[TagRecord]:
             break
         i = p + 1
         q = p + 5
-        if q + 3 >= n or raw[q] != 0x01 or raw[q + 2] != 0x00:
+        if q + 3 >= n or raw[q + 2] != 0 or (raw[q] != 1 and raw[q:q+2] != bytes(2)):
             continue
         t = _tag_at(raw, q + 3)
         if t and 0 < t[0] < 0x80000:
@@ -423,9 +457,10 @@ def read_signals_from_raw(raw: bytes) -> list[SignalRecord]:
     n = len(raw)
     i = 0
     while i < n - 24:
-        if raw[i + 7] != TYPE_SIGNAL:
-            i += 1
-            continue
+        pos = raw.find(b"\x03", i + 7, n - 17)
+        if pos < 0:
+            break
+        i = pos - 7
         r = _is_id(raw, i, {TYPE_SIGNAL})
         if r:
             ident, end = r
@@ -454,9 +489,10 @@ def read_trains_from_raw(raw: bytes) -> list[TrainRecord]:
     n = len(raw)
     i = 0
     while i < n - 12:
-        if raw[i + 7] != TYPE_TRAIN:
-            i += 1
-            continue
+        pos = raw.find(b"\x05", i + 7, n - 5)
+        if pos < 0:
+            break
+        i = pos - 7
         r = _is_id(raw, i, {TYPE_TRAIN})
         if r:
             ident, end = r
@@ -486,12 +522,15 @@ def _train_id_runs(raw: bytes):
     i = 0
     positions = []  # (start, ident, end)
     while i < n - 8:
-        if raw[i + 7] == TYPE_TRAIN:
-            r = _is_id(raw, i, {TYPE_TRAIN})
-            if r:
-                positions.append((i, r[0], r[1]))
-                i = r[1]
-                continue
+        pos = raw.find(b"\x05", i + 7, n - 1)
+        if pos < 0:
+            break
+        i = pos - 7
+        r = _is_id(raw, i, {TYPE_TRAIN})
+        if r:
+            positions.append((i, r[0], r[1]))
+            i = r[1]
+            continue
         i += 1
     k = 0
     m = len(positions)
@@ -509,7 +548,7 @@ def _shift_list_before(raw: bytes, count_pos: int, n: int):
     """Match [n][n uvarints] whose bytes end exactly at count_pos (train count byte)."""
     lo = max(0, count_pos - 2 - n * 5)
     for q in range(lo, count_pos):
-        if raw[q] != n:
+        if raw[q] != n or (q and raw[q-1] & 0x80):
             continue
         j = q + 1
         vals = []
@@ -521,9 +560,56 @@ def _shift_list_before(raw: bytes, count_pos: int, n: int):
                 break
             vals.append(r[0])
             j = r[1]
-        if ok and j == count_pos and len(vals) == n:
+        if ok and j == count_pos and len(set(vals)) == n and all(v > 0 and not v & 1 for v in vals):
             return [v >> 1 for v in vals]
     return None
+
+
+def _partial_shift_list(raw: bytes, count_pos: int, train_ids: list[int]):
+    """Accept surplus shifts only with matching repeated fleet and both maps."""
+    n = len(train_ids)
+    p = count_pos + 1 + 8 * n
+    if not raw.startswith(raw[count_pos:p], p) or len(set(train_ids)) != n:
+        return None
+    p += 1 + 8 * n
+    mappings = []
+    for reverse in (False, True):
+        if p >= len(raw) or raw[p] != n:
+            return None
+        p += 1
+        table = {}
+        for _ in train_ids:
+            first = _try_uv(raw, p)
+            second = _try_uv(raw, first[1]) if first else None
+            if not second or (first[0] | second[0]) & 1:
+                return None
+            train, shift = (second[0], first[0]) if reverse else (first[0], second[0])
+            table[train >> 1] = shift >> 1
+            p = second[1]
+        if set(table) != set(train_ids) or len(set(table.values())) != n:
+            return None
+        mappings.append(table)
+    if mappings[0] != mappings[1]:
+        return None
+    assigned = set(mappings[0].values())
+    candidates = []
+    for start in range(max(0, count_pos - 1 - 5 * 127), count_pos):
+        count = raw[start]
+        if start and raw[start-1] & 0x80:
+            continue
+        if not n < count <= 127 or not count <= count_pos - start - 1 <= count * 5:
+            continue
+        p = start + 1
+        shifts = []
+        for _ in range(count):
+            value = _try_uv(raw, p, 5)
+            if not value or value[1] > count_pos or not value[0] or value[0] & 1:
+                break
+            shifts.append(value[0] >> 1)
+            p = value[1]
+        if p == count_pos and len(set(shifts)) == count and assigned.issubset(shifts):
+            candidates.append(shifts)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _line_ids_in(raw: bytes, start: int, end: int) -> list[str]:
@@ -553,8 +639,8 @@ def read_schedule_assignments(raw: bytes) -> list[AssignmentRecord]:
     """Reconstruct schedule -> (assigned trains, shifts, served lines) from config.
 
     Each schedule config block ends with a self-validating pair
-    ``[N][N shift ids][N][N train ids]``. Train ids and shift ids are recovered as
-    sets/counts (validated 35/35 vs export); the 1:1 train<->shift pairing is stored
+    ``[M][M shift ids][N][N train ids]``. Train ids and shift ids are recovered as
+    sets/counts. Surplus shifts require both assignment maps. The pairing is stored
     by creation order elsewhere and is not reconstructed here. The block also
     references the physical Line(0x4) ids the schedule serves (``line_ids``),
     validated 34/35 exact vs export run.line_id sets.
@@ -562,19 +648,7 @@ def read_schedule_assignments(raw: bytes) -> list[AssignmentRecord]:
     # All 0x6 id+name positions WITHOUT dedup: a schedule is defined twice (route
     # region and config region), and each train run must attach to the config-region
     # head that immediately precedes it.
-    heads = []
-    n = len(raw)
-    i = 0
-    while i < n - 12:
-        if raw[i + 7] == TYPE_SCHEDULE:
-            r = _is_id(raw, i, {TYPE_SCHEDULE})
-            if r:
-                ident, end = r
-                if _name_after_id(raw, end):
-                    heads.append((i, ident))
-                    i = end
-                    continue
-        i += 1
+    heads = _find_name_records(raw, TYPE_SCHEDULE, unique=False)
     if not heads:
         return []
     head_pos = [h[0] for h in heads]
@@ -588,6 +662,8 @@ def read_schedule_assignments(raw: bytes) -> list[AssignmentRecord]:
         if count_pos < 0 or raw[count_pos] != length:
             continue
         shifts = _shift_list_before(raw, count_pos, length)
+        if shifts is None:
+            shifts = _partial_shift_list(raw, count_pos, train_ids)
         if shifts is None:
             continue
         idx = bisect.bisect_right(head_pos, run_start) - 1
@@ -664,6 +740,56 @@ def _haversine_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     return 2 * r * math.asin(math.sqrt(h))
 
 
+def _track_variants(raw: bytes) -> set[int]:
+    """Admit mod track references only from a corroborated track definition table."""
+    builtin = {2, 4, 6}
+    first = raw.rfind(b'\x0ewaw_track_hs_1\x01\x02\nHigh speed')
+    if first < 0:
+        return builtin
+    meta = raw.rfind(b'\x04\x0ewaw_track_hs_1\nHigh speed', 0, first)
+    limit = raw.find(b'\x1fwaw_internal_footprint_building\x01\x02', first)
+    if meta < 0 or limit < 0:
+        return builtin
+    # The ground, tunnel and bridge sections each have this texture trailer.
+    # Stop before the next object class, whose numeric indices start over.
+    trailer = b'\x06tracks\x1acommon/base_diamond_bp.png' + bytes(6)
+    names = set()
+    p = first
+    defaults = {2: 'waw_track_hs_1', 4: 'waw_track_tram_1', 6: 'waw_track_mid_1'}
+    for expected in range(2, 16384, 2):
+        key = _read_name(raw, p, 1, 255)
+        if not key or key[0] in names or key[0] != defaults.get(expected, key[0]):
+            break
+        t = key[1]
+        variant = _try_uv(raw, t + 1, 2)
+        if (raw[t:t+1] != b'\x01' or not variant or variant[0] != expected
+                or (variant[1] - t == 3 and expected < 128)):
+            break
+        title = _read_name(raw, variant[1], 1, 255)
+        loc = _read_name(raw, title[1], 0, 255) if title else None
+        if not loc or loc[1] + 65 > limit or raw[loc[1]] != 0:
+            break
+        signature = b'\x04' + raw[p:t] + raw[variant[1]:title[1]]
+        if raw.find(signature, meta, first) < 0:
+            break
+        p = loc[1]
+        for flag in (0, 2, 4):
+            if p + 65 > limit or raw[p] != flag:
+                return builtin
+            speed, spacing = struct.unpack_from('<dd', raw, p + 1)
+            if not (0 < speed < 10000 and 0 < spacing < 1000):
+                return builtin
+            end = raw.find(trailer, p + 65, limit)
+            if end < 0:
+                return builtin
+            p = end + len(trailer)
+        names.add(key[0])
+    # An incomplete or unrecognised definition must not shift later IDs.
+    if len(names) < 3 or raw.find(trailer, p, limit) >= 0:
+        return builtin
+    return set(range(2, 2 * len(names) + 1, 2))
+
+
 def read_track_geometry(
     raw: bytes,
     max_segment_m: float | None = None,
@@ -684,7 +810,7 @@ def read_track_geometry(
 
         TrackId 00 <variant> <level_code> <direction>
         <nullable TrackId A> <nullable TrackId B>
-        00 00 00 00 00 <x:f64> <y:f64> <heading:f32> <tangent:f32>
+        00 <speed_limit_mps:f32> <x:f64> <y:f64> <heading:f32> <tangent:f32>
 
     ``level_code`` is an elevation/structure layer discriminator (0..5 in the
     reference save), not yet a proven height in metres.  It must *not* be
@@ -706,6 +832,7 @@ def read_track_geometry(
     end = min(n, requested_end)
     nodes_by_id: dict[int, _TrackNode] = {}
     duplicate_records = 0
+    variants = _track_variants(raw)
     i = start
     while i < end:
         # Fast pre-filter: a track id is an 8-byte varint whose 8th byte == 0x1.
@@ -720,22 +847,25 @@ def read_track_geometry(
         e = i + 8
         if e + 4 > end:
             break
-        # The third byte is a real structural/elevation layer, not padding.
-        if not (
-            raw[e] in ((0, 1) if include_planned else (0,))
-            and raw[e + 1] in (2, 4, 6)
-            and raw[e + 2] <= 31
-            and raw[e + 3] in (1, 255)
-        ):
+        if raw[e] not in ((0, 1) if include_planned else (0,)):
             i += 1
             continue
-
+        # Both indices are canonical varints. A deep layer can span two bytes.
+        kind = _try_uv(raw, e + 1, 2)
+        if not kind or kind[0] not in variants or (kind[0] < 128 and kind[1] != e + 2):
+            i += 1
+            continue
+        level = _try_uv(raw, kind[1], 2)
+        if (not level or level[0] > 200 or (level[0] < 128 and level[1] != kind[1] + 1)
+                or level[1] >= end or raw[level[1]] not in (1, 255)):
+            i += 1
+            continue
         r = _is_id(raw, i, {TYPE_TRACK})
         if not r or r[1] != e:
             i += 1
             continue
 
-        j = e + 4
+        j = level[1] + 1
         connections: list[int | None] = []
         valid = True
         for _ in range(2):
@@ -752,7 +882,12 @@ def read_track_geometry(
                 break
             connections.append(rr[0])
             j = rr[1]
-        if not valid or j + 29 > end or raw[j:j + 5] != b"\x00" * 5:
+        if not valid or j + 29 > end or raw[j] != 0:
+            i += 1
+            continue
+        # Nonzero overrides are stored in m/s, entered as whole km/h.
+        kmh = struct.unpack_from("<f", raw, j + 1)[0] * 3.6
+        if kmh != 0 and not (1 - 1e-5 <= kmh <= 1000.001 and abs(kmh - round(kmh)) < 0.001):
             i += 1
             continue
 
@@ -778,9 +913,9 @@ def read_track_geometry(
             lon=round(lon, 7),
             lat=round(lat, 7),
             connections=(connections[0], connections[1]),
-            variant=raw[e + 1],
-            level_code=raw[e + 2],
-            direction=raw[e + 3],
+            variant=kind[0],
+            level_code=level[0],
+            direction=raw[level[1]],
             heading=heading,
             tangent_scale=tangent_scale,
             position=i,
@@ -795,6 +930,8 @@ def read_track_geometry(
     if _node_sink is not None:
         _node_sink.update(nodes_by_id)
     if _nodes_only:
+        if duplicate_records:
+            raise ValueError("轨道记录重复")
         # The node adapter needs full validated records, not cartographic
         # segment lists or haversine summary statistics it would discard.
         return None

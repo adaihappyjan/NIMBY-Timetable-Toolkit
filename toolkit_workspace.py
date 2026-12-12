@@ -75,15 +75,16 @@ def catalog(path: Path, *, include_trains: bool = True) -> dict:
     rows = []
     for g in groups:
         row = sc.group_to_dict(g)
-        row['kind'] = 'template' if len(g.entries) == 1 and g.entries[0].line_id == g.group_line_id else 'timetable'
         a = assignments.get(g.schedule_id)
         row['trains'] = [{'id': t, 'name': trains.get(t, t)} for t in sorted(set(a.train_ids if a else []))]
         rows.append(row)
     from toolkit_binary import save_version_info
+    kinds = {r['schedule_id']: r['kind'] for r in rows}
+    templates = sum(kind == 'template' for kind in kinds.values())
     return {'save': str(path), 'fingerprint': mark, 'groups': rows,
             'game_version': save_version_info(header),
-            'counts': {'objects': len(rows), 'templates': sum(r['kind'] == 'template' for r in rows),
-                       'timetables': sum(r['kind'] == 'timetable' for r in rows), 'trains': len(trains)},
+            'counts': {'objects': len(kinds), 'templates': templates,
+                       'timetables': len(kinds) - templates, 'trains': len(trains)},
             'lines': [{'id': l.line_id, 'name': l.name, 'stop_count': l.stop_count,
                        'selectors': [{'station_id': s.station_id, 'station_name': s.station_name,
                                       'route_index': s.route_index, 'selector': s.selector} for s in l.selectors]} for l in lines]}
@@ -191,24 +192,30 @@ def batch(path: Path, request: dict) -> dict:
         raise ValueError('存档与预览指纹不一致，请重新读取和预览；未写入。')
     selected = request.get('selected') or []
     if not 1 <= len(selected) <= 100 or len(selected) != len(set(selected)):
-        raise ValueError('请选择 1–100 张不同的运营表')
+        raise ValueError('请选择 1–100 个不同的指令列表')
     mark, header, raw, offset = read_save(path)
     if mark != current['fingerprint']:
         raise ValueError('存档已更新，请重新预览')
     patched = raw
     changes, unchanged = [], []
     for n, sid in enumerate(selected):
-        g = next((g for g in current['groups'] if g['schedule_id'] == sid), None)
-        if not g or g['kind'] != 'timetable':
+        g = next((g for g in current['groups'] if g.get('selection_key', g['schedule_id']) == sid), None)
+        if not g or g['kind'] != 'timetable' or not g.get('editable', True):
             raise ValueError('批量预设只作用于独立运营表，不修改线路模板')
         emit_progress('workspace',15+int(n*60/len(selected)),100,f"正在校验 {n+1}/{len(selected)}：{g['schedule_name']}")
+        label = g['schedule_name']
+        if g.get('order_list_count', 1) > 1:
+            label += f" · {g['group_name']} #{g['order_list_id_raw']}"
+        identity = {'schedule_id': g['schedule_id'], 'selection_key': sid, 'name': label}
         options=request.get('preset', {})
+        if g.get('order_list_count', 1) > 1 and (options.get('periods') or options.get('interval') is not None):
+            raise ValueError(f"{label} 与其他列表共用偏移组，不能批量修改间隔")
         updates = period_preset(g, options, current['lines']) if options.get('periods') else preset_updates(g, options, current['lines'])
         patched, before, after, fields = sc.set_operating_group(patched, sid, allow_unchanged=True, **updates)
         if not fields:
-            unchanged.append({'schedule_id': sid, 'name': g['schedule_name']})
+            unchanged.append(identity)
             continue
-        changes.append({'schedule_id': sid, 'name': g['schedule_name'], 'before': sc.group_to_dict(before),
+        changes.append({**identity, 'before': sc.group_to_dict(before),
                         'after': sc.group_to_dict(after), 'fields': fields})
     manifest = {'action': 'workspace-batch', 'changes': changes, 'source_fingerprint': mark,
                 'unchanged': unchanged, 'no_changes': not changes,
@@ -439,7 +446,7 @@ def dispatch(request: dict, workers=1) -> dict:
     if action == 'catalog':
         cache_root = request.get('_cache_dir')
         mark = fingerprint(path)
-        cache = Path(cache_root) / ('catalog-v4-' + mark + '.json') if cache_root else None
+        cache = Path(cache_root) / ('catalog-v5-' + mark + '.json') if cache_root else None
         if cache and cache.is_file():
             result = json.loads(cache.read_text('utf-8'))
             result.update(save=str(path), cache_hit=True)

@@ -181,6 +181,9 @@ def test_cache_key_uses_content(tmp_path):
     data={'save':str(save),'fingerprint':ws.fingerprint(save),'groups':[]}
     with patch.object(ws,'catalog',return_value=data) as read:
         req={'operation':'catalog','save':str(save),'_cache_dir':str(tmp_path/'cache')}
+        cache = tmp_path/'cache'
+        cache.mkdir()
+        (cache/('catalog-v4-' + data['fingerprint'] + '.json')).write_text('{}')
         assert not ws.dispatch(req)['cache_hit']
         assert ws.dispatch(req)['cache_hit']
         assert read.call_count==1

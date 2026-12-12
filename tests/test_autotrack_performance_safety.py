@@ -68,28 +68,12 @@ def legacy_geometry_reader():
     # The rest of the record/geometry validation is identical by construction.
     source=inspect.getsource(sr.read_track_geometry)
     start=source.index('        # Fast pre-filter:')
-    end=source.index('        j = e + 4',start)
+    end=source.index('        # Type-1 IDs require',start)
     legacy='''        if i + 7 >= end:
             break
         if raw[i + 7] != TYPE_TRACK:
             i += 1
             continue
-        r = _is_id(raw, i, {TYPE_TRACK})
-        if not r or r[1] - i < 7:
-            i += 1
-            continue
-        e = r[1]
-        if e + 4 > end:
-            break
-        if not (
-            raw[e] in ((0, 1) if include_planned else (0,))
-            and raw[e + 1] in (2, 4, 6)
-            and raw[e + 2] <= 31
-            and raw[e + 3] in (1, 255)
-        ):
-            i += 1
-            continue
-
 '''
     scope=dict(vars(sr));exec(source[:start]+legacy+source[end:],scope)
     return scope['read_track_geometry']

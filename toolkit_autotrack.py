@@ -163,8 +163,16 @@ def layout(raw):
     check([x>>16 & 0xffffffff for x in ids] == list(range(len(ids))),
           '轨道槽位不连续，当前写入器不能安全扩展此存档')
     nodes = _track_nodes(raw)
-    check(set(nodes) == set(ids), '存在尚未识别的轨道类型或记录，已禁止写入')
+    registered = set(ids)
+    if nodes.keys() != registered:
+        missing = registered - nodes.keys()
+        first = next((ident for ident in ids if ident in missing), None)
+        detail = f"首个未识别节点 {hex(first)}" if first is not None else f"首个额外节点 {hex(min(nodes.keys() - registered))}"
+        raise ValueError(f"存在尚未识别的轨道类型或记录，已禁止写入。已识别 {len(ids)-len(missing)}/{len(ids)}，{detail}")
     check(len({n.position for n in nodes.values()}) == len(ids), '轨道记录重复')
+    check(list(nodes) == ids and nodes[ids[0]].position == start, '轨道对象顺序与索引不一致')
+    check(all(other is None or (other != node.ident and other in nodes and node.ident in nodes[other].connections)
+              for node in nodes.values() for other in node.connections), '原有轨道邻接关系不完整，已禁止写入')
     last = max(n.position for n in nodes.values())
     candidates = []
     # Only accept an independently validated Station registry + first object id.
@@ -356,7 +364,7 @@ def patch(raw, prepared):
     registry_ids=ids+new_ids
     prefix=uvarint(len(registry_ids))+b''.join(map(ident_bytes,registry_ids))+uvarint(len(registry_ids))
     result=prefix+raw[start:end]+b''.join(output)+raw[end:]
-    found=_track_nodes(result)
+    found=layout(result)[3]
     check(set(found)==set(registry_ids),'写后回读节点不一致')
     for ident,(neighbors,point,level,variant) in expected.items():
         node=found[ident]
@@ -387,7 +395,7 @@ def station_catalog(raw, *, include_offsets=False):
         if offset+17>len(raw):continue
         x,y=struct.unpack_from('<dd',raw,offset)
         if not all(math.isfinite(v) and abs(v)<20_100_000 for v in (x,y)):continue
-        name=_read_name(raw,offset+16,min_len=1,max_len=512)
+        name=_read_name(raw,offset+16,min_len=1,max_len=512,trim_line_end=True)
         # A name or the empty-name length byte must follow the coordinates.
         if not name and raw[offset+16]!=0:continue
         lon,lat=mercator_to_lonlat(x,y)

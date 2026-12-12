@@ -55,7 +55,7 @@ def _try_uvarint(raw: bytes, off: int, max_bytes: int = 10):
     return None
 
 
-def _read_name(raw: bytes, off: int, min_len: int = 1, max_len: int = 200):
+def _read_name(raw: bytes, off: int, min_len: int = 1, max_len: int = 200, *, trim_line_end=False):
     r = _try_uvarint(raw, off)
     if not r:
         return None
@@ -66,6 +66,10 @@ def _read_name(raw: bytes, off: int, min_len: int = 1, max_len: int = 200):
         text = raw[after:after + n].decode("utf-8")
     except UnicodeDecodeError:
         return None
+    if trim_line_end:
+        text = text.rstrip("\r\n")
+        if not text:
+            return None
     if any(ord(c) < 0x20 and c != "\t" for c in text):
         return None
     return text, after + n
