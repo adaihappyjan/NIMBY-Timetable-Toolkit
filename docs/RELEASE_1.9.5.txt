@@ -1,0 +1,25 @@
+NIMBY Timetable Toolkit v1.9.5
+
+### 简体中文
+
+打开 **线路图标与标签 → 自定义图标**，无需读档即可制作图标包。
+
+- 导入 PNG、JPG 或 WebP 图片，设计文字徽标，或按勾选的线路批量生成编号牌。每包可含 1–128 个图标，支持游戏内重新着色。
+- 下载 ZIP 或安装到本地。可以重新打开工具箱安装的独立图标包，替换图片、编辑徽标、增删图标。保存前会自动备份，也可以恢复已删除的包。
+- 在游戏里启用图标包并另存后，用工具箱读取新存档，即可按编号匹配并批量分配图标。更新车辆段图标时会同步关联的车厂站点，也可单独补齐旧副本缺失的站点图标。
+- 准备 Steam 创意工坊材料时，可下载 512 × 512 的 JPG 封面并复制标题和简介。请在游戏内使用模组上传器发布。
+- 修复桌面窗口取消 ZIP 或封面下载的问题。
+
+为存档分配图标需要 NIMBY Rails 1.20.4。请保留原档，并在游戏中加载副本检查。改名或删除图标可能影响其他存档。分享存档时，请确保对方也安装并启用了对应图标包。
+
+### English
+
+Open **Line icons and tags → Custom icons** to create a pack without loading a save.
+
+- Import PNG, JPG or WebP images, design text badges or generate numbered icons for selected lines. Each pack holds 1–128 icons and can allow in-game recoloring.
+- Download a ZIP or install locally. Reopen standalone packs installed by the toolkit, replace images, edit badges and add or remove icons. The toolkit backs up a pack before saving changes and can restore deleted packs.
+- Enable the pack in the game, save a new copy and open it in the toolkit to match icons by line number and assign them in bulk. Depot icon changes also update linked depot stations. You can fill in missing station icons on older copies.
+- Download a 512 × 512 JPG cover and copy the title and description for Steam Workshop. Publish using the in-game mod uploader.
+- Fixed canceled ZIP and cover downloads in the desktop app.
+
+Assigning icons to a save requires NIMBY Rails 1.20.4. Keep your original and check the copy in the game. Renaming or deleting icons can affect other saves. Anyone using a shared save will also need the matching icon pack installed and enabled.

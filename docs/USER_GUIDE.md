@@ -15,7 +15,24 @@ or export drafts first. Game data and player-defined names are never translated.
 ## Line icons and tags
 
 For [1.20.4 saves](COMPATIBILITY_1.20.4.md), select **Line icons and tags**.
-Read a save, select lines and click a Workshop icon or **Use default**. Repeat for
+Use **Custom icons** to import images, draw text badges or create badges from selected
+line codes and colors. Build the pack, download its ZIP or install it locally.
+Enable the mod in the game and save a new copy. Read that copy here to find your
+pack in the icon group menu.
+
+To edit an installed toolkit pack, select it under **Local icon packs**.
+Use **Replace** to keep a filename or **Edit badge** to change text and colors.
+**Save changes** updates the same folder and creates a backup. Use **Restore backup**
+to undo the last save. Reload the mod in the game. Renaming or deleting an icon
+can break references in existing saves.
+
+**Delete pack** checks the loaded lines and linked depots. Recover removed packs
+from **Deleted packs**. Under **Steam Workshop · Prepare for upload**, download
+the JPG cover and copy the description. From the game’s main menu, open
+**Options → Use Mod Uploader** and select the installed local pack.
+Check Workshop icon references before sharing your save.
+
+Select lines and click a local or Workshop icon or **Use default**. Repeat for
 other lines. **Pending icons** keeps the assignments across filters. You can
 remove individual assignments or undo a batch. Tag edits apply only to checked
 independent lines. Preview everything and save one copy before reloading or

@@ -50,6 +50,61 @@ def network():
             table(7, 1) + ident(7) + b'asset' + tags)
 
 
+def depot_network(*, station_icon=b'\0\0\0\1', line_icon=b'\0\0\0\1\1',
+                  schedule_icon=b'\0\x05icons\x21textures/line/icon_line_depot.svg\0\1',
+                  track=0, shared=False):
+    def station(i, icon):
+        return (ident(2, i) + u(20198) + b'\1' + bytes(16) + b'\x04Yard' + bytes(3)
+                + b'\1' + ident(1, i+track) + b'\0\1' + ident(8, i) + bytes(9)
+                + b'\x32\1\0' + icon)
+    # Two stations have the same name. Only the second owns the depot track.
+    stations = (table(2, 2) + station(0, b'\0\0\0\1') + station(1, station_icon)
+                + table(3, 1) + ident(3))
+    stop = b'\1\1' + u(302) + ident(2, 1) + b'\1\1' + bytes(10)
+    stop += b'\0\0\1' + ident(2, 1) + b'\1\0\1' + u(302) + bytes(2)
+    depot = b'\2\2\0\2\0\0\1' + ident(1, 1) + stop + line_icon
+    raw = network().replace(b'\4payload' + style.DEFAULT, depot, 1)
+    if shared:
+        raw = raw.replace(b'\4payload', b'\4payload' + ident(2, 1))
+    prefix, tail = raw.rsplit(b'\0\x05icons\x1ctextures/line/icon_line2.svg\0\1', 1)
+    return stations + prefix + schedule_icon + tail
+
+
+def test_depot_writes_all_three_icons_and_repairs_previously_partial_assignments():
+    icons = {KEY: {'station': True}}
+    raw = depot_network()
+    partial = depot_network(line_icon=REF+b'\0\1', schedule_icon=REF+b'\0\0')
+    complete = depot_network(station_icon=REF+b'\1', line_icon=REF+b'\0\1', schedule_icon=REF+b'\0\0')
+    def assign(source, icon):
+        return style.plan(source, style.read_routes(source), style.verified_tags(source), icons,
+                          dict(icon_assignments={LINE_ID: icon}))
+    assert assign(raw, KEY)[0] == complete
+    repaired, changes = assign(partial, KEY)
+    assert repaired == complete and len(changes) == 1
+    before, after = changes[0]['before'], changes[0]['after']
+    assert before['station_id'] == hex((2 << 48) + 65537) and before['station_name'] == 'Yard'
+    assert before['icon'] == after['icon'] == KEY
+    assert before['station_icon'] == '' and after['station_icon'] == KEY
+    assert assign(complete, KEY) == (complete, [])
+    assert assign(complete, '')[0] == raw
+    assert assign(depot_network(station_icon=REF+b'\1'), '')[0] == raw
+
+
+def test_depot_rejects_unsupported_station_icons_and_unverified_station_links():
+    for raw in [depot_network(shared=True), depot_network(track=2),
+                depot_network(station_icon=b'\0\0\0\0'),
+                depot_network().replace(b'\1\1'+u(302)+ident(2,1), b'\1\1'+u(302)+ident(2))]:
+        rows = style.read_routes(raw)
+        assert not rows[LINE_ID].public()['paired'] and rows[SECOND].public()['paired']
+        with pytest.raises(ValueError):
+            style.plan(raw, rows, style.verified_tags(raw), {KEY:{'station':True}},
+                       dict(icon_assignments={LINE_ID:KEY}))
+    raw = depot_network()
+    with pytest.raises(ValueError):
+        style.plan(raw, style.read_routes(raw), style.verified_tags(raw), {KEY:{'station':False}},
+                   dict(icon_assignments={LINE_ID:KEY}))
+
+
 def test_model_gates():
     meta = lambda n: [{'class':'ExportMeta','model_version':n}]
     assert backend.detect_game_version(meta(246), HEADER)['safe_to_write']
@@ -83,7 +138,7 @@ def test_two_icon_tails_and_tags_are_reversible():
 def test_assign_different_icons_in_one_copy(tmp_path, monkeypatch):
     other = '9876/Rail/special-long-name.png'
     catalog = {KEY: {'digest': 'one'}, other: {'digest': 'two'}}
-    monkeypatch.setattr(style, 'icon_catalog', lambda raw: catalog)
+    monkeypatch.setattr(style, 'icon_catalog', lambda raw, **kwargs: catalog)
     source = tmp_path / 'sample.nimbyrails5'
     output = tmp_path / 'combined.nimbyrails5'
     original = HEADER + binary.Zstd().compress(network())

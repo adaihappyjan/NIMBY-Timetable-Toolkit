@@ -191,9 +191,106 @@
           <span class="ls-version">1.20.4</span>
           <select id="ls-save" aria-label="Select save"></select>
           <button class="secondary-button" id="ls-load">Read lines</button>
+            <button id="ls-refresh">Refresh saves</button>
+            <button class="primary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">＋ Custom icons</button>
         </div>
+          <article class="panel" id="ic-studio" hidden>
+            <div class="ls-heading">
+              <h3>Custom icons</h3>
+              <small>Lines · Schedules · Depot stations</small>
+              <button id="ic-close">Collapse</button>
+            </div>
+            <div class="ic-library">
+              <label for="ic-local">Local icon packs</label>
+              <select id="ic-local"></select>
+              <button id="ic-reload">Reopen</button>
+              <button id="ic-new">New pack</button>
+              <button id="ic-restore" hidden>Restore backup</button>
+              <button id="ic-delete" hidden>Delete pack</button>
+            </div>
+            <p id="ic-service-warning" role="alert" hidden>This server is too old to delete or recover packs. Save your edits and open this page from the updated toolkit.</p>
+            <div class="ic-library" id="ic-trash" hidden>
+              <label for="ic-deleted">Deleted packs</label>
+              <select id="ic-deleted"></select>
+              <button id="ic-undelete">Restore pack</button>
+            </div>
+            <small id="ic-edit-hint" hidden>Changes update this pack in place. Replace an image to keep its filename and links in existing saves. Each save creates a backup.</small>
+            <div class="ic-grid">
+              <section>
+                <div class="ic-modes">
+                  <button id="ic-text" aria-pressed="true">Text badge</button>
+                  <button id="ic-image" aria-pressed="false">Import images</button>
+                </div>
+                <div id="ic-badge">
+                  <div class="ic-design">
+                    <div class="ic-proof"><canvas id="ic-canvas" width="64" height="64"></canvas><small>64 × 64</small></div>
+                    <div class="ic-controls">
+                      <div class="ls-pair">
+                        <label>Text<input id="ic-label" maxlength="8" value="R1"></label>
+                        <label>Shape<select id="ic-shape"><option value="round">Rounded square</option><option value="circle">Circle</option><option value="pill">Capsule</option><option value="plain">Text only</option></select></label>
+                      </div>
+                      <div class="ic-colors">
+                        <label>Background<input id="ic-bg" type="color" value="#087b73"></label>
+                        <label>Text color<input id="ic-fg" type="color" value="#ffffff"></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ls-actions">
+                    <button class="secondary-button" id="ic-add">Add badge</button>
+                    <button id="ic-cancel" hidden>Cancel edit</button>
+                    <button id="ic-lines" disabled>Use selected lines</button>
+                  </div>
+                  <small>Batch badges use line codes and colors with automatic text contrast.</small>
+                </div>
+                <div id="ic-import" hidden>
+                  <button id="ic-drop">Choose or drop images<small>PNG · JPG · WebP</small></button>
+                  <input type="file" id="ic-file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                  <small>Choose multiple images up to 8 MB each. Images are centered with transparent padding and keep their proportions.</small>
+                </div>
+              </section>
+              <section class="ic-pack">
+                <div class="ls-pair">
+                  <label>Pack name<input id="ic-name" maxlength="48" placeholder="My line icons"></label>
+                  <label>Author<input id="ic-author" maxlength="48" placeholder="Local"></label>
+                </div>
+                <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">Allow in-game recoloring</label><button id="ic-clear" disabled>Clear</button></div>
+                <div id="ic-items"></div>
+                <input type="file" id="ic-replacement" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="ls-actions">
+                  <button class="primary-button" id="ic-save" hidden>Save changes</button>
+                  <button class="primary-button" id="ic-build" disabled>Build icon pack</button>
+                  <a id="ic-download" hidden download>Download ZIP</a>
+                  <button class="secondary-button" id="ic-install" hidden>Install locally</button>
+                </div>
+                <small id="ic-status" role="status"></small>
+              </section>
+            </div>
+            <details id="ic-workshop" hidden>
+              <summary>Steam Workshop · Prepare for upload</summary>
+              <p id="ic-workshop-dirty" hidden>Save your changes or cancel badge editing first. The uploader reads the installed version.</p>
+              <div id="ic-materials">
+                <div class="ic-cover">
+                  <canvas id="ic-cover" width="512" height="512" aria-label="Workshop cover"></canvas>
+                  <button id="ic-cover-download">Download JPG cover</button>
+                  <small>512 × 512 · RGB · &lt; 1 MB</small>
+                </div>
+                <div>
+                  <div class="ic-copy"><input id="ic-title" aria-label="Workshop title" readonly><button id="ic-copy-title">Copy title</button></div>
+                  <div class="ic-copy"><textarea id="ic-description" rows="4" aria-label="Workshop description" readonly></textarea><button id="ic-copy-desc">Copy description</button></div>
+                  <ol>
+                    <li>Test the local pack in the game. Save your progress, return to the main menu and open Options → Use Mod Uploader.</li>
+                    <li>Choose New mod and select the pack above from the local mods list. For existing items, choose Update mod and enter an update note.</li>
+                    <li>Set the title, description and visibility, then choose the downloaded cover. Consider keeping the item private until you have checked it.</li>
+                  </ol>
+                  <small>This toolkit only prepares the files. Before sharing a save, check its Workshop icons. Local references are not converted automatically.</small>
+                </div>
+              </div>
+            </details>
+            <p class="ic-guide">Enable the installed pack in the game and save a new copy. Read that save here to select the pack under Icon group. Include the pack when sharing your save.</p>
+          </article>
         <p id="ls-status" role="status">Select a save to read lines. No export required.</p>
         <div id="ls-content" hidden>
+            <p id="ls-inactive" hidden></p>
           <div class="ls-columns">
             <article class="panel">
               <div class="ls-heading"><h3>Lines</h3><strong id="ls-total"></strong></div>
@@ -203,6 +300,10 @@
                 <select id="ls-kind" aria-label="Line type"><option value="all">All types</option><option value="independent">Independent lines</option><option value="depot">Depot</option><option value="branch">Line families</option><option value="custom">Custom icons</option></select>
               </div>
               <div class="ls-actions"><button id="ls-visible">Select visible</button><button id="ls-none">Deselect all</button><span id="ls-count"></span></div>
+              <div id="ls-repair" hidden>
+                <small>Use line icons for all missing depot station icons in this save. Existing station icons and pending assignments are preserved.</small>
+                <button id="ls-sync">Fill missing depot icons</button>
+              </div>
               <div id="ls-list"></div>
               <div class="ls-queue" id="ls-queue" hidden>
                 <div class="ls-heading">
@@ -228,6 +329,10 @@
                 <input id="ls-find" type="search" placeholder="Search icons" aria-label="Search icons">
               </div>
               <div id="ls-gallery"></div>
+                <div id="ls-match" hidden>
+                  <small>Match local filenames to unique line codes. Read-only lines and pending assignments are skipped.</small>
+                  <button id="ls-auto">Match by code</button>
+                </div>
               <div id="ls-choice">
                 <button id="ls-default">Use default</button>
                 <button id="ls-undo">Undo assignment</button>
@@ -1107,6 +1212,7 @@
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
   <script src="/linestyle.js"></script>
+  <script src="/iconpack.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>
   <script src="/stationnames.js"></script>

@@ -1,4 +1,4 @@
-"""Read and patch paired Line / Schedule records in 1.20.4 save snapshots."""
+"""Read and patch Line, Schedule and linked depot Station icons in 1.20.4."""
 from __future__ import annotations
 
 import base64
@@ -17,6 +17,7 @@ from toolkit_timetable_writer import _apply_spans
 LINE = 'textures/line/icon_line2.svg'
 DEPOT = 'textures/line/icon_line_depot.svg'
 DEFAULT = b'\0\0\0\1\1'
+STATION_DEFAULT = b'\0\0\0\1'
 MAX_OBJECTS = 300_000
 
 
@@ -101,6 +102,14 @@ def _registry(raw, kind):
     return found[0]
 
 
+@dataclass(frozen=True)
+class DepotStation:
+    id: int
+    name: str
+    icon: str
+    span: tuple[int, int]
+
+
 @dataclass
 class Route:
     start: int
@@ -117,6 +126,7 @@ class Route:
     depot: bool
     icon: str = ''
     icon_spans: tuple = ()
+    station: DepotStation | None = None
 
     def public(self):
         return dict(id=hex(self.id), name=self.name, code=self.code,
@@ -124,7 +134,10 @@ class Route:
                     children=list(map(hex, self.children)), schedule=hex(self.schedule),
                     color='#' + self.color.to_bytes(4, 'little')[:3].hex(),
                     tags=list(map(hex, self.tags)), depot=self.depot, icon=self.icon,
-                    paired=bool(self.icon_spans))
+                    station_id=hex(self.station.id) if self.station else '',
+                    station_name=self.station.name if self.station else '',
+                    station_icon=self.station.icon if self.station else None,
+                    paired=bool(self.icon_spans and (not self.depot or self.station)))
 
 
 def _route(raw, start):
@@ -178,11 +191,32 @@ def _schedule(raw, start):
     return start, name, code, color, r.ident(4)
 
 
+def _resource_ref(key):
+    mod, path = key.split('/', 1)
+    if mod.startswith('local:'):
+        return b'\x02' + string(mod[6:]) + string(path)
+    return b'\x04' + string(mod) + string(path)
+
+
+def _resource_key(r):
+    source = r.num()
+    mod, path = r.text(), r.text()
+    check(path and source in (2, 4))
+    if source == 2:
+        check(re.fullmatch(r'[A-Za-z0-9_-]{1,100}', mod))
+        return f'local:{mod}/{path}'
+    check(mod.isdecimal())
+    return mod + '/' + path
+
+
+def _station_binding(key):
+    return _resource_ref(key) + b'\1' if key else STATION_DEFAULT
+
+
 def _binding(key, depot):
     if not key:
         return DEFAULT, b'\0' + string('icons') + string(DEPOT if depot else LINE) + b'\0\1'
-    mod, path = key.split('/', 1)
-    ref = b'\x04' + string(mod) + string(path) + b'\0'
+    ref = _resource_ref(key) + b'\0'
     return ref + b'\1', ref + b'\0'
 
 
@@ -193,12 +227,12 @@ def _icon(raw, route, end, start2, end2):
         key = ''
     else:
         candidates = []
-        for m in re.compile(rb'\x04[\x01-\x14][0-9]').finditer(raw, max(route.start, end-2100), end):
+        for m in re.compile(rb'[\x02\x04][\x01-\x64][A-Za-z0-9_-]').finditer(raw, max(route.start, end-2200), end):
             try:
-                r = Reader(raw, m.start()+1)
-                mod, path = r.text(), r.text()
-                if mod.isdecimal() and path and r.pos == end-2:
-                    candidates.append(mod + '/' + path)
+                r = Reader(raw, m.start())
+                candidate = _resource_key(r)
+                if r.pos == end-2:
+                    candidates.append(candidate)
             except ValueError:
                 continue
         if len(candidates) != 1:
@@ -214,6 +248,86 @@ def _icon(raw, route, end, start2, end2):
         return
     route.icon = key
     route.icon_spans = ((end - len(line), len(line)), (p, len(schedule)))
+
+
+def _station_header(raw, start):
+    r = Reader(raw, start)
+    r.ident(2)
+    r.num()
+    check(r.num() == 1)
+    r.pos += 16  # projected coordinates
+    name = r.text()
+    return start, name, r.pos
+
+
+def _depot_station(raw, sid, header, end, track_ids):
+    _, name, pos = header
+    r = Reader(raw, pos)
+    r.num(1)
+    r.num()
+    check(r.num() == 0)
+    tracks = r.vector()
+    check(track_ids and track_ids.issubset(tracks) and all(t >> 48 == 1 for t in tracks))
+    check(r.num() == 0)
+    check(all(item >> 48 == 8 for item in r.vector()))
+    r.pos += 8
+    check(r.num() == 0)
+    r.num()
+    check(r.num() == 1 and r.num() == 0)
+    # Station has one trailing flag, unlike the two on Line and Schedule.
+    start = r.pos
+    if raw[start:end] == STATION_DEFAULT:
+        key = ''
+    else:
+        key = _resource_key(r)
+        check(raw[start:end] == _station_binding(key))
+    return DepotStation(sid, name, key, (start, end-start))
+
+
+def _link_depots(raw, lines, ends):
+    if not any(line.depot for line in lines.values()):
+        return
+    try:
+        _, begin, ids = _registry(raw, 2)
+        end = _registry(raw, 3)[0]
+        check(begin < end < next(iter(lines.values())).start)
+        headers = _records(raw, begin, end, ids, 2, _station_header)
+        check(headers[ids[0]][0] == begin)
+    except ValueError:
+        return  # unknown station table makes only depot icons read-only
+    boundaries = dict(zip(ids, [h[0] for h in headers.values()][1:] + [end]))
+    # Both copies of the depot's single stop must agree, including its stop
+    # key. Never infer ownership by station name or by the first nearby ID.
+    station_id = re.compile(rb'[\x80-\xff]{7}\x02')
+    track_id = re.compile(rb'[\x80-\xff]{7}\x01')
+    refs = Counter()
+    candidates = {}
+    for row, limit in zip(lines.values(), ends):
+        start = sum(row.tag_span)
+        stop = row.icon_spans[0][0] if row.icon_spans else limit
+        matches = list(station_id.finditer(raw, start, stop))
+        refs.update({m.group() for m in matches})
+        if row.depot and row.icon_spans and len(matches) == 2:
+            candidates[row.id] = matches
+    for ident, (first, second) in candidates.items():
+        row = lines[ident]
+        token = first.group()
+        if token != second.group() or refs[token] != 1:
+            continue
+        try:
+            sid = Reader(raw, first.start()).ident(2)
+            check(sid in headers and raw.startswith(b'\1\1', first.end()))
+            check(raw.startswith(b'\0\0\1', second.start()-3))
+            check(raw.startswith(b'\1\0\1', second.end()))
+            r = Reader(raw, second.end()+3)
+            key = r.num()
+            check(key and raw[r.pos:row.icon_spans[0][0]] == b'\0\0')
+            check(raw.endswith(b'\1\1' + uv(key), sum(row.tag_span), first.start()))
+            tracks = {Reader(raw, m.start()).ident(1)
+                      for m in track_id.finditer(raw, sum(row.tag_span), first.start())}
+            row.station = _depot_station(raw, sid, headers[sid], boundaries[sid], tracks)
+        except ValueError:
+            continue  # leave an ambiguous, shared or unsupported station untouched
 
 
 def read_routes(raw):
@@ -238,32 +352,94 @@ def read_routes(raw):
         check(not row.parent or (row.parent in lines and row.id in lines[row.parent].children))
         check(all(c in lines and lines[c].parent == row.id for c in row.children))
         _icon(raw, row, limit, start, following[row.schedule])
+    _link_depots(raw, lines, ends)
     return {hex(row.id): row for row in lines.values()}
 
 
-def icon_catalog(raw, roots=None):
-    """Only offer declared Line icons from a local Workshop pack in this save."""
+def _private_groups(raw, pack):
+    """Check the enabled icon rules of this exact private ModMeta record."""
+    r = Reader(raw, pack)
+    check(r.num() == 2)
+    for _ in range(7):  # folder, name, author, description, version, two optional fields
+        r.text()
+    check(r.num() == 1 and r.num() == 22)
+    groups = set()
+    for _ in range(r.num(4096)):
+        check(r.num() == 14)
+        group = r.text()
+        check(group and group == r.text())
+        groups.add(group)
+    return groups
+
+
+def _enabled_toolkit_packs(raw):
+    """Keep enabled folders even if a local pack has been temporarily removed."""
+    from toolkit_iconpack import PACK_ID
+    enabled = set()
+    prefix = b'\x02' + uv(len('tkt_icons_') + 12)
+    for match in re.finditer(re.escape(prefix) + PACK_ID.pattern.encode('ascii'), raw):
+        mod = raw[match.start()+len(prefix):match.end()].decode('ascii')
+        if mod in enabled:
+            continue
+        try:
+            reader = Reader(raw, match.end())
+            name = reader.text()
+            reader.text()
+            desc = reader.text()
+            if desc not in ('Local icon pack', 'Local icon pack ' + mod[-12:]):
+                continue
+            groups = _private_groups(raw, match.start())
+            if groups == {name} or groups == {name + ' - ' + mod[-12:]}:
+                enabled.add(mod)
+        except ValueError:
+            continue
+    return enabled
+
+
+def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_packs=None):
+    """Only offer declared line icons in enabled local and Workshop packs."""
     from toolkit_autoroute import steam_roots
     from toolkit_modcatalog import mod_sections
+    from toolkit_iconpack import PACK_ID
     icons = {}
     budget = 6 * 1024 * 1024
-    for root in steam_roots() if roots is None else roots:
-        workshop = root / 'steamapps/workshop/content/1134710'
-        if not workshop.is_dir():
+    libraries = [(root / 'steamapps/workshop/content/1134710', 4)
+                 for root in (steam_roots() if roots is None else roots)]
+    if private_root is not None:
+        libraries.insert(0, (private_root, 2))
+        if enabled_packs is None:
+            enabled_packs = _enabled_toolkit_packs(raw)
+    for library, source in libraries:
+        if not library.is_dir() or (source == 2 and library.resolve() != library.absolute()):
             continue
-        for file in sorted(workshop.glob('*/mod.txt')):
+        for file in sorted(library.glob('*/mod.txt')):
             mod = file.parent.name
-            if not mod.isdecimal() or b'\x04' + string(mod) not in raw:
+            if not (mod.isdecimal() if source == 4 else re.fullmatch(r'[A-Za-z0-9_-]{1,100}', mod)):
+                continue
+            marker = bytes([source]) + string(mod)
+            if marker not in raw and not (source == 2 and inactive is not None and mod.startswith('tkt_icons_')):
                 continue
             try:
-                if file.stat().st_size > 2_000_000:
+                if file.stat().st_size > 2_000_000 or not file.resolve().is_relative_to(library.resolve()):
                     continue
                 sections = mod_sections(file.read_text('utf-8-sig'))
                 meta = next(s for s in sections if s['section'] == 'ModMeta')
                 name = str(meta['name'])
-                pack = raw.find(b'\x04' + string(mod) + string(name))
-                if pack < 0:
+                pack = raw.find(marker + string(name))
+                managed = (source == 2 and PACK_ID.fullmatch(mod) and
+                           meta.get('desc') in ('Local icon pack', 'Local icon pack ' + mod[-12:]))
+                if managed:
+                    if mod not in enabled_packs:
+                        if inactive is not None:
+                            inactive.append(name)
+                        continue
+                    private_groups = {name, name + ' - ' + mod[-12:]}
+                elif pack < 0:
+                    if source == 2 and inactive is not None and mod.startswith('tkt_icons_'):
+                        inactive.append(name)
                     continue
+                else:
+                    private_groups = _private_groups(raw, pack) if source == 2 else None
                 for group in sections:
                     if group['section'] != 'Icons' or 'line' not in str(group.get('model', '')).replace(' ', '').split(','):
                         continue
@@ -272,7 +448,8 @@ def icon_catalog(raw, roots=None):
                     if not folder or ':' in folder or any(part in ('', '.', '..') for part in folder.split('/')):
                         continue
                     group_ref = b'\x0e' + string(group_name) + string(group_name)
-                    if not group_name or raw.find(group_ref, pack, pack+262144) < 0:
+                    if not group_name or (group_name not in private_groups if source == 2
+                                          else raw.find(group_ref, pack, pack+262144) < 0):
                         continue
                     directory = file.parent / folder
                     if not directory.is_dir() or not directory.resolve().is_relative_to(file.parent.resolve()):
@@ -284,16 +461,19 @@ def icon_catalog(raw, roots=None):
                         if (not content.startswith(b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR') or len(content) < 33
                                 or not all(0 < n <= 1024 for n in struct.unpack('>II', content[16:24]))):
                             continue
-                        key = f'{mod}/{folder}/{png.name}'
+                        key = ('local:' if source == 2 else '') + f'{mod}/{folder}/{png.name}'
                         if key in icons or len(key.encode()) > 2000:
                             continue
-                        icons[key] = dict(key=key, group=group_name, pack=name, name=png.stem,
+                        icons[key] = dict(key=key, group=name if managed else group_name,
+                                          group_id='local:' + mod if managed else group_name,
+                                          pack=name, name=png.stem, local=source == 2,
+                                          station='station' in str(group.get('model', '')).replace(' ', '').split(','),
                                           recolor=group.get('recolor') == 'true',
                                           digest=hashlib.sha256(content).hexdigest())
                         if len(content) <= budget:
                             icons[key]['png'] = base64.b64encode(content).decode('ascii')
                             budget -= len(content)
-            except (OSError, UnicodeError, StopIteration, KeyError):
+            except (OSError, ValueError, StopIteration, KeyError):
                 continue
     return icons
 
@@ -386,6 +566,12 @@ def plan(raw, rows, tags, icons, request):
         if ident in assignments:
             key = assignments[ident]
             check(row.icon_spans, '线路与时刻表的图标关系不明确，不能改图标。')
+            if row.depot:
+                check(row.station, '无法确认车辆段与车站的对应关系，已停止修改图标。')
+                check(not key or icons[key].get('station'), '此图标包不支持车站图标，请为车辆段选择兼容图标。')
+                if row.station.icon != key:
+                    edits.append((*row.station.span, _station_binding(key)))
+                    after['station_icon'] = key
             if row.icon != key:
                 for span, content in zip(row.icon_spans, _binding(key, row.depot)):
                     edits.append((*span, content))
@@ -409,10 +595,13 @@ def dispatch(path: Path, request: dict):
           '请用 NIMBY Rails 1.20.4 另存一份，再读取线路图标与标签。')
     rows = read_routes(raw)
     tags = verified_tags(raw)
-    icons = icon_catalog(raw)
+    inactive = []
+    enabled = _enabled_toolkit_packs(raw)
+    icons = icon_catalog(raw, private_root=path.resolve().parent / 'mods', inactive=inactive, enabled_packs=enabled)
     if 'selected' not in request and 'icon_assignments' not in request and not request.get('apply'):
         return dict(save=str(path), fingerprint=mark, lines=[row.public() for row in rows.values()],
-                    tags=list(tags.values()), icons=list(icons.values()))
+                    tags=list(tags.values()), icons=list(icons.values()), inactive_packs=inactive,
+                    enabled_icon_packs=sorted(enabled))
     check(request.get('fingerprint') == mark, '存档已变化，请重新读取后再写入')
     patched, changes = plan(raw, rows, tags, icons, request)
     assignments = request.get('icon_assignments', {})

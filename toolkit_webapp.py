@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 
 ROOT = Path(__file__).resolve().parent
@@ -1223,9 +1223,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def read_json(self) -> dict:
+    def read_json(self, limit=1_000_000) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
-        if length > 1_000_000:
+        if not 0 <= length <= limit:
             raise RuntimeError("请求过大")
         return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
@@ -1289,7 +1289,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/workspace/files':
                 self.send_json({'ok': True, 'accounting': [file_info(p) for p in sorted(SAVE_DIR.glob('*.tsv'), key=lambda p: p.stat().st_mtime, reverse=True)],
-                                'mod_packages': [p.name for p in TASK_DIR.glob('*.zip') if p.with_suffix('.generated.json').is_file()],
+                                'mod_packages': [p.name for p in TASK_DIR.glob('*.zip') if not p.name.startswith('tkt_icons_') and p.with_suffix('.generated.json').is_file()],
                                 'history': project_state(SETTINGS_DIR, 'task-history').get('tasks', [])})
                 return
             if route == "/api/vehicle/catalog":
@@ -1303,7 +1303,15 @@ class Handler(BaseHTTPRequestHandler):
                 data = path.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", f'attachment; filename="{token}"')
+                disposition = f'attachment; filename="{token}"'
+                if re.fullmatch(r'tkt_icons_[0-9a-f]{12}_[0-9a-f]{8}\.zip', token):
+                    try:
+                        receipt = json.loads(path.with_suffix('.generated.json').read_text('utf-8'))
+                        title = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', receipt['download_name'])[:48]
+                    except (OSError, ValueError, KeyError, TypeError):
+                        title = 'icons'
+                    disposition = "attachment; filename=\"icons.zip\"; filename*=UTF-8''" + quote(title + '.zip', safe='')
+                self.send_header("Content-Disposition", disposition)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -1325,6 +1333,28 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.same_origin():
                 self.send_json({"ok": False, "error": "跨站请求已被拒绝"}, HTTPStatus.FORBIDDEN)
+                return
+            if route in ('/api/icons/generate', '/api/icons/local'):
+                from toolkit_iconpack import build_icon_pack, edit_pack, MAX_BODY
+                from toolkit_diagnostics import record_generated_archive
+                request = self.read_json(MAX_BODY)
+                if route == '/api/icons/local':
+                    action = request.get('action')
+                    result = edit_pack(SAVE_DIR, action, request)
+                    if action != 'export':
+                        self.send_json({'ok':True, **result})
+                        return
+                    data, meta = result
+                else:
+                    data, meta = build_icon_pack(request)
+                TASK_DIR.mkdir(parents=True, exist_ok=True)
+                filename = f"{meta['mod_id']}_{uuid.uuid4().hex[:8]}.zip"
+                path = TASK_DIR / filename
+                with path.open('xb') as out:
+                    out.write(data)
+                record_generated_archive(path, download_name=meta['name'])
+                self.send_json({'ok': True, 'meta': meta, 'package': filename,
+                                'download_url': f'/downloads/{filename}'})
                 return
             payload = self.read_json()
             if route == '/api/tilecache/action':
@@ -1619,6 +1649,9 @@ def run_desktop_window(app_url: str, server: ThreadingHTTPServer) -> bool:
             server.shutdown()
 
     try:
+        # WebView2 otherwise cancels the user's ZIP and Workshop cover downloads.
+        if 'ALLOW_DOWNLOADS' in getattr(webview, 'settings', {}):
+            webview.settings['ALLOW_DOWNLOADS'] = True
         window = webview.create_window(
             "NIMBY Timetable Toolkit",
             app_url,

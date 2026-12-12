@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const script = fs.readFileSync(path.join(__dirname, '../web/linestyle.js'), 'utf8');
 
-async function editor() {
+async function editor(depots=false, local=false, group_id=undefined) {
   const nodes = new Map(), tasks = [];
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, {value:'', options:[], replaceChildren(){}, addEventListener(){},
@@ -23,9 +23,11 @@ async function editor() {
   field('load').onclick();
   await window.lineStyleResult({
     save:'sample', fingerprint:'mark', tags:[{id:'0x1',name:'Tag'}],
-    icons:['a','b'].map(key=>({key,name:key,group:'Rail',pack:'Pack'})),
+    enabled_icon_packs:group_id ? [group_id.slice(6)] : [],
+    icons:['a','b'].map((key,i)=>({key,name:local?['FIRST','second'][i]:key,group:'Rail',group_id,pack:'Pack',station:true,local})),
     lines:['first','second','third'].map((id,i)=>({
-      id, name:'Route', code:id, tags:[], children:[], paired:true, icon:i===2?'a':''
+      id, name:'Route', code:id, tags:[], children:[], paired:true, icon:depots || i===2?'a':'',
+      depot:depots,station_id:depots?id:'',station_name:depots?'Yard':'',station_icon:depots?(i===2?'b':''):null
     }))
   },tasks.pop().context);
   const select = value => field('list').onchange({target:{checked:true,value}});
@@ -68,6 +70,54 @@ test('icon assignments survive filtering, replacement, removal, reset and undo, 
   assert.deepEqual(result.selected,[]);
 });
 
+test('repair only missing depot icons and preserve assigned or manually customized stations',async()=>{
+  const {field,select,click,preview} = await editor(true);
+  select('first'); click('b');
+  field('sync').onclick();
+  assert.deepEqual(preview().icon_assignments,{first:'b',second:'a'});
+  assert.equal(field('repair').hidden,true);
+  field('undo').onclick();
+  assert.deepEqual(preview().icon_assignments,{first:'b'});
+  select('second'); click('a');
+  assert.deepEqual(preview().icon_assignments,{first:'b',second:'a'});
+});
+
+test('editing an enabled pack preserves the gallery filter and valid pending choices', async()=>{
+  const {field,window,select,click,preview}=await editor(false,true,'local:demo');
+  field('pack').value='local:demo';
+  const pack={mod_id:'demo',name:'Clean',icons:[{name:'Metro',original:'icons/Metro.png'}]};
+  window.lineStylePackChanged(pack);
+  assert.equal(field('pack').value,'local:demo');
+  assert.match(field('gallery').innerHTML,/Metro/);
+  const key='local:demo/icons/Metro.png';
+  select('first'); click(key);
+  window.lineStylePackChanged({...pack,mod_id:'inactive',name:'Other'});
+  assert.doesNotMatch(field('pack').innerHTML,/Other/);
+  window.lineStylePackChanged({...pack,name:'Renamed'});
+  assert.match(field('pack').innerHTML,/Renamed/);
+  assert.deepEqual(preview().icon_assignments,{first:key});
+  window.lineStylePackChanged({...pack,icons:[{name:'New',original:'icons/New.png'}]});
+  assert.equal(field('preview').disabled,true);
+  assert.doesNotMatch(field('gallery').innerHTML,/Metro/);
+});
+
+test('removing a pack drops only its pending icons and allows recovery in an enabled save',async()=>{
+  const {field,window,select,click,preview}=await editor(false,true,'local:demo');
+  const pack={mod_id:'demo',name:'Metro',icons:[{name:'Red',original:'icons/Red.png'}]};
+  window.lineStylePackChanged(pack,[pack]);
+  field('pack').value='local:demo';
+  select('first'); click('local:demo/icons/Red.png');
+  select('third'); field('default').onclick();
+  assert.equal(window.lineStylePackUsage('demo').pending.length,1);
+  window.lineStylePackChanged({mod_id:'demo',deleted:true},[]);
+  assert.doesNotMatch(field('gallery').innerHTML,/Red/);
+  assert.equal(field('pack').value,'');
+  assert.deepEqual(preview().icon_assignments,{third:''});
+  window.lineStylePackChanged(pack,[pack]);
+  assert.match(field('gallery').innerHTML,/Red/);
+  assert.equal(window.lineStylePackUsage('demo').pending.length,0);
+});
+
 test('tag targets stay separate from pending icon assignments',async()=>{
   const {field,select,click,preview} = await editor();
   select('first'); click('a');
@@ -78,4 +128,23 @@ test('tag targets stay separate from pending icon assignments',async()=>{
   assert.deepEqual(result.selected,['second']);
   assert.deepEqual(result.icon_assignments,{first:'a',second:'b'});
   assert.equal(result.mode,'clear');
+});
+
+test('local pack matches only selected codes or the entire save and keeps existing assignments',async()=>{
+  const {field,select,click,preview}=await editor(false,true);
+  field('pack').value='Rail';
+  field('pack').onchange();
+  assert.equal(field('match').hidden,false);
+  select('second');
+  field('auto').onclick();
+  assert.deepEqual(preview().icon_assignments,{second:'b'});
+  field('undo').onclick();
+  field('none').onclick();
+  field('auto').onclick();
+  assert.deepEqual(preview().icon_assignments,{first:'a',second:'b'});
+  field('undo').onclick();
+  select('first');click('b');
+  field('auto').onclick();
+  assert.deepEqual(preview().icon_assignments,{first:'b',second:'b'});
+  assert.equal(field('match').hidden,true);
 });

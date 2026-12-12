@@ -191,9 +191,106 @@
           <span class="ls-version">1.20.4</span>
           <select id="ls-save" aria-label="选择存档"></select>
           <button class="secondary-button" id="ls-load">读取线路</button>
+            <button id="ls-refresh">刷新存档列表</button>
+            <button class="primary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">＋ 自定义图标</button>
         </div>
+          <article class="panel" id="ic-studio" hidden>
+            <div class="ls-heading">
+              <h3>自定义图标</h3>
+              <small>线路 · 时刻表 · 车厂站点</small>
+              <button id="ic-close">收起</button>
+            </div>
+            <div class="ic-library">
+              <label for="ic-local">本地图标包</label>
+              <select id="ic-local"></select>
+              <button id="ic-reload">重新打开</button>
+              <button id="ic-new">新建图标包</button>
+              <button id="ic-restore" hidden>恢复上次备份</button>
+              <button id="ic-delete" hidden>删除包</button>
+            </div>
+            <p id="ic-service-warning" role="alert" hidden>当前后台版本较旧，无法删除或恢复图标包。请先保存编辑，再从新版工具箱打开此页面。</p>
+            <div class="ic-library" id="ic-trash" hidden>
+              <label for="ic-deleted">已删除的包</label>
+              <select id="ic-deleted"></select>
+              <button id="ic-undelete">恢复图标包</button>
+            </div>
+            <small id="ic-edit-hint" hidden>修改后将更新原包。替换图片可保留文件名和旧存档引用。每次保存前自动备份。</small>
+            <div class="ic-grid">
+              <section>
+                <div class="ic-modes">
+                  <button id="ic-text" aria-pressed="true">文字徽标</button>
+                  <button id="ic-image" aria-pressed="false">导入图片</button>
+                </div>
+                <div id="ic-badge">
+                  <div class="ic-design">
+                    <div class="ic-proof"><canvas id="ic-canvas" width="64" height="64"></canvas><small>64 × 64</small></div>
+                    <div class="ic-controls">
+                      <div class="ls-pair">
+                        <label>文字<input id="ic-label" maxlength="8" value="R1"></label>
+                        <label>形状<select id="ic-shape"><option value="round">圆角方形</option><option value="circle">圆形</option><option value="pill">胶囊形</option><option value="plain">仅文字</option></select></label>
+                      </div>
+                      <div class="ic-colors">
+                        <label>底色<input id="ic-bg" type="color" value="#087b73"></label>
+                        <label>文字颜色<input id="ic-fg" type="color" value="#ffffff"></label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ls-actions">
+                    <button class="secondary-button" id="ic-add">添加徽标</button>
+                    <button id="ic-cancel" hidden>取消编辑</button>
+                    <button id="ic-lines" disabled>从勾选线路生成</button>
+                  </div>
+                  <small>批量生成时使用线路编号和线路色，文字自动匹配深浅。</small>
+                </div>
+                <div id="ic-import" hidden>
+                  <button id="ic-drop">点击选择或拖入图片<small>PNG · JPG · WebP</small></button>
+                  <input type="file" id="ic-file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                  <small>支持多选，每张不超过 8 MB。自动等比居中，留白透明。</small>
+                </div>
+              </section>
+              <section class="ic-pack">
+                <div class="ls-pair">
+                  <label>图标包名称<input id="ic-name" maxlength="48" placeholder="我的线路图标"></label>
+                  <label>作者<input id="ic-author" maxlength="48" placeholder="Local"></label>
+                </div>
+                <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">允许游戏重新着色</label><button id="ic-clear" disabled>清空</button></div>
+                <div id="ic-items"></div>
+                <input type="file" id="ic-replacement" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="ls-actions">
+                  <button class="primary-button" id="ic-save" hidden>保存修改</button>
+                  <button class="primary-button" id="ic-build" disabled>生成图标包</button>
+                  <a id="ic-download" hidden download>下载 ZIP</a>
+                  <button class="secondary-button" id="ic-install" hidden>安装到游戏</button>
+                </div>
+                <small id="ic-status" role="status"></small>
+              </section>
+            </div>
+            <details id="ic-workshop" hidden>
+              <summary>Steam 创意工坊 · 上传准备</summary>
+              <p id="ic-workshop-dirty" hidden>请先保存修改或取消徽标编辑，上传器读取的是本地已安装版本。</p>
+              <div id="ic-materials">
+                <div class="ic-cover">
+                  <canvas id="ic-cover" width="512" height="512" aria-label="创意工坊封面"></canvas>
+                  <button id="ic-cover-download">下载 JPG 封面</button>
+                  <small>512 × 512 · RGB · &lt; 1 MB</small>
+                </div>
+                <div>
+                  <div class="ic-copy"><input id="ic-title" aria-label="工坊标题" readonly><button id="ic-copy-title">复制标题</button></div>
+                  <div class="ic-copy"><textarea id="ic-description" rows="4" aria-label="工坊简介" readonly></textarea><button id="ic-copy-desc">复制简介</button></div>
+                  <ol>
+                    <li>先在游戏中测试本地包，保存进度并返回主菜单。打开选项 → 使用模组上传器。</li>
+                    <li>选择「新模组」，在本地模组列表选择上面的包名。已有工坊项目请选「更新模组」并填写更新说明。</li>
+                    <li>填写标题、简介和可见性，选择下载的封面。建议先设为私密，确认后再公开。</li>
+                  </ol>
+                  <small>工具箱仅准备材料。分享存档前请检查工坊版图标绑定，本地引用不会自动转换。</small>
+                </div>
+              </div>
+            </details>
+            <p class="ic-guide">安装后，在游戏内启用图标包并另存。回到这里读取新存档，即可在图标分组中选择。分享存档时请附上图标包。</p>
+          </article>
         <p id="ls-status" role="status">选择存档后读取线路，无需导出文件。</p>
         <div id="ls-content" hidden>
+            <p id="ls-inactive" hidden></p>
           <div class="ls-columns">
             <article class="panel">
               <div class="ls-heading"><h3>线路</h3><strong id="ls-total"></strong></div>
@@ -203,6 +300,10 @@
                 <select id="ls-kind" aria-label="线路类型"><option value="all">所有类型</option><option value="independent">独立线路</option><option value="depot">车辆段</option><option value="branch">含分支的线路</option><option value="custom">已绑定图标</option></select>
               </div>
               <div class="ls-actions"><button id="ls-visible">全选筛选结果</button><button id="ls-none">清空选择</button><span id="ls-count"></span></div>
+              <div id="ls-repair" hidden>
+                <small>将此存档中缺失的车厂站点图标补为对应线路图标，保留已设图标和待导出分配。</small>
+                <button id="ls-sync">补齐车厂图标</button>
+              </div>
               <div id="ls-list"></div>
               <div class="ls-queue" id="ls-queue" hidden>
                 <div class="ls-heading">
@@ -228,6 +329,10 @@
                 <input id="ls-find" type="search" placeholder="搜索图标" aria-label="搜索图标">
               </div>
               <div id="ls-gallery"></div>
+                <div id="ls-match" hidden>
+                  <small>按本地图标文件名匹配线路编号，仅匹配唯一编号，跳过只读线路和已有分配。</small>
+                  <button id="ls-auto">按编号分配</button>
+                </div>
               <div id="ls-choice">
                 <button id="ls-default">恢复默认</button>
                 <button id="ls-undo">撤销上次分配</button>
@@ -1107,6 +1212,7 @@
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
   <script src="/linestyle.js"></script>
+  <script src="/iconpack.js"></script>
   <script src="/tutorial.js"></script>
   <script src="/livefiles.js"></script>
   <script src="/stationnames.js"></script>

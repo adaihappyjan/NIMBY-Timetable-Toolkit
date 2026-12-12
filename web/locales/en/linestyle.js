@@ -16,7 +16,7 @@
     }
     return chain.join(' / ') || id;
   };
-  const findLine = line => [line.name, line.code, line.id, line.schedule, ...line.tags.map(tagPath),
+  const findLine = line => [line.name, line.code, line.id, line.schedule, line.station_name, line.station_id, ...line.tags.map(tagPath),
     label(line.icon), assigned.has(line.id) ? label(assigned.get(line.id)) : '', groups[line.id]].join(' ').toLowerCase();
   const status = (message, failed=false) => {
     field('status').textContent = message;
@@ -69,11 +69,53 @@
   function targets() {
     return new Set([...assigned.keys(), ...(field('mode').value === 'keep' ? [] : selected)]);
   }
+  function missingDepots() {
+    return data.lines.filter(row => row.depot && row.paired && row.station_icon === '' &&
+      row.icon && icons.get(row.icon)?.station && !assigned.has(row.id));
+  }
+  function codeMatches() {
+    const group = field('pack').value;
+    if (!group) return new Map();
+    const unique = new Map();
+    for (const icon of data.icons) {
+      if (!icon.local || (icon.group_id || icon.group) !== group) continue;
+      const name = icon.name.normalize('NFC').toLowerCase();
+      unique.set(name, unique.has(name) ? null : icon);
+    }
+    const normalize = row => row.code.trim().normalize('NFC').toLowerCase().replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_');
+    const codes = new Set(), repeated = new Set();
+    for (const row of data.lines) {
+      const code = normalize(row);
+      if (codes.has(code)) repeated.add(code);
+      codes.add(code);
+    }
+    const matches = new Map();
+    for (const row of data.lines) {
+      const code = normalize(row), icon = unique.get(code);
+      if (!code || !icon || repeated.has(code) || !row.paired || assigned.has(row.id) ||
+          (selected.size && !selected.has(row.id)) || (row.depot && !icon.station)) continue;
+      if (row.icon !== icon.key || (row.depot && row.station_icon !== icon.key)) matches.set(row.id,icon.key);
+    }
+    return matches;
+  }
+  function showMatches() {
+    const count = codeMatches().size;
+    field('match').hidden = !count;
+    field('auto').textContent = (selected.size ? "Match selected lines" : "Match all lines") + ' (' + count + ')';
+  }
+  const describeIcon = row => row.depot && row.station_id
+    ? "Line icon " + label(row.icon) + ' · ' + "Depot station " + label(row.station_icon)
+    : label(row.icon);
   function counts() {
     const rows = visible(), n = selected.size;
     const hidden = n - rows.filter(row => selected.has(row.id)).length;
     field('total').textContent = rows.length + ' / ' + data.lines.length;
+    const missing = missingDepots().length;
+    field('repair').hidden = !missing;
+    field('sync').textContent = "Fill missing depot icons" + ' (' + missing + ')';
+    showMatches();
     field('count').textContent = "Selected " + n + (hidden ? ' · ' + hidden + " hidden" : '');
+    window.iconStudioSelection?.(data.lines.filter(row => selected.has(row.id)));
     for (const id of ['group','ungroup','none']) field(id).disabled = !n;
     const mode = field('mode').value;
     field('default').disabled = !n;
@@ -91,15 +133,17 @@
   }
   function list() {
     field('list').innerHTML = visible().map(row => {
-      const extra = [row.code, row.depot ? "Depot" : '', row.parent ? "Branch" : '',
+      const extra = [row.code, row.depot ? "Depot" : '', row.station_name, row.parent ? "Branch" : '',
         row.children.length ? "Parent" : '', ...row.tags.map(t => tags.get(t)?.name || t)].filter(Boolean);
       const key = assigned.get(row.id) ?? row.icon;
       const badge = key ? thumbnail(key) : '<span class="ls-badge" style="--route:' +
         row.color + '">' + escape((row.code || row.name).split(/[- /]/).pop().slice(0,4)) + '</span>';
-      return '<label class="ls-row" title="' + escape([row.id, row.schedule, row.icon].join(' · ')) +
+      return '<label class="ls-row" title="' + escape([row.id, row.schedule, label(row.icon)].join(' · ')) +
         '"><input type="checkbox" value="' + row.id + '" ' + (selected.has(row.id) ? 'checked' : '') +
         '>' + badge + '<span><b>' + escape(row.name) + '</b><small>' + escape(extra.join(' · ')) +
         '</small>' + (groups[row.id] ? '<em>★ ' + escape(groups[row.id]) + '</em>' : '') +
+        (row.depot && row.station_id && row.icon !== row.station_icon
+          ? "<em>Depot station " + escape(label(row.station_icon)) + '</em>' : '') +
         (assigned.has(row.id) ? '<em>→ ' + escape(label(key)) + '</em>' : '') +
         (row.paired ? '' : "<em>Read-only icon</em>") + '</span></label>';
     }).join('') || "<p>No matching lines</p>";
@@ -107,13 +151,13 @@
   }
   function gallery() {
     const q = field('find').value.trim().toLowerCase(), group = field('pack').value;
-    const items = data.icons.filter(i => (!group || i.group === group) &&
+    const items = data.icons.filter(i => (!group || (i.group_id || i.group) === group) &&
       (i.name + ' ' + i.pack + ' ' + i.group).toLowerCase().includes(q));
     field('size').textContent = items.length + ' / ' + data.icons.length;
     field('gallery').innerHTML = items.map(i => '<button type="button" data-key="' + escape(i.key) +
-      '" title="' + escape(i.pack + ' · ' + i.key) + '">' +
+      '" title="' + escape(i.pack + ' · ' + (i.local ? i.name : i.key)) + '">' +
       thumbnail(i.key) + '<span>' + escape(i.name.replaceAll('_',' ')) + '</span></button>').join('') ||
-      (data.icons.length ? "<p>No icons found</p>" : "<p>Enable a Workshop line icon pack in the game, save a copy and read it again.</p>");
+      (data.icons.length ? "<p>No icons found</p>" : "<p>Enable a local or Workshop icon pack in the game, save a copy and read it again.</p>");
   }
   function renderAssignments() {
     invalidate();
@@ -122,21 +166,25 @@
     field('assignments').innerHTML = [...assigned].map(([id,key]) => {
       const line = lines.get(id);
       return '<div title="' + escape(id) + '">' + thumbnail(key) + '<span><b>' +
-        escape(line.name) + '</b><small>' + escape(label(line.icon)) + ' → ' + escape(label(key)) +
+        escape(line.name) + '</b><small>' + escape(describeIcon(line)) + ' → ' + escape(label(key)) +
         '</small></span><button data-remove="' + escape(id) + "\">Unassign</button></div>";
     }).join('');
     list();
     if (assigned.size) window.holdLiveInputs?.();
     status(assigned.size ? "Pending icons " + assigned.size + ' · ' + "Only a new copy will be written. The original is preserved." : "No changes to write.");
   }
-  function assign(ids, key) {
+  function assign(ids, key, targetsById=null) {
     if (!data || state.taskActive) return;
     if (!ids.length) return toast("Select lines first", true);
     if (ids.some(id => !lines.get(id).paired)) return toast("Deselect lines with read-only icons first", true);
+    if (key && !icons.get(key)?.station && ids.some(id => lines.get(id).depot))
+      return toast("This icon does not support stations. Choose a station-compatible icon for depots.", true);
     const previous = new Map();
     for (const id of ids) {
-      const original = lines.get(id).icon;
-      const next = key == null || key === original ? undefined : key;
+      const row = lines.get(id);
+      const target = targetsById ? targetsById.get(id) : key;
+      const unchanged = target === row.icon && (!row.depot || target === row.station_icon);
+      const next = target == null || unchanged ? undefined : target;
       if (assigned.get(id) === next) continue;
       previous.set(id, assigned.get(id));
       if (next === undefined) assigned.delete(id);
@@ -175,6 +223,7 @@
     invalidate();
     data = null;
     selected.clear();
+    window.iconStudioSelection?.([]);
     assigned.clear();
     history.length = 0;
     field('content').hidden = true;
@@ -195,6 +244,47 @@
     invalidate();
     return startTask('workspace', payload, {lineStyle:true,revision});
   }
+  function updatePacks() {
+    const packs = new Map(data.icons.map(i => [i.group_id || i.group, (i.local ? "Local · " : '') + i.group]));
+    field('pack').innerHTML = option('', "All icons") + [...packs].map(([g,n]) => option(g,n)).join('');
+  }
+  window.lineStylePackUsage = mod => {
+    if (!data) return null;
+    const uses = key => key?.startsWith('local:' + mod + '/');
+    return {
+      saved:data.lines.filter(row => uses(row.icon) || uses(row.station_icon)).map(row => row.name),
+      pending:data.lines.filter(row => uses(assigned.get(row.id))).map(row => row.name)
+    };
+  };
+  function inactivePacks(names) {
+    field('inactive').hidden = !names.length;
+    field('inactive').textContent = "Installed but inactive in this save. Enable these packs in the game and save a new copy." + ' ' + names.join(' · ');
+  }
+  window.lineStylePackChanged = (pack, installed) => {
+    if (!data) return;
+    const id = 'local:' + pack.mod_id;
+    if (installed && data.enabled_icon_packs) {
+      inactivePacks(installed.filter(p => !data.enabled_icon_packs.includes(p.mod_id)).map(p => p.name));
+    }
+    // Never expose a newly installed pack until the loaded save actually enables it.
+    if (!data.enabled_icon_packs?.includes(pack.mod_id) && !data.icons.some(i => i.group_id === id)) return;
+    const group = field('pack').value;
+    const fresh = pack.deleted ? [] : pack.icons.map(i => ({
+      key:id + '/' + i.original, group_id:id, group:pack.name, pack:pack.name,
+      name:i.name, station:true, recolor:pack.recolor, png:i.png, local:true
+    }));
+    data.icons = [...fresh, ...data.icons.filter(i => i.group_id !== id)];
+    icons = new Map(data.icons.map(i => [i.key,i]));
+    const missing = key => key?.startsWith(id + '/') && !icons.has(key);
+    for (const [line,key] of assigned) if (missing(key)) assigned.delete(line);
+    for (const previous of history) {
+      for (const [line,key] of previous) if (missing(key)) previous.set(line,undefined);
+    }
+    updatePacks();
+    field('pack').value = pack.deleted && group === id ? '' : group;
+    gallery();
+    renderAssignments();
+  };
   window.lineStyleResult = async (result, context) => {
     if (result.output_save) {
       await refreshFileLists();
@@ -205,7 +295,7 @@
     if (context?.revision !== revision) return;
     if (result.preview) {
       preview = result.preview_hash;
-      const describe = row => [row.paired ? label(row.icon) : "Read-only icon", ...row.tags.map(id => tags.get(id)?.name || id)].join(' · ');
+      const describe = row => [row.paired ? describeIcon(row) : "Read-only icon", ...row.tags.map(id => tags.get(id)?.name || id)].join(' · ');
       field('changes').innerHTML = result.changes.map(({id,name,before,after}) => '<div><b>' + escape(name) + ' · ' + escape(id) +
         '</b><s>' + escape(describe(before)) + '</s><strong>→ ' + escape(describe(after)) + '</strong></div>').join('') || "No changes to write.";
       field('write').disabled = !result.changes.length;
@@ -218,6 +308,7 @@
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
+    inactivePacks(data.inactive_packs || []);
     lines = new Map(data.lines.map(line => [line.id,line]));
     groups = local.groups || {};
     icons = new Map(data.icons.map(i => [i.key,i]));
@@ -228,7 +319,7 @@
     field('tags').hidden = true;
     field('tags').innerHTML = [...tags.keys()].sort((a,b) => parseInt(a,16)-parseInt(b,16))
       .map(id => '<label><input type="checkbox" value="' + escape(id) + '">' + escape(tagPath(id)) + '</label>').join('');
-    field('pack').innerHTML = option('', "All icons") + [...new Set(data.icons.map(i => i.group))].map(g => option(g,g)).join('');
+    updatePacks();
     field('kind').value = 'all';
     for (const id of ['query','filter','find','category']) field(id).value = '';
     field('query').value = initialQuery;
@@ -250,6 +341,7 @@
   };
   source.addEventListener('change', () => {
     invalidate();
+    window.iconStudioSelection?.([]);
     data = null;
     assigned.clear();
     history.length = 0;
@@ -275,6 +367,13 @@
     updateSources();
   };
   field('load').onclick = read;
+  field('refresh').onclick = async () => {
+    if (state.taskActive) return;
+    field('refresh').disabled = true;
+    try { await refreshFileLists(); updateSources(); toast("Save list refreshed"); }
+    catch (error) { status(error.message,true); }
+    finally { field('refresh').disabled = false; }
+  };
   field('query').oninput = list;
   field('filter').onchange = field('kind').onchange = list;
   field('visible').onclick = () => { visible().forEach(l => selected.add(l.id)); invalidate(); list(); };
@@ -288,13 +387,18 @@
   };
   field('group').onclick = () => saveGroup(false);
   field('ungroup').onclick = () => saveGroup(true);
-  field('pack').onchange = gallery;
+  field('pack').onchange = () => { gallery(); showMatches(); };
   field('find').oninput = gallery;
   field('gallery').onclick = event => {
     const button = event.target.closest('[data-key]');
     if (button) assign([...selected], button.dataset.key);
   };
   field('default').onclick = () => assign([...selected], '');
+  function assignBatch(batch) {
+    if (batch.size) assign([...batch.keys()], null, batch);
+  }
+  field('sync').onclick = () => assignBatch(new Map(missingDepots().map(row => [row.id,row.icon])));
+  field('auto').onclick = () => assignBatch(codeMatches());
   field('assignments').onclick = event => {
     const button = event.target.closest('[data-remove]');
     if (button) assign([button.dataset.remove], null);

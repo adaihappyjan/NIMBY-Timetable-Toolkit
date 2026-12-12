@@ -99,9 +99,12 @@ def install_diagnostic(save_dir: Path) -> dict:
     return {'path': str(target), 'already_installed': False, 'enabled': 'unknown'}
 
 
-def record_generated_archive(path: Path) -> None:
+def record_generated_archive(path: Path, *, download_name: str = '') -> None:
     from toolkit_workspace import atomic_store
-    atomic_store(path.with_suffix('.generated.json'), {'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
+    receipt = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+    if download_name:
+        receipt['download_name'] = download_name
+    atomic_store(path.with_suffix('.generated.json'), receipt)
 
 
 def install_generated_archive(archive_path: Path, save_dir: Path) -> dict:
@@ -131,6 +134,12 @@ def install_generated_archive(archive_path: Path, save_dir: Path) -> dict:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',folder) or f'{folder}/mod.txt' not in names:
             raise ValueError('模组标识或 mod.txt 无效')
         target=root/folder
+        if re.fullmatch(r'tkt_icons_[0-9a-f]{12}', folder):
+            from toolkit_iconpack import list_packs
+            from toolkit_modcatalog import mod_sections
+            name = mod_sections(archive.read(f'{folder}/mod.txt').decode('utf-8-sig'))[0]['name']
+            if any(p['name'].casefold() == name.casefold() for p in list_packs(save_dir)):
+                raise ValueError('已有同名本地图标包，请更换名称。')
         if target.exists():
             raise ValueError('此模组目录已经存在；不覆盖用户文件。可更换生成包的 ID。')
         root.mkdir(exist_ok=True)
