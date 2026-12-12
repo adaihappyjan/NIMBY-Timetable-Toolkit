@@ -1,0 +1,17 @@
+NIMBY Timetable Toolkit v2.2.0
+
+简体中文
+
+- ORM 缓存引擎 3 沿用旧数据库。若升级时服务还在运行，请在缓存页停止再启动一次。游戏中的地图源地址不变。
+- 优先下载当前缺失的图片。已过期的普通瓦片先显示旧图，后台检查更新，下次请求使用新图。强制复核的瓦片除外。可在设置中关闭后台复核，改为等待服务器响应。
+- 游戏与现实路网共用五种铁路图层。离线模式暂停在线底图。覆盖图完全在本地生成，可筛选图层和缩放级别。
+- 增加命中率、有效率、下载速度、估计节省流量和网络诊断。连接失败后自动降低重试频率。仅在看图时请求瓦片。
+- 退出游戏后可提高或恢复本机标准铁路图层的不透明度。首次调整备份 usermap.json，不修改存档。
+
+English
+
+- ORM cache engine 3 reuses your database and game URL. If an older cache service is still running, stop and start it once on the cache page.
+- Missing tiles have priority. Eligible older tiles appear immediately and refresh in the background for the next request. Mandatory revalidation still applies. Turn off background refresh to wait for the server.
+- The game and reference map share five rail layers. Offline mode pauses online base maps. The local coverage map supports layer and zoom filters.
+- Monitor hit rate, freshness, download speed, estimated data saved and network diagnostics. Repeated failures extend the retry delay. Only viewed tiles are requested.
+- Exit the game to increase or restore opacity on the local standard rail layer. The first change backs up usermap.json. Game saves are untouched.

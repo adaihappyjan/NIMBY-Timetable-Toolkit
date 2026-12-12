@@ -1,4 +1,4 @@
-const APP_BUILD = '2.1.0';
+const APP_BUILD = '2.3.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -71,14 +71,32 @@ async function api(path, options = {}) {
     const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.error || '操作失败'); return data;
   } finally { if (timer) clearTimeout(timer); }
 }
-function switchView(name) {
+function switchView(name, tab) {
+  const drawer=document.querySelector('.nav-item[data-view="'+name+'"]')?.closest('details');
+  if(drawer)drawer.open=true;
   $$('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === name));
   $$('.view').forEach(el => el.classList.toggle('active', el.id === `view-${name}`));
   $('#view-eyebrow').textContent = viewMeta[name][0]; $('#view-title').textContent = viewMeta[name][1];
-  if (name === 'linestyle') window.openLineStyle?.();
+  if (name === 'linestyle'&&tab!=='maker') window.openLineStyle?.();
+  if (name === 'workspace') window.openWorkspaceTool?.(tab);
+  if(name==='cleanup'&&!state.cleanupBusy&&!state.taskActive)updateCleanupPreview();
+  if (name === 'autotrack') window.openAutotrack?.();
+  if(name==='analytics'){
+    analyticsSource();
+    if(!state.saveHealth&&!state.analysis&&!state.taskActive&&$('#save-select').value)$('#scan-button').click();
+  }
+  if(name==='timetable'&&!state.lineTimetable&&!state.taskActive&&$('#save-select').value&&(!tab||['theory','stops'].includes(tab)))$('#ttd-read').click();
   if (name === 'realnet') initRealnet();
+  else if (typeof REALNET !== 'undefined' && REALNET.ormLayer) {
+    REALNET.map.removeLayer(REALNET.ormLayer);
+    REALNET.ormLayer = null;
+  }
   if (name === 'tilecache') window.refreshTileCache?.();
-  if (name === 'map') applyMapZoom();
+  if (name === 'map') {
+    if(state.pendingMap){renderMapData(state.pendingMap);state.pendingMap=null;}
+    else if(!state.network&&!state.taskActive&&$('#save-select').value)$('#load-map-save').click();
+    applyMapZoom();
+  }
 }
 function setOptions(select, files) {
   select.innerHTML = files.map((file, index) => `<option value="${escapeHtml(file.path)}" ${index === 0 ? 'selected' : ''}>${escapeHtml(file.name)} · ${formatBytes(file.size)}</option>`).join('');
@@ -91,15 +109,51 @@ function outputPath(kind) {
   const dir = save.slice(0, slash + 1); const base = save.slice(slash + 1).replace(/\.nimbyrails5$/i, '');
   return `${dir}${base}_${kind}_${timestamp()}.nimbyrails5`;
 }
-function refreshOutputNames() { $('#migration-output').value = outputPath('Toolkit'); $('#extension-output').value = outputPath('Extension'); $('#fix-output').value = outputPath('Repair'); const rec = $('#recover-output'); if (rec) rec.value = outputPath('Recovery'); const bnd = $('#binder-output'); if (bnd) bnd.value = outputPath('GarageJoin'); syncStationNameExport(); }
+function showSource(){
+  const selected=$('#save-select').value;
+  const f=state.bootstrap?.files.saves.find(x=>x.path===selected);
+  $('#ls-version').textContent=state.readiness?.save===selected?state.readiness.game_version.save_release||'—':f?.save_release||'—';
+  $('#active-source').textContent=selected?selected.split(/[\\/]/).pop()+(f?.modified_utc?' · '+new Date(f.modified_utc).toLocaleString():''):'请先选择存档';
+  $('#active-source').title=selected;
+}
+window.showWrittenCopy=path=>{
+  const bar=$('#written-copy');
+  bar.hidden=false;
+  $('#written-name').textContent='已另存 · '+path.split(/[\\/]/).pop();
+  $('#written-name').title=path;
+  $('#use-written').onclick=async()=>{
+    if(state.taskActive)return toast('请等待当前任务完成',true);
+    try{
+      await refreshFileLists();
+      const select=$('#save-select');
+      if(![...select.options].some(o=>o.value===path))return toast('找不到该副本，请刷新文件列表',true);
+      if(select.value!==path&&!confirm('切换到这个副本并清空当前预览和未保存的编辑？'))return;
+      select.value=path;select.dispatchEvent(new Event('change'));bar.hidden=true;
+      switchView('dashboard');
+    }catch(e){toast(e.message,true);}
+  };
+};
+function refreshOutputNames() { showSource(); $('#migration-output').value = outputPath('Toolkit'); $('#extension-output').value = outputPath('Extension'); $('#fix-output').value = outputPath('Repair'); const rec = $('#recover-output'); if (rec) rec.value = outputPath('Recovery'); const bnd = $('#binder-output'); if (bnd) bnd.value = outputPath('GarageJoin'); syncStationNameExport(); }
 
 function setCompareOptions(exports) {
-  const options = exports.map(f => `<option value="${escapeHtml(f.path)}">${escapeHtml(f.name)}</option>`).join('');
-  ['#compare-before', '#netdiff-before', '#compare-after', '#netdiff-after'].forEach(sel => { const el = $(sel); if (el) el.innerHTML = options; });
-  if (exports.length > 1) {
-    ['#compare-after', '#netdiff-after'].forEach(sel => { const el = $(sel); if (el) el.selectedIndex = 0; });
-    ['#compare-before', '#netdiff-before'].forEach(sel => { const el = $(sel); if (el) el.selectedIndex = 1; });
+  const signature=JSON.stringify(exports.map(f=>[f.path,f.modified_ns,f.size]));
+  if(state.historySignature===signature)return;
+  state.historySignature=signature;
+  for(const type of ['compare','netdiff']){
+    for(const side of ['after','before']){
+      const el=$('#'+type+'-'+side), old=el.value;
+      el.innerHTML=exports.map(f=>`<option value="${escapeHtml(f.path)}">${escapeHtml(f.name)}</option>`).join('');
+      if(exports.some(f=>f.path===old)) el.value=old;
+      else if(side==='before'&&exports.length>1) el.selectedIndex=1;
+    }
+    const a=$('#'+type+'-after'), b=$('#'+type+'-before');
+    if(exports.length>1&&a.value===b.value)b.selectedIndex=a.selectedIndex===0?1:0;
+    invalidateComparison(type);
   }
+}
+function invalidateComparison(type){
+  state[type+'Revision']=(state[type+'Revision']||0)+1;
+  $('#'+type+'-result').textContent='选择两份不同的游戏导出文件后再对比';
 }
 async function loadBootstrap() {
   const data = await api('/api/bootstrap'); state.bootstrap = data;
@@ -219,6 +273,7 @@ async function applySaveDir(path) {
   if (!path || !path.trim()) { toast('请填写存档目录路径', true); return; }
   try {
     const res = await api('/api/config/save-dir', { method: 'POST', body: JSON.stringify({ path: path.trim() }) });
+    state.bootstrap.files=res.files;
     setOptions($('#save-select'), res.files.saves); setOptions($('#export-select'), res.files.exports); setCompareOptions(res.files.exports); refreshOutputNames();
     $('#save-select').dispatchEvent(new Event('change'));
     renderSaveDir(res.save_status);
@@ -227,12 +282,15 @@ async function applySaveDir(path) {
   } catch (e) { toast(e.message, true); }
 }
 function renderAnalysis(a) {
+  clearExportResults();
   state.analysis = a;
   const matched = a.compatible_schedule_count === a.expected_schedule_count && a.located_train_count === a.train_count;
+  for(const id of ['add-extension','remove-extension','migrate-button','binder-write-garage']) $('#'+id).disabled=!matched||!a.game_version?.safe_to_write;
+  refreshHeadways();
   const gv = a.game_version || {};
   const gvClass = { supported: 'ok', compatible: 'ok', newer: 'warn', unknown: 'warn', outdated: 'bad' }[gv.status] || 'ok';
   const gvChip = `<span class="ver-chip ${gvClass}" title="${escapeHtml(gv.note || '')}">${escapeHtml(gv.save_release ? `存档 ${gv.save_release} · ` : '')}model ${gv.model_version ?? '未知'} · ${gv.safe_to_write ? '格式已验证' : '仅只读检查'}</span>`;
-  $('#health-summary').innerHTML = `<div class="health-wrap"><div class="health-ring" style="--score:${a.health_score}"><div><b>${a.health_score}</b><small>/ 100</small></div></div><div class="health-copy"><strong>${matched ? '文件完全匹配' : '文件不匹配'}</strong><p>${a.compatible_schedule_count}/${a.expected_schedule_count} 张时刻表<br>${a.located_train_count}/${a.train_count} 列车已核对</p>${gvChip}</div></div>`;
+  $('#health-summary').innerHTML = `<div class="health-wrap"><div class="health-ring" style="--score:${a.health_score}"><div><b>${a.health_score}</b><small>/ 100</small></div></div><div class="health-copy"><strong>${matched ? '时刻表与列车结构匹配' : '文件不匹配'}</strong><p>${a.compatible_schedule_count}/${a.expected_schedule_count} 张时刻表<br>${a.located_train_count}/${a.train_count} 列车已核对</p>${gvChip}</div></div>`;
   state.gameVersion = gv;
   if (gv.status === 'newer' || gv.status === 'unknown' || gv.status === 'outdated') toast(gv.note, gv.status !== 'newer');
   const metrics = [
@@ -329,43 +387,6 @@ function renderOpsAnalyze(r) {
   wrap.innerHTML = `<div class="tt-scroll"><table class="tt-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   toast(`存档直读运营估算完成：${routes.length} 条线路` + (rec ? `，中位误差 ${rec.headway_error_median_pct}%` : ''));
 }
-function renderHeadwayPlan() {
-  const targetMin = +$('#headway-target').value;
-  const onlyService = $('#headway-only-service').checked;
-  const summary = $('#headway-summary');
-  if (!state.analysis) { summary.innerHTML = '<div class="placeholder">请先在“总览与体检”完成体检。</div>'; $('#headway-table').hidden = true; $('#headway-export').hidden = true; return; }
-  if (!(targetMin > 0)) { toast('请输入有效的目标班距（分钟）', true); return; }
-  const target = targetMin * 60;
-  let rows = analyticsRows().filter(r => r.trains > 0 && r.headway_median != null && r.headway_median > 0);
-  if (onlyService) rows = rows.filter(r => r.service_line);
-  if (!rows.length) { summary.innerHTML = '<div class="placeholder">没有可规划的载客时刻表（需要有班距数据）。</div>'; $('#headway-table').hidden = true; $('#headway-export').hidden = true; return; }
-  const plan = rows.map(r => {
-    const cycle = r.headway_median * r.trains;         // T = h × N, constant per line
-    const need = Math.max(1, Math.ceil(cycle / target));
-    return { name: r.name, trains: r.trains, headway: r.headway_median, cycle, need, delta: need - r.trains, line: r.service_line };
-  }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || a.name.localeCompare(b.name));
-  state.headwayPlan = { target, targetMin, plan };
-  const add = plan.filter(p => p.delta > 0).reduce((s, p) => s + p.delta, 0);
-  const rem = plan.filter(p => p.delta < 0).reduce((s, p) => s - p.delta, 0);
-  const same = plan.filter(p => p.delta === 0).length;
-  summary.innerHTML = `<div class="metric-grid"><div class="metric-card"><small>目标班距</small><b>${targetMin}</b><em>分钟</em></div><div class="metric-card"><small>需加车</small><b>+${add}</b><em>列</em></div><div class="metric-card"><small>可减车</small><b>-${rem}</b><em>列</em></div><div class="metric-card"><small>已达标</small><b>${same}</b><em>张表</em></div></div>`;
-  $('#headway-rows').innerHTML = plan.map(p => {
-    const cls = p.delta > 0 ? 'bad' : (p.delta < 0 ? 'warn' : 'ok');
-    const deltaTxt = p.delta > 0 ? `加 ${p.delta}` : (p.delta < 0 ? `减 ${-p.delta}` : '不变');
-    return `<tr><td><strong>${escapeHtml(p.name)}</strong>${p.line ? `<small>${escapeHtml(p.line)}</small>` : ''}</td><td>${p.trains}</td><td>${headwayText(p.headway)}</td><td>${headwayText(p.cycle)}</td><td>${headwayText(p.headway * p.trains / p.need)}</td><td><strong>${p.need}</strong></td><td><span class="hw-delta ${cls}">${deltaTxt}</span></td></tr>`;
-  }).join('');
-  $('#headway-table').hidden = false;
-  $('#headway-export').hidden = false;
-  toast(`已规划 ${plan.length} 张时刻表：目标班距 ${targetMin} 分钟`);
-}
-function exportHeadwayCsv() {
-  const p = state.headwayPlan; if (!p) return;
-  const lines = [['时刻表', '服务线路', '当前车数', '当前班距(秒)', '模板/推算时长T(秒)', '目标班距(秒)', '所需车数', '增减'].join(',')];
-  p.plan.forEach(x => lines.push([`"${x.name.replace(/"/g, '""')}"`, `"${(x.line || '').replace(/"/g, '""')}"`, x.trains, Math.round(x.headway), Math.round(x.cycle), p.target, x.need, x.delta].join(',')));
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob); const a = document.createElement('a');
-  a.href = url; a.download = `班距规划_${p.targetMin}分钟.csv`; a.click(); URL.revokeObjectURL(url);
-}
 function drawAnalyticsList() {
   const q = ($('#analytics-search').value || '').trim().toLowerCase();
   const filter = $('#analytics-filter').value;
@@ -427,12 +448,13 @@ function renderRecoverTargets(a) {
   sel.innerHTML = targets.length
     ? targets.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}${(s.lines || []).length ? ' · ' + escapeHtml((s.lines || []).slice(0, 2).join('、')) : ''}</option>`).join('')
     : '<option value="">没有可恢复的空白模板</option>';
-  $('#find-reference-btn').disabled = !targets.length;
+  $('#find-reference-btn').disabled = !targets.length||!a.game_version?.safe_to_write||a.compatible_schedule_count!==a.expected_schedule_count||a.located_train_count!==a.train_count;
   $('#reference-list').innerHTML = '<div class="placeholder">选择目标模板后点“自动查找历史车队”。</div>';
   state.reference = null; $('#recover-btn').disabled = true;
   $('#recover-output').value = outputPath('Recovery');
 }
 function renderReference(result) {
+  if(result.target!==$('#recover-target').value)return;
   const list = result.candidates || [];
   state.reference = null; $('#recover-btn').disabled = true;
   if (!list.length) { $('#reference-list').innerHTML = '<div class="placeholder">没有找到匹配的历史车队。</div>'; return; }
@@ -442,7 +464,7 @@ function renderReference(result) {
     return `<label class="pair-card"><input class="reference-check" type="radio" name="reference-pick" data-index="${i}" ${i === 0 ? 'checked' : ''}><div><div class="pair-route"><span>${escapeHtml(c.source)}</span><i></i><span>${escapeHtml(result.target)}</span></div><small>${escapeHtml(c.reason)} · ${c.train_count} 列车 · ${escapeHtml(file)} · ${escapeHtml(when)}</small></div><span class="confidence">匹配 ${c.score}</span></label>`;
   }).join('');
   state.referenceCandidates = list;
-  const pick = (i) => { const c = state.referenceCandidates[i]; state.reference = { export: c.export, source: c.source }; $('#recover-btn').disabled = false; };
+  const pick = (i) => { const c = state.referenceCandidates[i]; state.reference = { export: c.export, source: c.source, target:result.target }; $('#recover-btn').disabled = false; };
   pick(0);
   $$('.reference-check').forEach(el => el.addEventListener('change', () => pick(+el.dataset.index)));
   toast(`找到 ${list.length} 个候选历史车队，最佳：${result.best.source}`);
@@ -466,7 +488,7 @@ function renderRepairTasks(a) {
   $('#repair-list').innerHTML = tasks.map(t => `<label class="schedule-option"><input class="repair-check" type="checkbox" data-repair-type="${escapeHtml(t.type)}" data-repair-value="${escapeHtml(t.type === 'retire_overlap' ? t.pair : t.schedule)}" ${t.selected_by_default ? 'checked' : ''}><span><strong>${escapeHtml(t.label)}</strong><small>解决：${escapeHtml((t.resolves || []).join('、'))}</small></span></label>`).join('');
   refreshOutputNames();
   const btn = $('#fix-button');
-  btn.disabled = !matched;
+  btn.disabled = !matched||!a.game_version?.safe_to_write;
   btn.title = matched ? '' : '存档与导出未完全匹配，请先解决“文件不匹配”再修复';
 }
 function renderPairs(pairs) {
@@ -481,7 +503,7 @@ function renderCleanup() {
   const c = state.cleanup; if (!c) return;
   $('#cleanup-summary').innerHTML = `<div class="clean-stat"><small>已核验工具副本</small><b>${c.completed_copy_count}</b></div><div class="clean-stat"><small>按数量保留的副本</small><b>${c.protected_copy_count}</b></div><div class="clean-stat"><small>可清理组</small><b>${c.candidate_count}</b></div><div class="clean-stat"><small>候选文件大小（回收站仍占空间）</small><b>${formatBytes(c.candidate_bytes)}</b></div>`;
   $('#cleanup-list').innerHTML = c.targets.length ? c.targets.map((x,i) => `<label class="cleanup-item"><input type="checkbox" class="cleanup-select" data-clean-index="${i}"><div><strong>${escapeHtml(x.name)}</strong><small>${escapeHtml(x.reason)}</small><small>${escapeHtml(x.path)}</small></div><span>${formatBytes(x.bytes)}</span></label>`).join('') : '<div class="placeholder">没有符合当前规则的文件。缺少记录、已改写、当前选中或永久保留的文件会跳过；至少保留每组最新文件。</div>';
-  $('#cleanup-protection').innerHTML = (c.copies || []).map(x => `<label class="cleanup-item"><input type="checkbox" data-protect-copy="${escapeHtml(x.name)}" ${x.pinned ? 'checked' : ''}><span><strong>${escapeHtml(x.name)}</strong><small>${x.pinned ? '永久保留' : x.eligible ? '内容与生成记录一致，可按规则清理' : '记录缺失或内容已改变，自动跳过'}</small></span></label>`).join('') || '<p>没有识别到工具副本。</p>';
+  $('#cleanup-protection').innerHTML = (c.copies || []).map(x => `<label class="cleanup-item"><input type="checkbox" data-protect-copy="${escapeHtml(x.name)}" ${x.pinned ? 'checked' : ''}><span><strong>${escapeHtml(x.name)}</strong><small>按文件名推断来源 · ${escapeHtml(x.source_name||'—')}${x.manual_only?' · 仅手动清理':''}</small><small>${x.pinned ? '永久保留' : x.eligible ? '内容与生成记录一致，可按规则清理' : '记录缺失或内容已改变，自动跳过'}</small></span></label>`).join('') || '<p>没有识别到工具副本。</p>';
   $('#cleanup-explanation').textContent = (state.cleanMode === 'compact' ? `立即瘦身：每组保留最新 ${c.keep} 份，其余不按天数过滤。` : `按天数：每组保留最新 ${c.keep} 份，只列出超过 ${c.days} 天的额外文件。`) + ' 超过 1 小时的工具临时文件单独列出；只移走勾选项，导出 JSON 不参与启动自动清理。';
   syncCleanupSelection();
 }
@@ -552,7 +574,13 @@ function parseWindows(value) {
   return value.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(x=>{const parts=x.split('-').map(y=>y.trim());if(parts.length!==2)throw new Error(`高峰时段格式无效：${x}`);let start=parseClock(parts[0]),end=parseClock(parts[1]);if(end<=start)end+=1440;return [start,end];});
 }
 function isPeakMinute(minute, windows) { const dayMinute=((minute%1440)+1440)%1440; return windows.some(([s,e])=>{if(e<=1440)return dayMinute>=s&&dayMinute<e;return dayMinute>=s||dayMinute<e-1440;}); }
+function clearOffsetPlan(){
+  state.plan=state.planCopy=null;
+  $('#planner-results').textContent='请按当前参数计算方案';
+  $('#export-plan').disabled=true;
+}
 function calculatePlan() {
+  clearOffsetPlan();
   try {
     const name=$('#plan-name').value.trim()||'未命名方案'; let first=parseClock($('#plan-first').value),last=parseClock($('#plan-last').value);if(last<=first)last+=1440;
     const cycle=Number($('#plan-cycle').value),peak=Number($('#plan-peak').value),offpeak=Number($('#plan-offpeak').value),phase=Number($('#plan-phase').value)||0,windows=parseWindows($('#plan-windows').value);
@@ -565,6 +593,7 @@ function calculatePlan() {
     const phaseText=phases.map(x=>x.toFixed(1)).join(', ');
     const departureText=departures.map(x=>x.time).join(', ');
     state.planCopy={phases:phaseText,departures:departureText};
+    $('#export-plan').disabled=false;
     $('#planner-results').innerHTML=`<div class="plan-stat-grid"><div class="plan-stat"><small>全天发车</small><b>${departures.length}</b><em>其中高峰 ${peakCount}</em></div><div class="plan-stat"><small>高峰最低配车</small><b>${peakFleet} 列</b><em>平峰 ${offpeakFleet} 列</em></div><div class="plan-stat"><small>均匀发车偏移</small><b>${spacing.toFixed(1)} 分</b><em>共 ${fleet} 列</em></div></div><div class="plan-section-title">发车序列 <button class="text-button mini" data-copy="departures">复制</button></div><div class="departure-cloud">${departures.map(x=>`<span class="departure ${x.peak?'peak':''}">${x.time}</span>`).join('')}</div><div class="plan-section-title">${fleet} 列车的逐车发车偏移（分钟） <button class="text-button mini" data-copy="phases">复制</button></div><div class="phase-table">${phases.map((x,i)=>`<span>${String(i+1).padStart(2,'0')} · +${x.toFixed(1)}</span>`).join('')}</div><p class="plan-note">配车按“完整循环 ÷ 班距”向上取整：高峰班距更密所以需要更多车。实际运营建议另加备用车，并在游戏中用模板的真实运行时间复核。这些偏移用于同一循环的错峰发车，需核对游戏指令及偏移组后使用。</p>`;
   } catch(e){toast(e.message,true);}
 }
@@ -714,7 +743,7 @@ function drawTransitMap() {
   }
 }
 function drawTransitMapContent() {
-  if (!state.network) {state.mapSvg=null;state.metroLayout=null;$('#map-canvas').textContent='请先从游戏时刻表数据载入线路。';return;}
+  if (!state.network) {state.mapSvg=null;state.metroLayout=null;$('#map-canvas').textContent='请先从存档或时刻表 JSON 载入线路。';return;}
   const stations = state.network.stations;
   const lines = selectedMapLines().filter(l => l.stops.length >= 2);
   const canvas = $('#map-canvas');
@@ -1062,26 +1091,59 @@ const REALNET = { map: null, ready: false, gameLayer: null, ormLayer: null, base
 function loadJson(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
 function saveJson(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
 function loadLeaflet() {
-  if (window.L) return Promise.resolve();
   if (REALNET.loader) return REALNET.loader;
+  if (window.L) return Promise.resolve();
   REALNET.loader = new Promise((resolve, reject) => {
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
-    const js = document.createElement('script'); js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-    js.onload = () => resolve(); js.onerror = () => reject(new Error('无法加载地图组件（Leaflet），请检查网络后重试')); document.head.appendChild(js);
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/assets/leaflet/leaflet.css'; document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = '/assets/leaflet/leaflet.js';
+    js.onload = () => resolve(); js.onerror = () => reject(new Error('无法加载地图组件，请检查安装目录')); document.head.appendChild(js);
   });
   return REALNET.loader;
 }
 function realnetSetBase(kind) {
   const map = REALNET.map; if (!map) return;
-  Object.values(REALNET.baseLayers).forEach(l => { if (map.hasLayer(l)) map.removeLayer(l); });
-  (REALNET.baseLayers[kind] || REALNET.baseLayers.carto).addTo(map);
+  const next = kind !== 'none' && !REALNET.cacheOffline && REALNET.baseLayers[kind];
+  Object.values(REALNET.baseLayers).forEach(l => { if (l !== next && map.hasLayer(l)) map.removeLayer(l); });
+  if (next && !map.hasLayer(next)) next.addTo(map);
 }
-function realnetSetOverlay(style) {
+async function realnetSetOverlay(style, start = false) {
   const map = REALNET.map; if (!map) return;
+  const seq = REALNET.overlaySeq = (REALNET.overlaySeq || 0) + 1;
   if (REALNET.ormLayer) { map.removeLayer(REALNET.ormLayer); REALNET.ormLayer = null; }
-  if (style === 'none') return;
-  REALNET.ormLayer = L.tileLayer(`https://{s}.tiles.openrailwaymap.org/${style}/{z}/{x}/{y}.png`,
-    { subdomains: 'abc', maxZoom: 19, tileSize: 256, opacity: 0.9, attribution: '© OpenRailwayMap (CC-BY-SA 2.0)' }).addTo(map);
+  const info = $('#realnet-cache-state'), button = $('#realnet-cache-start');
+  button.hidden = true;
+  info.textContent = '正在连接本机缓存…';
+  try {
+    const {cache} = start ? await api('/api/tilecache/action', {method:'POST',body:JSON.stringify({action:'start'})}) : await api('/api/tilecache/status');
+    if (seq !== REALNET.overlaySeq || !$('#view-realnet').classList.contains('active')) return;
+    REALNET.cacheOffline = !!cache.config.offline;
+    $('#realnet-base').disabled = REALNET.cacheOffline;
+    realnetSetBase($('#realnet-base').value);
+    if (style === 'none') { info.textContent = '铁路层已关闭'; return; }
+    if (!cache.running) {
+      info.textContent = '铁路层需要启动本机缓存。';
+      button.hidden = false;
+      return;
+    }
+    info.textContent = cache.config.offline ? '仅显示缓存的铁路图层，在线底图已暂停。' :
+      cache.paused_seconds ? '联网暂停，优先使用本机铁路图层。' : '已连接本机铁路缓存';
+    const url = cache.urls[style];
+    if (!url || !url.startsWith('http://127.0.0.1:')) throw new Error('无效的 ORM 瓦片地址');
+    const layer = REALNET.ormLayer = L.tileLayer(url, {
+      maxZoom: 20, maxNativeZoom: 19, tileSize: 256, opacity: 0.9, zIndex: 5,
+      updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 1,
+      attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC-BY-SA 2.0</a>'
+    });
+    const normal = info.textContent;
+    layer.on('loading', () => { if (REALNET.ormLayer === layer) info.textContent = normal; });
+    layer.on('tileerror', () => {
+      if (REALNET.ormLayer === layer) info.textContent = cache.config.offline ?
+        '当前视野部分瓦片尚未缓存。' : '部分铁路瓦片未载入，请查看缓存诊断。';
+    });
+    layer.addTo(map);
+  } catch (error) {
+    if (seq === REALNET.overlaySeq) { info.textContent = error.message; button.hidden = false; }
+  }
 }
 function realnetDrawGame() {
   if (!REALNET.ready || !REALNET.gameLayer) return;
@@ -1147,10 +1209,21 @@ function onTrackGeometry(result) {
   toast(`真实轨道完整直读：${result.node_count} 节点 / ${result.segment_count} 段 / ${result.total_length_km} km`
     + (issues ? `（诊断项 ${issues}）` : '（拓扑校验通过）'), !!issues);
 }
-function calcHeadwayPlan() {
-  const targetMin = +$('#headway-target').value;
-  if (!(targetMin > 0)) { toast('请输入有效的目标班距（分钟）', true); return; }
-  const targetSec = targetMin * 60;
+function clearHeadways(){
+  state.headwayPlan=null;
+  $('#headway-table').hidden=$('#headway-export').hidden=true;
+  $('#headway-summary').textContent=$('#headway-line').value?'':'先读取存档并选择线路';
+  $('#headway-rows').textContent='';
+}
+function refreshHeadways(){
+  $('#headway-only-service').disabled=!state.analysis?.health_schedules?.length;
+  const sel=$('#headway-line'), rows=headwayCandidates();
+  sel.innerHTML=rows.map((r,i)=>`<option value="${i}">${escapeHtml(r.name)} · ${minutesText(r.h)}</option>`).join('')+
+    (rows.length>1?'<option value="all">所有可计算的线路</option>':'');
+  if(rows.length)$('#headway-target').value=Math.max(.5,Math.ceil(rows[0].h/30)/2);
+  clearHeadways();
+}
+function headwayCandidates(){
   const onlyService = $('#headway-only-service').checked;
   const rows = [];
   const a = state.analysis;
@@ -1162,8 +1235,7 @@ function calcHeadwayPlan() {
       if (!N || !h) continue;
       if (onlyService && !(s.operations || {}).service_line) continue;
       const T = h * N;                      // cycle time is invariant of N
-      const need = Math.max(1, Math.ceil(T / targetSec));
-      rows.push({ name: s.name, N, h, T, need, delta: need - N });
+      rows.push({ name: s.name, N, h, T });
     }
   } else if (state.saveHealth && (state.saveHealth.ops_routes || []).length) {
     // JSON-free: cycle time T and train count N read straight from the save.
@@ -1171,10 +1243,21 @@ function calcHeadwayPlan() {
       const N = r.train_count || 0, T = r.cycle_seconds || 0;
       if (!N || !T) continue;
       const h = r.headway_estimate_seconds || Math.round(T / N);
-      const need = Math.max(1, Math.ceil(T / targetSec));
-      rows.push({ name: r.name, N, h, T, need, delta: need - N });
+      rows.push({ name: r.name, N, h, T });
     }
-  } else { toast('请先在“总览与体检”完成一次体检（免 JSON 即可）', true); return; }
+  }
+  return rows;
+}
+function calcHeadwayPlan(){
+  clearHeadways();
+  const targetMin=Number($('#headway-target').value), scope=$('#headway-line').value;
+  if(!scope)return toast('请先读取带有车队的存档',true);
+  if(!(targetMin>0))return toast('请输入有效的目标班距（分钟）',true);
+  const rows=headwayCandidates().filter((_,i)=>scope==='all'||String(i)===scope);
+  for(const row of rows){
+    row.need=Math.max(1,Math.ceil(row.T/(targetMin*60)));
+    row.delta=row.need-row.N;
+  }
   rows.sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || y.N - x.N);
   state.headwayPlan = { targetMin, rows };
   const add = rows.filter(r => r.delta > 0).reduce((s, r) => s + r.delta, 0);
@@ -1258,7 +1341,8 @@ function renderOverviewHealth(h, c) {
   box.hidden = false;
 }
 function renderSaveHealth(r) {
-  state.saveHealth = r;
+  state.saveHealth = r;analyticsSource();
+  refreshHeadways();
   state.gameVersion = r.game_version || null;
   const gv = r.game_version || {};
   const c = r.counts || {};
@@ -1315,14 +1399,42 @@ function syncStationNameExport(followSource=false) {
   if (src && dst) { const old=dst.value; dst.innerHTML = src.innerHTML; dst.value = !followSource&&[...dst.options].some(o=>o.value===old)?old:src.value; }
 }
 // The selected file can change through the picker, directory refresh or live follow.
+function analyticsSource(){
+  const c=state.saveHealth?.counts;
+  $('#analytics-source').textContent=c?`存档概览 · ${c.routes||0} 条线路 · ${c.stations||0} 站 · ${c.schedules||0} 张时刻表 · ${c.trains||0} 辆车`:'读取存档可查看线路、车站和车队规模。';
+  if(!state.analysis)$('#analytics-kpi').textContent='逐表明细需要核对同一存档的时刻表 JSON。实际客流排行使用会计统计 TSV。';
+}
+function clearExportResults(){
+  state.binderRevision=(state.binderRevision||0)+1;
+  state.exportRevision=(state.exportRevision||0)+1;
+  Object.assign(state,{analysis:null,opsAnalyze:null,reference:null,referenceCandidates:[],binderChecklist:null,binderBinding:null});
+  for(const id of ['schedule-list','binder-fleet-list','pair-list','pair-count','repair-list','recover-target','reference-list',
+    'analytics-kpi','metric-grid','finding-list','finding-count','ops-lines','ops-summary','binder-result'])$('#'+id).textContent='';
+  for(const id of ['analytics-panel','metric-grid','findings-panel','repair-panel','binder-result'])$('#'+id).hidden=true;
+  for(const id of ['add-extension','remove-extension','binder-write-garage','migrate-button','recover-btn','find-reference-btn','fix-button'])$('#'+id).disabled=true;
+  $('#health-summary').textContent='文件已改变，请重新核对';
+  analyticsSource();
+  if(state.mapFromExport){
+    state.mapFromExport=false;
+    state.pendingMap=null;
+    state.network=state.mapSvg=state.metroLayout=null;
+    $('#map-line-list').textContent=$('#map-canvas').textContent='';
+    $('#map-render-panel').hidden=true;
+    REALNET.gameLayer?.clearLayers();
+    renderBinderLines();
+  }
+  refreshHeadways();
+}
 function resetSaveViews() {
+  state.sourceChanged=false;
+  const sourceNotice=$('#source-changed');if(sourceNotice)sourceNotice.hidden=true;
   state.saveRevision = (state.saveRevision || 0) + 1;
   Object.assign(state, {
     sourceFingerprint:null, networkSource:null, trackSegments:[], trackDiagnostics:null,
     network:null, allStations:{}, signals:[], savereaderTrains:[], alignList:[],
     lineTimetable:null, analysis:null, plan:null, gameVersion:null, saveHealth:null,
     saveOverview:null, opsAnalyze:null, reference:null, referenceCandidates:[],
-    mapSvg:null, metroLayout:null, mapSelected:new Set(), binderBinding:null
+    mapSvg:null, metroLayout:null, mapSelected:new Set(), binderBinding:null, pendingMap:null, mapFromExport:false
   });
   for (const layer of [REALNET.gameLayer, REALNET.signalLayer, REALNET.trackLayer]) layer?.clearLayers();
   for (const id of ['#realnet-read-count','#map-canvas','#map-line-list','#timetable-lines','#ttd-w-stoplist',
@@ -1346,7 +1458,7 @@ function resetSaveViews() {
 }
 function currentTaskSource(source) {
   return !source || (source.revision === state.saveRevision && source.save === $('#save-select')?.value &&
-    (!source.export || source.export === $('#export-select')?.value));
+    (!source.export || (source.export === $('#export-select')?.value && source.exportRevision===state.exportRevision)));
 }
 function bindReadSnapshot(result) {
   if (!result.fingerprint) return;
@@ -1356,12 +1468,16 @@ function bindReadSnapshot(result) {
   state.sourceFingerprint = result.fingerprint;
 }
 function onNetworkRead(result) {
+  state.mapFromExport=false;
   state.networkSource = {save:result.save, fingerprint:result.fingerprint};
   state.network = { lines: result.lines || [], stations: result.stations || {} };
   state.allStations = result.all_stations || result.stations || {};
   state.signals = result.signals || [];
   const c = result;
   state.savereaderTrains = result.trains || [];
+  state.mapSvg=state.metroLayout=state.pendingMap=null;
+  if($('#view-map').classList.contains('active'))renderMapData(result);
+  else state.pendingMap=result;
   const el = $('#realnet-read-count');
   const trainTxt = c.train_count != null ? ` · ${c.train_count} 车` : '';
   const schedTxt = c.schedule_count != null ? ` · ${c.schedule_count} 时刻表` : '';
@@ -1426,6 +1542,7 @@ async function onAlignDone(result, context) {
 }
 function realnetEnsureData() {
   if (state.network) { realnetDrawGame(); return; }
+  if($('#save-select').value)return $('#load-map-save').click();
   const exp = $('#export-select')?.value;
   if (exp) startTask('map-data', { export: exp });
   else toast('请先在游戏内导出时刻表数据，再到“总览与体检”刷新并选择生成的 JSON 文件', true);
@@ -1637,18 +1754,17 @@ function exportRealLines(kind) {
 }
 async function initRealnet() {
   if(window.workspaceMapReady) await window.workspaceMapReady;
-  if (REALNET.ready) { setTimeout(() => REALNET.map.invalidateSize(), 60); if (state.network) realnetDrawGame(); return; }
+  if (REALNET.ready) { realnetSetOverlay($('#realnet-overlay').value); setTimeout(() => REALNET.map.invalidateSize(), 60); if (state.network) realnetDrawGame(); return; }
   try { await loadLeaflet(); } catch (e) { $('#realnet-map').innerHTML = `<div class="placeholder">${escapeHtml(e.message)}</div>`; return; }
   const el = $('#realnet-map'); el.innerHTML = '';
   const saved = loadJson('nimby_realnet_view', { lat: 35.681, lng: 139.767, zoom: 11 });
-  const map = L.map(el, { zoomControl: true, worldCopyJump: true }).setView([saved.lat, saved.lng], saved.zoom);
+  const map = L.map(el, { zoomControl: true, worldCopyJump: true, minZoom: 0, maxZoom: 20 }).setView([saved.lat, saved.lng], saved.zoom);
   REALNET.map = map;
   REALNET.baseLayers = {
     carto: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }),
-    osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }),
+    osm: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }),
     dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }),
   };
-  realnetSetBase($('#realnet-base').value);
   realnetSetOverlay($('#realnet-overlay').value);
   REALNET.gameLayer = L.layerGroup().addTo(map);
   REALNET.pinLayer = L.layerGroup().addTo(map);
@@ -1667,7 +1783,7 @@ async function initRealnet() {
   if (!state.alignList) state.alignList = [];
   renderAlignList();
   populateAlignStations();
-  if (state.network) { realnetDrawGame(); realnetDrawSignals(); } else realnetEnsureData();
+  if (state.network) { realnetDrawGame(); realnetDrawSignals(); } else if ($('#export-select')?.value) realnetEnsureData();
   if ((state.trackSegments || []).length) realnetDrawTracks();
   setTimeout(() => map.invalidateSize(), 80);
 }
@@ -1706,12 +1822,16 @@ async function startTask(action, payload, context = null) {
   // Reserve the single task slot before any await; a second click must not
   // reset the first task's polling state or its preview context.
   if (state.taskActive) { toast('已有后台任务，请等待完成或先取消。', true); return false; }
+  if(state.sourceChanged&&payload.save&& !['accounting','diagnostic'].includes(payload.operation)){
+    toast('原文件已更新，请先重新读取，再核对并写入。',true);
+    return false;
+  }
   if (WRITE_ACTIONS.has(action) && state.gameVersion && state.gameVersion.safe_to_write === false) {
     if (!confirm(`${state.gameVersion.note || '当前游戏版本尚未完全验证写入。'}\n\n工具仍只写入新存档、绝不覆盖原档。是否继续？`)) return;
   }
   try {
     state.taskAction = action; state.taskContext = context; state.pollFailures = 0; state.pollBusy = false; state.taskActive = true;
-    state.taskSource = {save:$('#save-select')?.value, revision:state.saveRevision, export:payload.export===$('#export-select')?.value?payload.export:null};
+    state.taskSource = {save:$('#save-select')?.value, revision:state.saveRevision, exportRevision:state.exportRevision, compareRevision:state.compareRevision, netdiffRevision:state.netdiffRevision, export:payload.export===$('#export-select')?.value?payload.export:null};
     if(['operating-rules','line-timetable','network-read','station-name-write','workspace'].includes(action)||(action==='autotrack'&&payload.operation!=='catalog'))window.holdLiveInputs?.();
     const started=await api('/api/task/start', { method:'POST', body:JSON.stringify({ action, ...payload }) });
     state.taskSource.taskId=started?.task_id;
@@ -1750,6 +1870,9 @@ async function pollOnce() {
         } else toast('存档已切换，请重新读取');
         return;
       }
+      if ((s.action==='compare'&&source.compareRevision!==state.compareRevision) ||
+          (s.action==='network-diff'&&source.netdiffRevision!==state.netdiffRevision))return;
+      if(s.result.output_save)window.showWrittenCopy?.(s.result.output_save);
       if (snapshot) bindReadSnapshot(s.result);
       if (s.action === 'autotrack') { await window.autotrackResult?.(s.result, taskContext); }
       else if (s.action === 'workspace' && s.result.operation === 'demand') { await window.demandResult(s.result, taskContext); }
@@ -1760,7 +1883,10 @@ async function pollOnce() {
       else if (s.action === 'inventory') renderInventory(s.result);
       else if (s.action === 'compare') renderCompare(s.result);
       else if (s.action === 'find-reference') renderReference(s.result);
-      else if (s.action === 'map-data') { renderMapData(s.result); renderBinderLines(); if (REALNET.ready) realnetDrawGame(); }
+      else if (s.action === 'map-data') { state.mapFromExport=true;state.pendingMap=null;state.networkSource=null;
+        if($('#view-map').classList.contains('active'))renderMapData(s.result);
+        else {state.network=s.result;state.pendingMap=s.result;state.mapSvg=state.metroLayout=null;}
+        renderBinderLines(); if (REALNET.ready) realnetDrawGame(); }
       else if (s.action === 'save-health') { renderSaveHealth(s.result); }
       else if (s.action === 'save-overview') { renderSaveOverview(s.result); }
       else if (s.action === 'line-timetable') { renderLineTimetable(s.result); }
@@ -1791,11 +1917,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 async function refreshFileLists() {
   const data = await api('/api/bootstrap'); state.bootstrap = data; const saveValue=$('#save-select').value, exportValue=$('#export-select').value;
   setOptions($('#save-select'), data.files.saves); setOptions($('#export-select'), data.files.exports);
-  const beforeValue=$('#compare-before').value, afterValue=$('#compare-after').value; setCompareOptions(data.files.exports);
-  if ([...$('#compare-before').options].some(x=>x.value===beforeValue)) $('#compare-before').value=beforeValue;
-  if ([...$('#compare-after').options].some(x=>x.value===afterValue)) $('#compare-after').value=afterValue;
+  setCompareOptions(data.files.exports);
   if ([...$('#save-select').options].some(x=>x.value===saveValue)) $('#save-select').value=saveValue;
   if ([...$('#export-select').options].some(x=>x.value===exportValue)) $('#export-select').value=exportValue;
+  if(!exportValue)$('#export-select').value='';
+  if ($('#export-select').value!==exportValue) $('#export-select').dispatchEvent(new Event('change'));
   if ($('#save-select').value!==saveValue) $('#save-select').dispatchEvent(new Event('change'));
 }
 async function updateCleanupPreview() {
@@ -1810,10 +1936,21 @@ async function updateCleanupPreview() {
   finally{if(sequence===state.cleanupSequence){state.cleanupBusy=false;syncCleanupSelection();}}
 }
 // ---- #10 批量扩展绑定器 ----
+function binderGarageOnly(){return $('#binder-garage').checked&&!$('#binder-hold').checked&&!$('#binder-speed').checked;}
+function refreshBinder(){
+  state.binderRevision=(state.binderRevision||0)+1;
+  state.binderChecklist=state.binderBinding=null;
+  $('#binder-result').hidden=true;
+  $('#binder-targets').hidden=!$('#binder-hold').checked;
+  $('#binder-write-garage').closest('article').hidden=!binderGarageOnly();
+  $('#binder-hold-s').disabled=!$('#binder-hold').checked;
+  $('#binder-speed-kmh').disabled=$('#binder-speed-distance').disabled=!$('#binder-speed').checked;
+}
 function renderBinderLines() {
+  if($('#binder-hold').checked)refreshBinder();
   const box = $('#binder-line-list'); if (!box) return;
   const lines = state.network?.lines || [];
-  if (!lines.length) { box.innerHTML = '<div class="placeholder">先在“总览与体检”选择游戏生成的时刻表数据，再点击“从游戏时刻表数据载入线路”。</div>'; return; }
+  if (!lines.length) { box.innerHTML = '<div class="placeholder">请先选择存档，再载入线路。</div>'; return; }
   box.innerHTML = lines.map(l => {
     const c = lineColor(l.color); const service = l.stop_count > 1;
     return `<label class="map-line-option"><input class="binder-line-check" type="checkbox" value="${escapeHtml(l.id)}" data-name="${escapeHtml(l.name)}" data-code="${escapeHtml(l.code || '')}" ${service ? 'checked' : ''}><span class="line-swatch" style="background:${c}"></span><span><strong>${escapeHtml(l.name)}</strong><small>${escapeHtml(l.code || '')}${l.code ? ' · ' : ''}${l.stop_count} 站</small></span></label>`;
@@ -1821,6 +1958,7 @@ function renderBinderLines() {
 }
 function binderLoadLines() {
   if (state.network) { renderBinderLines(); toast('已载入线路'); return; }
+  if($('#save-select').value)return $('#load-map-save').click();
   if (!$('#export-select').value) { toast('请先在游戏内导出时刻表数据，再到“总览与体检”刷新并选择生成的 JSON 文件', true); return; }
   startTask('map-data', { export: $('#export-select').value });
 }
@@ -1848,12 +1986,14 @@ function selectedBinderLines() { return $$('.binder-line-check:checked').map(x =
 async function generateBinderMod() {
   const rules = { garage_join: $('#binder-garage').checked, arrival_hold: $('#binder-hold').checked, hold_seconds: +$('#binder-hold-s').value || 0, signal_speed_limit: $('#binder-speed').checked, speed_kmh: +$('#binder-speed-kmh').value || 40, speed_distance_m: +$('#binder-speed-distance').value || 800 };
   if (!rules.garage_join && !rules.arrival_hold && !rules.signal_speed_limit) { toast('请至少勾选一条规则', true); return; }
-  const lines = selectedBinderLines();
+  const revision=state.binderRevision;
+  const lines = rules.arrival_hold?selectedBinderLines():[];
   if ((rules.arrival_hold) && !lines.length) { toast('到站附加等待需要至少选择一条线路', true); return; }
   const payload = { name: $('#binder-name').value || '批量运营扩展包', id: $('#binder-id').value || '', ...rules };
   const btn = $('#binder-generate'); btn.disabled = true;
   try {
     const res = await api('/api/script/generate', { method: 'POST', body: JSON.stringify(payload) });
+    if(revision!==state.binderRevision)return toast('规则已变更，请重新生成清单。',true);
     state.binderChecklist = buildBinderChecklist(rules, lines, res.meta);
     state.binderBinding = res.meta.binding;
     renderBinderResult(res, rules, lines);
@@ -1862,7 +2002,7 @@ async function generateBinderMod() {
 }
 function buildBinderChecklist(rules, lines, meta) {
   const sections = [];
-  if (rules.garage_join) sections.push({ rule: 'Timetable garage join', apply_to: '列车', how: '在游戏中给相关列车启用；或用下方“批量车库接班·写入新存档”一次性绑定。', targets: [] });
+  if (rules.garage_join) sections.push({ rule: 'Timetable garage join', apply_to: '列车', how:meta?.binding?.binary_write_supported?'可在下方选择车队，批量写入副本。':'请在游戏中为相关列车启用。', targets: [] });
   if (rules.arrival_hold) sections.push({ rule: `Arrival hold (+${rules.hold_seconds}s)`, apply_to: '线路停站 (Line::Stop)', how: '在游戏中打开每条线路，给需要的停站启用 Arrival hold 扩展。', targets: lines.map(l => l.name + (l.code ? ` (${l.code})` : '')) });
   if (rules.signal_speed_limit) sections.push({ rule: `Signal speed limit (${rules.speed_kmh} km/h · ${rules.speed_distance_m} m 内)`, apply_to: '信号 (Signal)', how: '在游戏中框选目标信号并启用 Signal speed limit 扩展，按需调节限速和生效距离。', targets: [] });
   return { mod_id: meta?.script_id, mod_name: meta?.display_name, generated: new Date().toISOString(), sections };
@@ -1872,7 +2012,7 @@ function renderBinderResult(res, rules, lines) {
   const cl = state.binderChecklist;
   const secHtml = cl.sections.map(s => `<div class="bind-sec"><div class="bind-sec-head"><strong>${escapeHtml(s.rule)}</strong><span>作用对象：${escapeHtml(s.apply_to)}</span></div><p>${escapeHtml(s.how)}</p>${s.targets.length ? `<div class="bind-targets">${s.targets.map(t => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}</div>`).join('');
   const binding=res.meta.binding||{};
-  el.innerHTML = `<div class="binder-dl"><a class="primary-button" href="${res.download_url}" download>下载模组 ZIP（${escapeHtml(res.meta.script_id)}）</a><button class="text-button" id="binder-export-json">导出清单 JSON</button><button class="text-button" id="binder-export-csv">导出清单 CSV</button></div><p class="plan-note">解压到 NIMBY Rails 的 private mods 目录并在游戏内启用模组，然后按下面的清单逐对象启用扩展。</p><div class="script-safety"><strong>${binding.binary_write_supported?'可批量写入':'仅游戏内绑定'}</strong><p>${escapeHtml(binding.binary_write_supported?'该包是固定 ID 的纯车库接班规则；保存一次后可使用第三步。':binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
+  el.innerHTML = `<div class="binder-dl"><button data-package="${escapeHtml(res.download_url.split('/').pop())}" data-jump="diagnostic">安装生成的模组</button><a class="primary-button" href="${res.download_url}" download>下载模组 ZIP（${escapeHtml(res.meta.script_id)}）</a><button class="text-button" id="binder-export-json">导出清单 JSON</button><button class="text-button" id="binder-export-csv">导出清单 CSV</button></div><p class="plan-note">解压到 NIMBY Rails 的 private mods 目录并在游戏内启用模组，然后按下面的清单逐对象启用扩展。</p><div class="script-safety"><strong>${binding.binary_write_supported?'可批量写入':'仅游戏内绑定'}</strong><p>${escapeHtml(binding.binary_write_supported?'请在游戏中启用模组并保存一次，再核对导出，选择车队。':binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
   $('#binder-export-json').addEventListener('click', () => exportBinderChecklist('json'));
   $('#binder-export-csv').addEventListener('click', () => exportBinderChecklist('csv'));
 }
@@ -1891,6 +2031,7 @@ function exportBinderChecklist(kind) {
   toast(`已导出 ${filename}`);
 }
 function binderWriteGarage() {
+  if(!binderGarageOnly())return toast('当前组合需在游戏内逐项启用。',true);
   if (!binderAnalysisCurrent()) { loadBinderFleets(); return; }
   const schedules = $$('.binder-fleet-check:checked').map(x => x.value);
   if (!schedules.length) { toast('请至少选择一张车队', true); return; }
@@ -1899,13 +2040,48 @@ function binderWriteGarage() {
   startTask('extension', { save: $('#save-select').value, export: $('#export-select').value, output: $('#binder-output').value, schedules, mode: 'add', script_id: 'stm_timetable_garage_join_1' });
 }
 
-$('#main-nav').addEventListener('click', e => { const b=e.target.closest('[data-view]'); if(b) switchView(b.dataset.view); });
+const taskRoutes={
+  stops:['timetable','停站时间','ttd-write'],theory:['timetable','试算班次与运行图','ttd-panel'],
+  orders:['timetable','编辑运营指令','oprule-card'],headway:['timetable','班距与车辆缺口','headway-panel'],
+  offset:['timetable','均匀发车偏移','plan-name'],exports:['dashboard','游戏时刻表 JSON 导出与核对','adv-json-box'],
+  stations:['dashboard','修改站名','stationname-panel'],maker:['linestyle','制作图标包','ic-studio'],
+  audit:['workspace','七天接续与车库'],corridor:['workspace','共线协调'],batch:['workspace','批量排班'],
+  demand:['workspace','客流与出行需求'],accounting:['workspace','运营排行与统计 TSV'],
+  diagnostic:['workspace','模组安装与诊断'],tasks:['workspace','任务与验收']
+};
+function goTask(id){
+  const [view,,anchor]=taskRoutes[id]||[id];
+  switchView(view,taskRoutes[id]?id:undefined);
+  if(id==='headway'&&!state.saveHealth&&!state.analysis&&!state.taskActive&&$('#save-select').value)$('#scan-button').click();
+  if(id==='maker'&&$('#ic-studio').hidden)$('#ic-open').click();
+  if(id==='orders'&&!OPR.groups.length&&!state.taskActive&&$('#save-select').value)$('#oprule-read').click();
+  if(id==='stations'&&!state.saveOverview&&!state.taskActive&&$('#save-select').value)$('#overview-read').click();
+  const node=anchor&&document.getElementById(anchor);
+  for(let el=node;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+  if(node)node.scrollIntoView({block:'start'});
+  else window.scrollTo(0,0);
+}
+document.addEventListener('click',e=>{
+  const link=e.target.closest('[data-jump]');
+  if(link){
+    state.requestedMod=link.dataset.package||'';
+    goTask(link.dataset.jump);
+    if(link.id==='active-source')$('#save-select').focus();
+    if(link.dataset.package){
+      const picker=$('#ws-mod-package');
+      picker.closest('details').open=true;
+      picker.scrollIntoView({block:'center'});
+    }
+  }
+});
+$('#main-nav').addEventListener('click', e => { const b=e.target.closest('[data-view]'); if(b) goTask(b.dataset.view); });
 
 /* ---- Command palette (Ctrl/Cmd+K) + keyboard view switching ---- */
 const CMDK = { open:false, items:[], filtered:[], cursor:0 };
 function cmdkBuild() {
   const iconOf = {}; $$('.nav-item').forEach(b => { iconOf[b.dataset.view] = (b.querySelector('span')?.innerHTML || '›'); });
   CMDK.items = Object.keys(viewMeta).map((k, i) => ({ view:k, icon:iconOf[k]||'›', title:viewMeta[k][1], sub:viewMeta[k][0], idx:i+1 }));
+  for(const [view,[parent,title]] of Object.entries(taskRoutes))CMDK.items.push({view,title,icon:iconOf[parent]||'›',sub:viewMeta[parent][1]});
 }
 function cmdkRender() {
   const list = $('#cmdk-list');
@@ -1920,7 +2096,7 @@ function cmdkFilter(q) {
 }
 function cmdkOpen() { if(!CMDK.items.length) cmdkBuild(); CMDK.open=true; $('#cmdk').hidden=false; const inp=$('#cmdk-input'); inp.value=''; cmdkFilter(''); setTimeout(()=>inp.focus(),0); }
 function cmdkClose() { CMDK.open=false; $('#cmdk').hidden=true; }
-function cmdkChoose(view) { if(view){ switchView(view); document.querySelector(`.nav-item[data-view="${view}"]`)?.scrollIntoView({block:'nearest'}); } cmdkClose(); }
+function cmdkChoose(view) { if(view){ goTask(view); document.querySelector(`.nav-item[data-view="${view}"]`)?.scrollIntoView({block:'nearest'}); } cmdkClose(); }
 $('#cmdk-input')?.addEventListener('input', e => cmdkFilter(e.target.value));
 $('#cmdk-list')?.addEventListener('click', e => { const b=e.target.closest('[data-view]'); if(b) cmdkChoose(b.dataset.view); });
 $('#cmdk')?.addEventListener('mousedown', e => { if(e.target.id==='cmdk') cmdkClose(); });
@@ -1964,6 +2140,7 @@ $('#save-dir-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') 
 $('#save-dir-detect')?.addEventListener('click', async () => {
   try {
     const res = await api('/api/config/save-dir', { method: 'POST', body: JSON.stringify({ detect: true }) });
+    state.bootstrap.files=res.files;
     setOptions($('#save-select'), res.files.saves); setOptions($('#export-select'), res.files.exports); setCompareOptions(res.files.exports); refreshOutputNames();
     $('#save-select').dispatchEvent(new Event('change'));
     renderSaveDir(res.save_status);
@@ -1971,6 +2148,7 @@ $('#save-dir-detect')?.addEventListener('click', async () => {
     window.resetLiveFiles?.(res.files);
   } catch (e) { toast(e.message, true); }
 });
+$('#analytics-read').onclick=()=>$('#scan-button').click();
 $('#scan-button').addEventListener('click',()=>{
   const save=$('#save-select')?.value; if(!save) return toast('请先选择存档',true);
   const payload={save}; const t=parseInt($('#ops-target')?.value,10); if(t>0) payload.target_headway=t;
@@ -1991,7 +2169,9 @@ $('#fix-button').addEventListener('click',()=>{
   const depot_schedules=checked.filter(x=>x.dataset.repairType==='depot_x1').map(x=>x.dataset.repairValue);
   startTask('fix-tasks',{save:$('#save-select').value,export:$('#export-select').value,output:$('#fix-output').value,pairs,depot_schedules});
 });
-$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return toast('请先在游戏内导出时刻表数据，再到“总览与体检”刷新并选择生成的 JSON 文件',true); startTask('map-data',{export:$('#export-select').value}); });
+$('#load-map-save').onclick=()=>$('#realnet-read-save').click();
+$('#realnet-route').onclick=()=>{if(window.autotrackWaypoints(REALNET.pins.map(p=>[p.lng,p.lat])))switchView('autotrack');};
+$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return $('#load-map-save').click(); startTask('map-data',{export:$('#export-select').value}); });
 $('#draw-map').addEventListener('click',drawTransitMap);
 $('#export-map-svg').addEventListener('click',exportMapSvg);
 $('#export-map-json').addEventListener('click',exportMapJson);
@@ -2045,6 +2225,8 @@ $('#map-line-list').addEventListener('change',e=>{
   const id=e.target.value; if(e.target.checked)state.mapSelected.add(id);else state.mapSelected.delete(id);
   renderMapLineList();drawTransitMap();
 });
+$('#realnet-cache-start').onclick=()=>realnetSetOverlay($('#realnet-overlay').value, true);
+$('#realnet-cache-panel').onclick=()=>switchView('tilecache');
 $('#realnet-base').addEventListener('change',()=>realnetSetBase($('#realnet-base').value));
 $('#realnet-overlay').addEventListener('change',()=>realnetSetOverlay($('#realnet-overlay').value));
 $('#realnet-show-game').addEventListener('change',realnetDrawGame);
@@ -2089,9 +2271,14 @@ $('#run-compare').addEventListener('click',()=>{
 });
 function extensionTask(mode){const schedules=$$('.schedule-check:checked').map(x=>x.value); if(!schedules.length)return toast('请至少选择一张时刻表',true); startTask('extension',{save:$('#save-select').value,export:$('#export-select').value,output:$('#extension-output').value,schedules,mode});}
 $('#add-extension').addEventListener('click',()=>extensionTask('add')); $('#remove-extension').addEventListener('click',()=>extensionTask('remove'));
+$('#view-binder').addEventListener('input',e=>{
+  if(e.target.closest('.binder-rules,#binder-line-list,#binder-name'))refreshBinder();
+  if(e.target.id==='binder-hold'&&e.target.checked&&!state.network&&!state.taskActive&&$('#save-select').value)binderLoadLines();
+});
+refreshBinder();
 $('#binder-load-lines')?.addEventListener('click',binderLoadLines);
-$('#binder-lines-all')?.addEventListener('click',()=>$$('.binder-line-check').forEach(x=>x.checked=true));
-$('#binder-lines-none')?.addEventListener('click',()=>$$('.binder-line-check').forEach(x=>x.checked=false));
+$('#binder-lines-all')?.addEventListener('click',()=>{$$('.binder-line-check').forEach(x=>x.checked=true);refreshBinder();});
+$('#binder-lines-none')?.addEventListener('click',()=>{$$('.binder-line-check').forEach(x=>x.checked=false);refreshBinder();});
 $('#binder-generate')?.addEventListener('click',generateBinderMod);
 $('#binder-load-fleets')?.addEventListener('click',loadBinderFleets);
 $('#binder-fleets-all')?.addEventListener('click',()=>$$('.binder-fleet-check').forEach(x=>x.checked=true));
@@ -2115,6 +2302,10 @@ $('#execute-cleanup').addEventListener('click',async()=>{
   }catch(e){invalidateCleanup();toast(e.message,true);}
   finally{state.cleanupBusy=false;syncCleanupSelection();}
 });
+$('#recover-target').addEventListener('change',()=>{
+  state.reference=null;state.referenceCandidates=[];
+  $('#reference-list').replaceChildren();$('#recover-btn').disabled=true;
+});
 $('#find-reference-btn').addEventListener('click',()=>{
   const target=$('#recover-target').value;
   if(!target)return toast('没有可恢复的空白模板',true);
@@ -2123,13 +2314,13 @@ $('#find-reference-btn').addEventListener('click',()=>{
 });
 $('#recover-btn').addEventListener('click',()=>{
   const target=$('#recover-target').value;
-  if(!state.reference)return toast('请先选择一个历史车队',true);
+  if(!state.reference||state.reference.target!==target)return toast('请先选择一个历史车队',true);
   if(!target)return toast('请选择目标模板',true);
   startTask('recover-template',{save:$('#save-select').value,export:$('#export-select').value,output:$('#recover-output').value,reference_export:state.reference.export,reference_source:state.reference.source,target,garage_join:$('#recover-garage').checked});
 });
 $('#calculate-plan').addEventListener('click',calculatePlan);
 $('#planner-results').addEventListener('click',async e=>{const btn=e.target.closest('[data-copy]');if(!btn||!state.planCopy)return;const text=state.planCopy[btn.dataset.copy]||'';try{await navigator.clipboard.writeText(text);toast('已复制到剪贴板');}catch(err){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('已复制到剪贴板');}catch(_){toast('复制失败，请手动选择',true);}ta.remove();}});
-$('#export-plan').addEventListener('click',()=>{if(!state.plan)calculatePlan();if(!state.plan)return;const blob=new Blob([JSON.stringify(state.plan,null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${state.plan.name.replace(/[\\/:*?"<>|]/g,'_')}_plan.json`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),500);});
+$('#export-plan').addEventListener('click',()=>{if(!state.plan)return;const blob=new Blob([JSON.stringify(state.plan,null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${state.plan.name.replace(/[\\/:*?"<>|]/g,'_')}_plan.json`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),500);});
 function vehiclePayload(){
   const num=(id)=>Number($(id).value);
   const payload = {
@@ -2220,7 +2411,7 @@ $('#generate-vehicle').addEventListener('click',async()=>{
     const m=data.meta;
     const physics=m.physics.map(p=>`<div class="bind-sec"><div class="bind-sec-head"><strong>${escapeHtml(p.name)}</strong><span>${p.cars} 节 · ${p.length_m} m · ${p.max_pax} 人</span></div><p>${p.empty_mass_kg.toLocaleString()} kg 空载 · ${p.power_kw.toLocaleString()} kW · ${p.max_speed_kmh} km/h · ${p.max_acceleration_mps2} m/s²</p><small>加速度曲线：${p.acceleration_curve.map(x=>`${x.speed_kmh} km/h=${x.acceleration_mps2}`).join(' · ')}</small></div>`).join('');
     const issues=m.issues.length?`<div class="script-safety"><strong>检查提醒（${m.issues.length}）</strong><p>${m.issues.map(x=>escapeHtml(x.message)).join('<br>')}</p></div>`:'<span class="verified-chip">结构检查通过</span>';
-    $('#veh-preview').innerHTML=`<div class="veh-preview-head"><strong>${escapeHtml(m.model_name)}</strong><span class="verified-chip">${escapeHtml(m.tags)}</span></div><div class="veh-preview-meta">${m.unit_definitions} 种车辆单元 · ${m.compositions.length} 套编组</div>${physics}${issues}<details><summary>查看生成的 mod.txt</summary><pre class="veh-modtext">${escapeHtml(m.mod_text)}</pre></details>`;
+    $('#veh-preview').innerHTML=`<button class="secondary-button" data-package="${escapeHtml(data.download_url.split('/').pop())}" data-jump="diagnostic">安装生成的模组</button><div class="veh-preview-head"><strong>${escapeHtml(m.model_name)}</strong><span class="verified-chip">${escapeHtml(m.tags)}</span></div><div class="veh-preview-meta">${m.unit_definitions} 种车辆单元 · ${m.compositions.length} 套编组</div>${physics}${issues}<details><summary>查看生成的 mod.txt</summary><pre class="veh-modtext">${escapeHtml(m.mod_text)}</pre></details>`;
     toast(`车辆模组已生成：${m.model_name}`);
   }catch(e){toast(e.message,true);}
 });
@@ -2228,6 +2419,7 @@ $('#generate-script').addEventListener('click',async()=>{try{
   const data=await api('/api/script/generate',{method:'POST',body:JSON.stringify({name:$('#script-name').value,id:$('#script-id').value,garage_join:$('#rule-garage').checked,arrival_hold:$('#rule-hold').checked,hold_seconds:+$('#rule-hold-seconds').value,signal_speed_limit:$('#rule-speed').checked,speed_kmh:+$('#rule-speed-kmh').value,speed_distance_m:+$('#rule-speed-distance').value})});
   const link=document.createElement('a');link.href=data.download_url;link.download=`${data.meta.script_id}.zip`;document.body.appendChild(link);link.click();link.remove();
   $('#script-expert-source').value=data.meta.source;renderScriptValidation(data.meta.validation,data.meta.source);
+  $('#script-validation').insertAdjacentHTML('afterbegin',`<button class="secondary-button" data-package="${escapeHtml(data.download_url.split('/').pop())}" data-jump="diagnostic">安装生成的模组</button>`);
   toast(`规则包已生成：${data.meta.enabled_rules.join('、')}`);
 }catch(e){toast(e.message,true);}});
 function renderScriptValidation(v,source=''){
@@ -2240,7 +2432,14 @@ $('#cancel-task').addEventListener('click',async()=>{try{await api('/api/task/ca
 
 /* ===== Timetable Designer (自定义时刻表设计器) ===== */
 const TTD = { routes: [], plan: null };
+function clearTheory(){
+  TTD.plan=null;
+  window.discardServicePlan?.();
+  $('#ttd-results').textContent='请按当前线路和参数重新生成';
+  $('#ttd-exports').hidden=true;
+}
 function ttdPopulateLines(routes){
+  clearTheory();
   TTD.routes = (routes||[]).filter(r=>r.stops && r.stops.length>=2);
   const write=$('#ttd-w-write'); if(write) write.disabled=!TTD.routes.length;
   const sel = $('#ttd-line'); if(!sel) return;
@@ -2349,6 +2548,7 @@ function ttdBackfill(){
   $('#ttd-write')?.scrollIntoView({behavior:'smooth', block:'start'});
 }
 function ttdCompute(){
+  clearTheory();
   const r=ttdCurrentRoute(); if(!r) return toast('请先选择线路',true);
   const first=ttdTime($('#ttd-first').value); let last=ttdTime($('#ttd-last').value);
   if(first==null||last==null) return toast('请检查首/末班时间格式（HH:MM，末班可用 24:30 表示次日）',true);
@@ -2380,7 +2580,7 @@ function ttdCompute(){
   trips.forEach(tp=>tp.stops.forEach(s=>{ if(board[s.station]==null) board[s.station]=[]; board[s.station].push({t:s.dep, dir:tp.dir, peak:tp.peak}); }));
   Object.values(board).forEach(a=>a.sort((x,y)=>x.t-y.t));
   const spans=deps.map((d,i)=> i? d.t-deps[i-1].t:null).filter(x=>x!=null);
-  TTD.plan={ line:r.name, color:r.color, round, run, layover, fleet:trains.length,
+  TTD.plan={ template:r.id, line:r.name, color:r.color, round, run, layover, fleet:trains.length,
     trips, board, stationY, stations:outT.map(s=>s.station),
     deps, first, last, peakH, offH, wins,
     tripsPerDay: trips.length, minGap: spans.length?Math.min(...spans):0, maxGap: spans.length?Math.max(...spans):0 };
@@ -2398,7 +2598,7 @@ function ttdRender(){
     <div class="metric-card"><small>模板运行</small><b>${durText(p.run)}</b><em>循环 ${durText(p.round?2*p.run+2*p.layover:p.run+p.layover)}</em></div>
   </div>`;
   const boards=ttdBoards(p);
-  box.innerHTML = metrics + `<div class="ttd-diagram-wrap">${svg}</div>` + boards + ttdChecklist(p);
+  box.innerHTML = '<h3>'+escapeHtml(p.line)+'</h3>'+metrics + `<div class="ttd-diagram-wrap">${svg}</div>` + boards + ttdChecklist(p);
   $('#ttd-exports').hidden=false;
 }
 function ttdChecklist(p){
@@ -2407,7 +2607,7 @@ function ttdChecklist(p){
     `先确认 <b>${escapeHtml(p.line)}</b> 的模板站序是否已含返程或环线。当前方案${p.round?'补充了与去程对称的返程；真实返程可能不同':'按模板运行，不自动补齐车辆回到起点的路径'}。`,
     `目标首班 <b>${secToClock(p.first)}</b>，末班上限 <b>${secToClock(p.last%86400)}</b>${p.last>=86400?'（次日）':''}；高峰 ${p.peakH/60} 分一班（${wins}），平峰 ${p.offH/60} 分。最后一班不一定恰好落在末班上限。`,
     `本页假设每次折返/模板结束等待 ${(p.layover/60).toFixed(1)} 分，理论配车 ${p.fleet} 列；不含备用、出入库和线路冲突。`,
-    `此结果只是一份计划，不会写入游戏，也不能把此处 JSON 当成游戏时刻表导出。若要实际配置，请在下方“自定义运营时刻表编辑器”安排线路、日期、进入时间、逐车偏移及回库指令，再预览并写入新副本。`,
+    `可将各段首班时间和间隔带入分时段预设，核对车辆与回库安排后另存。理论方案 JSON 仅供参考。`,
     `回游戏加载副本，检查首末班、高峰切换、实际返程及次日接续。车库接班扩展不能代替出入库路径、信号或回库指令。`,
   ];
   return `<details class="ttd-board ttd-check" open><summary>方案假设与下一步</summary><div class="ttd-check-body"><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol><p class="repair-note">理论运行图 ≠ 游戏实测结果。列车实际运行还受载客、进路、信号、寻路和接班条件影响。</p></div></details>`;
@@ -2444,6 +2644,20 @@ function ttdExportJson(){ const p=TTD.plan; if(!p) return toast('请先生成时
 function ttdExportSvg(){ const svg=$('#ttd-svg'); if(!svg) return toast('请先生成运行图',true); const s=new XMLSerializer().serializeToString(svg); ttdDownload(s,`${(TTD.plan?.line||'line').replace(/[\\/:*?"<>|]/g,'_')}_stringline.svg`,'image/svg+xml'); }
 function ttdDownload(text,name,type){ const blob=new Blob([text],{type}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),500); }
 $('#ttd-read')?.addEventListener('click',()=>{ const save=$('#save-select')?.value; if(!save) return toast('请先选择存档',true); startTask('line-timetable',{save}); });
+for(const event of ['input','change']){
+  for(const input of $$('.ttd-form input,.ttd-form select'))input.addEventListener(event,clearTheory);
+  for(const input of $$('input[id^="plan-"]'))input.addEventListener(event,clearOffsetPlan);
+  $('#headway-target').addEventListener(event,clearHeadways);
+}
+$('#headway-line').onchange=()=>{clearHeadways();const v=$('#headway-line').value;
+  if(v&&v!=='all')$('#headway-target').value=Math.max(.5,Math.ceil(headwayCandidates()[+v].h/30)/2);
+};
+$('#headway-only-service').onchange=refreshHeadways;
+$('#headway-read').onclick=()=>$('#scan-button').click();
+for(const kind of ['compare','netdiff'])for(const side of ['before','after'])$('#'+kind+'-'+side).onchange=()=>invalidateComparison(kind);
+$('#export-select').addEventListener('change',clearExportResults);
+$('#save-select').addEventListener('change',()=>{clearExportResults();clearOffsetPlan();});
+clearOffsetPlan();
 $('#ttd-line')?.addEventListener('change',()=>{ ttdSyncRun(); ttdSyncWriteLine(); });
 $('#ttd-generate')?.addEventListener('click',ttdCompute);
 $('#ttd-export-csv')?.addEventListener('click',ttdExportCsv);
@@ -2735,7 +2949,16 @@ function opruleRenderGroupEditor(){
   }
 }
 function opruleRenderDerived(){ opruleRenderSummary(); window.renderOrderDiff?.(); opruleRenderTimeline(); opruleRenderGroupTabs(); }
+function showOrderCapacity(){
+  const hint=$('#oprule-capacity');if(!hint||!OPR.draft)return;
+  const start=opruleParseTime($('#oprule-smart-start').value),end=opruleParseTime($('#oprule-smart-end').value);
+  const gap=Number($('#oprule-smart-headway').value)*60,left=32-OPR.draft.entries.length;
+  const n=start==null||end==null||end<start||gap<30||gap>86400?0:Math.floor((end-start)/gap)+1;
+  hint.textContent=n?`将追加 ${n} 条 · 剩余 ${left} / 32`+(n>left?' · 超出上限，可用分时段预设':''):'请检查起止时间和间隔';
+  $('#oprule-smart-generate').disabled=!n||n>left;
+}
 function opruleRenderAll(){
+  showOrderCapacity();
   const editor=$('#oprule-editor'); if(!editor) return;
   editor.hidden=!OPR.draft;
   if(!OPR.draft) return;
@@ -3026,6 +3249,7 @@ $$('[data-op-days]').forEach(button=>button.addEventListener('click',()=>{const 
 $$('[data-op-shift]').forEach(button=>button.addEventListener('click',()=>opruleApplyShift(+button.dataset.opShift)));
 $('#oprule-timeline')?.addEventListener('click',event=>{const marker=event.target.closest('[data-jump-record]');if(marker)document.querySelector(`#oprule-entry-list [data-record-path="${marker.dataset.jumpRecord}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});});
 $('#oprule-sort')?.addEventListener('click',opruleSortEntries);
+for(const id of ['start','end','headway'])$('#oprule-smart-'+id)?.addEventListener('input',showOrderCapacity);
 $('#oprule-smart-generate')?.addEventListener('click',opruleGenerateSmart);
 $('#oprule-group-tabs')?.addEventListener('click',event=>{const tab=event.target.closest('[data-offset-tab]');if(!tab)return;OPR.activeGroup=+tab.dataset.offsetTab;opruleRenderGroupTabs();opruleRenderGroupEditor();});
 $('#oprule-group-editor')?.addEventListener('input',opruleSyncGroupFromEditor);

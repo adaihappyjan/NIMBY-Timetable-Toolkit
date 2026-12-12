@@ -20,7 +20,7 @@ INVALID = '标签表、编号或父子索引校验失败，已停止写入。'
 BAD_PATH = '标签路径无效。每级名称限 40 个 UTF-8 字节，最多 16 级。'
 
 
-def inspect(raw):
+def inspect(raw, *, model=230, readonly=False):
     table = tag_table(raw)
     check(table and table.start >= 3, INVALID)
     # The observed last-issued ID is doubled, not a count or a free slot.
@@ -35,7 +35,13 @@ def inspect(raw):
     for key, tag in table.tags.items():
         builtin = key in BUILTINS
         if not builtin:
-            check(10000 < int(key, 16) <= last and table.attributes[key] == CUSTOM, INVALID)
+            check(10000 < int(key, 16) <= last, INVALID)
+            attr = table.attributes[key]
+            # Model 246 stores non-default opaque values on user tags. Never
+            # interpret or normalize them. The entire definition is copied.
+            if not readonly:
+                check(attr == CUSTOM or (model == 246 and attr[0] >> 24 == 255
+                                         and attr[1:] == CUSTOM[1:]), INVALID)
         node, path = key, []
         while node != ROOT:
             check(len(path) < MAX_DEPTH and (node in BUILTINS) == builtin, INVALID)
@@ -55,7 +61,7 @@ def validate(paths):
                   and all(ch.isprintable() for ch in name) and len(name.encode('utf-8')) <= 40, BAD_PATH)
 
 
-def merge(raw, table, last, rows, paths):
+def merge(raw, table, last, rows, paths, *, model=230):
     validate(paths)
     siblings = defaultdict(list)
     for row in rows:
@@ -95,7 +101,8 @@ def merge(raw, table, last, rows, paths):
     index = b''.join(uv(int(p, 16)*2) + uv(int(k, 16)*2) for p, ids in children.items() for k in ids)
     patched = b''.join((raw[:table.start-3], uv(last*2), count, definitions, new_defs,
                         count, index, raw[table.end:]))
-    after, counter, result = inspect(patched)
+    after, counter, result = inspect(patched, model=model)
+    check(table.attributes.items() <= after.attributes.items(), INVALID)
     check(counter == last and result == rows + additions and after.start == table.start
           and patched[after.end:] == raw[table.end:]
           and [pair for pair in after.pairs if pair[1] in table.tags] == table.pairs, INVALID)
@@ -109,12 +116,18 @@ def dispatch(path: Path, request: dict):
     core.require_verified_save(header)
     check(int.from_bytes(header[16:20], 'little') == (246 if header[:12] == core.SAVE_1204 else 230),
           INVALID)
-    table, last, rows = inspect(raw)
+    model = int.from_bytes(header[16:20], 'little')
     if 'paths' not in request and not request.get('apply'):
-        return dict(save=str(path), fingerprint=mark, tags=rows)
+        _, _, rows = inspect(raw, model=model, readonly=True)
+        try:
+            inspect(raw, model=model)
+        except ValueError:
+            return dict(save=str(path), fingerprint=mark, tags=rows, readonly=True)
+        return dict(save=str(path), fingerprint=mark, tags=rows, readonly=False)
+    table, last, rows = inspect(raw, model=model)
     check(request.get('fingerprint') == mark, '存档已变化，请重新读取后再写入')
     paths = request.get('paths')
-    patched, additions, reused = merge(raw, table, last, rows, paths)
+    patched, additions, reused = merge(raw, table, last, rows, paths, model=model)
     digest = hashlib.sha256(json.dumps([mark, paths, additions], sort_keys=True).encode()).hexdigest()
     result = dict(source_fingerprint=mark, additions=additions, reused=reused, total=len(rows)+len(additions))
     if not request.get('apply'):

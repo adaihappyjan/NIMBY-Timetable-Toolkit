@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible">Select filtered results</button><button id="ws-select-none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Passenger demand"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>Batch presets · Preview before writing</h3><p>Change only specified fields in selected timetables. Blank fields retain their values; depot loops can be limited to one run.</p>
       <div class="ws-fields"><label>Operating days<select id="ws-days"><option value="">Leave unchanged</option><option value="127">Every day</option><option value="31">Monday–Friday</option><option value="15">Monday–Thursday</option><option value="96">Saturday and Sunday</option><option value="custom">Enable manually</option></select></label>
@@ -46,7 +46,7 @@
       <div id="ws-eligible" role="status"></div>
       <div class="ws-tools"><button id="ws-autoselect">Select eligible only</button><button id="ws-family">Select remaining lists in timetable</button><button id="ws-preview" class="primary-button">Preview selected changes</button><button id="ws-apply" disabled>Write a new save</button><button id="ws-open-editor">Open selected timetable in full editor</button></div><div id="ws-batch-result"></div>
     </article>
-    <article class="ws-panel" data-ws-panel="audit" hidden><h3>Weekly connections and depot plan</h3><p>After verifying the selected export, inspect the full week, including Sunday–Monday. You must confirm depot capacity; it is not guessed from track counts.</p>
+    <article class="ws-panel" data-ws-panel="audit" hidden><h3>Weekly connections and depot plan</h3><p>Check the selected export for the full week, including Sunday to Monday. Select single-stop depots and enter their capacities, or leave them unchecked for connections only.</p>
       <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair">Find compatible exports</button><button id="ws-audit" class="primary-button">Check the full fleet's weekly plan</button></div><div id="ws-pairs"></div>
       <section id="ws-week" hidden><div class="ws-tools"><label>Trains<select id="ws-train"></select></label>
       <button id="ws-load-week">View seven-day timeline</button></div>
@@ -57,11 +57,12 @@
       <div class="ws-fields"><label>Window start<input id="ws-window-start" value="07:00"></label><label>Window end<input id="ws-window-end" value="09:30"></label><label>A Headway (s)<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B Headway (s)<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B Offset (s)<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
       <div class="ws-tools"><button id="ws-add-window">Add time window</button><button id="ws-clear-windows">Clear time windows</button><button id="ws-corridor" class="primary-button">Calculate merged departures</button><button id="ws-download-corridor" disabled>Export sequence CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
     <article class="ws-panel" data-ws-panel="demand" hidden>
-      <h3>Passenger demand · Curve editor</h3>
+      <h3>Travel demand · demand curves</h3>
       <p>For network-wide changes, use Global demand factor in Company options. To adjust hours or distances, read a save and write a new copy, or edit an exported demand curve as a separate TSV.</p>
       <div class="ws-tools"><button class="secondary-button" id="dc-save">Read curves from selected save</button><button class="secondary-button" id="dc-load">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
       <div id="dc-source" class="ws-fields" hidden><label>Demand curves in this save<select id="dc-curve"></select></label></div>
       <div id="dc-controls" hidden>
+        <div id="dc-examples" class="ws-tools"><button id="dc-morning">Preview weekdays 07–09 plus 20%</button><button id="dc-midday">Preview weekdays 10–16 minus 20%</button><small>Preview origin weights only, capped at 100%. This does not directly set passenger counts.</small></div>
         <div class="ws-fields">
           <label>Adjust<select id="dc-field"><option value="origin">Origin demand</option><option value="destination">Destination attraction</option><option value="distance">Distance weight</option></select></label>
           <label id="dc-days">Days<select id="dc-day"><option value="all">Every day</option><option value="work">Monday–Friday</option><option value="weekend">Weekend</option></select></label>
@@ -90,26 +91,38 @@
       <label>Log contents<textarea id="ws-log" rows="6" placeholder="Paste data containing NIMBY_DIAG| log; maximum 500 KB"></textarea></label><button id="ws-log-parse">Analyze log</button><div id="ws-log-result"></div></article>
     <article class="ws-panel" data-ws-panel="tasks" hidden><h3>Task center and verification checklist</h3><p>Save writes are serialized for safety. Compatible-export checks use at most two workers, with lower concurrency for large saves. A write cannot be forcibly cancelled.</p><button id="ws-tasks-refresh">Refresh task history</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
+  const filters=$('#ws-search').parentElement;
+  const stage=document.createElement('article');stage.id='ws-stage';stage.className='ws-notice';stage.hidden=true;filters.before(stage);
+  section.querySelector('.ws-intro').before(section.querySelector('.ws-tabs'));
+  Object.assign(W,{accountingRevision:0,corridorRevision:0,auditRevision:0});
+  function resetRanking(){W.accountingRevision++;delete W.results.accounting;$('#ws-accounting-result').textContent=$('#ws-account-file').value?"Recalculate for the current filters.":"Export an accounting TSV and refresh the list.";}
+  function resetCorridor(){W.corridorRevision++;delete W.results.corridor;$('#ws-download-corridor').disabled=true;$('#ws-corridor-result').replaceChildren();}
+  const exportHelp="<p>Requires the matching in-game timetable export JSON.<button data-jump=\"exports\">Show export instructions</button></p>";
   const status = (message,error=false) => {$('#ws-status').textContent=message; $('#ws-status').classList.toggle('error',error);};
   let readinessTimer, checkRevision=0;
   window.queueReadiness=()=>{
     const panel=$('#ready-panel'), save=$('#save-select').value, version=++checkRevision;
     clearTimeout(readinessTimer);
+    state.readiness=null;
     panel.hidden=!save;
     if(!save)return;
     panel.textContent="Checking save format, tracks and timetables in read-only mode…";
     readinessTimer=setTimeout(async()=>{
       try{
         const r=await api('/api/readiness',{method:'POST',body:JSON.stringify({save}),timeoutMs:120000});
-        if(version!==checkRevision||save!==$('#save-select').value)return;
+        if(version!==checkRevision||state.sourceChanged||save!==$('#save-select').value)return;
+        state.readiness=r;
+        $('#ls-version').textContent=r.game_version.save_release||'—';
         const t=r.timetable, v=r.game_version;
         const ok=v.safe_to_write;
-        panel.innerHTML=`<strong>${esc(v.save_release||"Unknown")} · ${ok?"Format verified":"Read only"}</strong>
+        panel.innerHTML=`<strong>${esc(v.save_release||"Unknown")} · ${ok?"Format allows writing a copy":"Read only"}</strong>
           <div class="ws-tools">
           <button data-go="workspace" ${!t.count?'disabled':''}>Line workspace · ${t.count||0} lists</button>
           <button data-go="autotrack" ${!ok||r.track.error?'disabled':''}>Automatic track laying · ${r.track.count||0} Nodes</button>
-          <button data-go="linestyle">Icon editor</button>
+          <button data-go="linestyle">${v.save_release==='1.19.10'?"Game tags":"Change line icons"}</button>
           <button data-go="refresh">Check again</button></div>
+          <p>Icons · ${r.icons?`${r.icons.paired} / ${r.icons.count} paired`:"Unconfirmed"}　Tag library · ${r.tags?`${r.tags.count} items · ${r.tags.writable?"Can add":"Read-only"}`:"Unconfirmed"}</p>
+          <p>Timetable · ${t.error?"Unavailable":ok&&!t.issues.length?"Changes can be previewed":"Check individually"}　Tracks · ${r.track.error?"Unavailable":ok?"Blueprint preview available":"Read-only"}　Selected objects are checked again before writing.</p>
           <small>${t.error?esc(t.error):`Stacking ${t.stacked} · Shared ${t.shared} · Issue ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
             ${r.track.error?esc(r.track.error):` · Blueprint nodes ${r.track.planned}${r.track.free_slots?` · Preserved empty track slots ${r.track.free_slots}`:''}`}</small>
           <p>${esc(v.note)}</p>`;
@@ -120,8 +133,6 @@
     const view=e.target.dataset.go;if(!view)return;
     if(view==='refresh')return window.queueReadiness();
     document.querySelector(`[data-view="${view}"]`)?.click();
-    if(view==='workspace'&&!W.catalog)$('#ws-load').click();
-    if(view==='linestyle'&&$('#ic-studio').hidden)$('#ic-open').click();
   };
   $('#save-select').addEventListener('change',window.queueReadiness);
   if(state.bootstrapReady)window.queueReadiness();
@@ -129,7 +140,7 @@
     if(state.taskActive) {toast("A task is running; wait for it to finish.",true);return;}
     status("Processing in background; you can continue browsing…");
     const save = $('#save-select').value;
-    return startTask('workspace',{operation,save,...payload},{revision:W.revision,save,payload:clone(payload)});
+    return startTask('workspace',{operation,save,...payload},{revision:W.revision,save,payload:clone(payload),accountingRevision:W.accountingRevision,corridorRevision:W.corridorRevision,auditRevision:W.auditRevision});
   }
   function requireCatalog(){if(!W.catalog||W.catalog.save!==$('#save-select').value)throw new Error("The save changed or has not been loaded. Read the selected save first.");}
   const guard = fn => async () => {try{await fn();}catch(e){status(e.message,true);toast(e.message,true);}};
@@ -146,16 +157,78 @@
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
     if(W.catalog?.save!==key)return;
-    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{if(!e.id.startsWith('dc-'))fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
+    const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{if(e.closest('[data-ws-panel="batch"],[data-ws-panel="corridor"]')||e=== $('#ws-search')||e=== $('#ws-templates'))fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`Could not save draft: ${e.message}`,true));
   },400);}
   async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
     W.selected=new Set((value.selected||[]).slice(0,100).filter(id=>W.catalog.groups.some(g=>opruleKey(g)===id&&g.editable&&g.kind==='timetable')));W.windows=value.windows||[];
-    for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(['ws-once','ws-whole','ws-split','ws-stacked','ws-skip'].includes(id))continue;if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
+    for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(['ws-once','ws-whole','ws-split','ws-stacked','ws-skip'].includes(id))continue;if(e&&(e.closest('[data-ws-panel="batch"],[data-ws-panel="corridor"]')||e=== $('#ws-search')||e=== $('#ws-templates'))){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
     for(const [id,cap] of Object.entries(value.depots||{})){const check=$$('[data-ws-depot]').find(e=>e.dataset.wsDepot===id);if(check)check.checked=true;const field=$$('[data-ws-capacity]').find(e=>e.dataset.wsCapacity===id);if(field)field.value=cap;}
     $$('[data-ws-day]').forEach(e=>e.checked=(value.weekdays||[]).includes(e.dataset.wsDay));
     showCapacities();updateSegments();renderWindows();renderCatalog();$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';if(value.last_output)acceptance(value.last_output);
   }
+  window.discardServicePlan=()=>{W.pending=null;stage.hidden=true;stage.replaceChildren();};
+  function offerPlan(){
+    const p=W.pending;
+    if(!p||p!==TTD.plan||!W.catalog)return;
+    const catalog=W.catalog;
+    if(catalog.fingerprint!==state.lineTimetable?.fingerprint){
+      window.discardServicePlan();return status("Save changed. Read the lines and calculate again.",true);
+    }
+    const owners=new Set(catalog.groups.filter(g=>g.kind==='template'&&g.schedule_id===p.template).map(g=>g.owner_line_id).filter(Boolean));
+    const line=[...owners][0];
+    const stops=new Map(catalog.lines.map(l=>[l.id,l.stop_count]));
+    const matches=catalog.groups.filter(g=>owners.size===1&&g.kind==='timetable'&&g.editable&&g.order_list_count<=1&&
+      g.entries.filter(e=>e.line_id===line).length===1&&stops.get(line)>1&&
+      g.entries.some(e=>stops.get(e.line_id)===1)&&
+      g.entries.every(e=>!e.stacked_entries?.length&&(e.line_id===line||stops.get(e.line_id)===1)));
+    const periods=[];
+    for(const d of p.deps){
+      const interval=d.peak?p.peakH:p.offH;
+      if(interval!==periods.at(-1)?.interval)periods.push({start:d.t,interval});
+    }
+    let reason='';
+    if(!matches.length)reason="No corresponding independent schedule. One service order, an existing single-stop depot candidate and no stacked orders are required. Use the order editor for manual setup.";
+    else if(periods.length>5||periods.some(v=>v.start>172800||!Number.isInteger(v.start)||!Number.isInteger(v.interval*2)))reason="Use up to five bands. Start times must be whole seconds within 48 hours and offsets must be multiples of half a second. Adjust the calculation.";
+    stage.hidden=$('[data-ws-panel="batch"]').hidden;
+    stage.innerHTML='<strong>'+esc(p.line)+' · '+periods.length+" bands · estimated vehicles "+p.fleet+'</strong>'+
+      (reason?'<p>'+esc(reason)+"</p><button data-jump=\"orders\">Edit operating orders</button>":
+      "<p>Each band begins at its first calculated departure and uses the target interval as a vehicle offset. Operating days, depot times and vehicles are unchanged. Last departure, dwell and return trips are excluded. Check actual intervals in the game.</p>"+
+      "<select id=\"ws-stage-target\"><option value=\"\">Select matching schedule</option>"+matches.map((g,i)=>`<option value="${i}">${esc(g.schedule_name)} · ${g.trains.length} vehicles · short by ${Math.max(0,p.fleet-g.trains.length)} trains</option>`).join('')+"</select> <button id=\"ws-stage-use\">Fill preset for review</button>")+
+      " <button id=\"ws-stage-cancel\">Cancel transfer</button>";
+    $('#ws-stage-cancel').onclick=window.discardServicePlan;
+    if(reason)return;
+    $('#ws-stage-use').onclick=guard(()=>{
+      requireCatalog();
+      if(W.catalog!==catalog||W.pending!==TTD.plan||TTD.plan!==p)throw Error("Read again and recalculate.");
+      const g=matches[$('#ws-stage-target').value];
+      if(!g)throw Error("Choose a target schedule.");
+      if(!confirm("Replace the current batch draft? You will still need to confirm the depot and preview."))return;
+      W.selected=new Set([opruleKey(g)]);
+      for(const id of ['days','start','interval','depot-time','search'])$('#ws-'+id).value='';
+      for(const id of ['once','whole','split','stacked','skip'])$('#ws-'+id).checked=false;
+      $('#ws-weekdays').hidden=true;
+      $('#ws-periods-enabled').checked=true;$('#ws-periods-enabled').closest('details').open=true;
+      for(let i=0;i<5;i++){
+        const item=periods[i];$('#ws-period-time-'+i).value=item?opruleFormatTime(item.start):'';
+        $('#ws-period-offset-'+i).value=item?.interval||'';
+      }
+      const candidates=g.entries.filter(e=>stops.get(e.line_id)===1);
+      $$('[data-ws-depot]').forEach(e=>e.checked=false);
+      $('#ws-depot-filter').value=candidates.length===1?candidates[0].line_id:'';
+      $('#ws-depot-list').open=true;
+      resetWeek();invalidate();showCapacities();renderCatalog();saveProject();
+      window.discardServicePlan();
+      status("Transferred "+g.schedule_name+" · Confirm the depot candidate "+candidates.map(e=>e.line_name||e.line_id).join('、')+", then preview the changes.");
+      $('#ws-depot-list').scrollIntoView({block:'center'});
+    });
+  }
+  $('#ttd-transfer').onclick=()=>{
+    if(!TTD.plan||state.taskActive)return toast("Recalculate after the current task finishes.",true);
+    W.pending=TTD.plan;switchView('workspace','batch');
+    if(W.catalog)offerPlan();
+    window.scrollTo(0,0);
+  };
   function depotValues(){
     const fields=new Map($$('[data-ws-capacity]').map(f=>[f.dataset.wsCapacity,Number(f.value||0)]));
     return Object.fromEntries($$('[data-ws-depot]:checked').map(e=>[e.dataset.wsDepot,fields.get(e.dataset.wsDepot)||0]));
@@ -169,7 +242,8 @@
   function showCapacities(){
     const selected=new Set(Object.keys(depotValues()));
     for(const field of $$('[data-ws-capacity]'))field.parentNode.hidden=!selected.has(field.dataset.wsCapacity);
-    $('#ws-capacities').hidden=!selected.size;
+    for(const check of $$('[data-confirm-depot]'))check.checked=selected.has(check.dataset.confirmDepot);
+    $('#ws-capacities').hidden=!$$('[data-ws-depot]').length;
     $('#ws-depot-count').textContent=`(${selected.size} / ${$$('[data-ws-depot]').length})`;
     filterDepots();
   }
@@ -279,6 +353,10 @@
   }
   section.addEventListener('change',e=>{
     if(e.target.id==='ws-depot-filter'||e.target.id.startsWith('dc-'))return;
+    if(e.target.matches('[data-confirm-depot]')){
+      $$('[data-ws-depot]').find(d=>d.dataset.wsDepot===e.target.dataset.confirmDepot).checked=e.target.checked;
+      resetWeek();showCapacities();
+    }
     if(e.target.matches('[data-ws-depot]')){resetWeek();showCapacities();}
     if(e.target.matches('[data-ws-capacity]'))resetWeek();
     if(e.target.matches('[data-ws-group]')){
@@ -288,27 +366,45 @@
     }
     eligibility();invalidate();saveProject();
   });
-  section.addEventListener('input',e=>{if(e.target.id.startsWith('dc-'))return;if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
+  section.addEventListener('input',e=>{if(e.target.id.startsWith('dc-'))return;
+    if(e.target.closest('[data-ws-panel="corridor"]'))resetCorridor();
+    if(e.target.matches('[data-ws-capacity]'))resetWeek();
+    if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
   $('#ws-load').onclick=()=>run('catalog');$('#ws-templates').onchange=renderCatalog;
   $('#ws-select-visible').onclick=()=>selectGroups(filtered());
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};
   $('#ws-days').onchange=()=>{$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';};
-  $$('[data-ws-tab]').forEach(b=>b.onclick=()=>{$$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==b.dataset.wsTab);$$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t===b));if(b.dataset.wsTab==='tasks'||b.dataset.wsTab==='accounting')files();});
+  window.openWorkspaceTool=(tab='batch')=>{
+    $$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==tab);
+    $$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t.dataset.wsTab===tab));
+    filters.hidden=$('#ws-catalog').hidden=tab!=='batch';stage.hidden=tab!=='batch'||!W.pending;
+    const needs=['batch','audit','corridor'].includes(tab);
+    $('#ws-source').hidden=$('#ws-load').hidden=!needs;
+    $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
+    if(['tasks','accounting','diagnostic'].includes(tab))files();
+    if(needs&&!W.catalog&&!state.taskActive&&$('#save-select').value)$('#ws-load').click();
+    if(tab==='demand'&&!state.taskActive&&$('#dc-controls').hidden&&$('#save-select').value)$('#dc-save').click();
+    if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
+  };
+  $$('[data-ws-tab]').forEach(b=>b.onclick=()=>window.openWorkspaceTool(b.dataset.wsTab));
   $('#ws-preview').onclick=guard(()=>{if(state.taskActive){toast("A task is running; wait for it to finish.",true);return;}const payload=batchRequest();invalidate();run('batch',payload);});
   $('#ws-apply').onclick=guard(()=>{if(!W.preview||!previewIsCurrent(W.previewContext)||JSON.stringify(batchRequest())!==JSON.stringify(W.batchPayload)){invalidate();throw new Error("Parameters or save changed; preview again.");}if(confirm(`Will modify ${W.preview.changes.length} order lists and create a new save. Continue?`))run('batch',{...W.batchPayload,apply:true,preview_hash:W.preview.preview_hash,output:outputPath('Workspace')});});
   $('#ws-open-editor').onclick=guard(()=>{requireCatalog();if(W.selected.size!==1)throw new Error("Select exactly one timetable to open the editor.");renderOperatingRules({save:W.catalog.save,groups:W.catalog.groups,lines:W.catalog.lines,fingerprint:W.catalog.fingerprint});const id=[...W.selected][0];$('#oprule-schedule').value=id;opruleLoadGroup(W.catalog.groups.find(g=>opruleKey(g)===id));switchView('timetable');$('#oprule-editor').scrollIntoView({behavior:'smooth'});});
   $('#ws-pair').onclick=()=>run('pair');
   $('#ws-audit').onclick=guard(()=>{
     requireCatalog();
+    if(!$('#export-select').value){$('#ws-pairs').innerHTML=exportHelp;throw Error("Find a matching export or export a timetable from the game JSON.");}
     const depots=depotValues();
     if(Object.values(depots).some(n=>!Number.isInteger(n)||n<1||n>10000))throw Error("Depot capacity must be 1–10000");
     run('audit',{export:$('#export-select').value,depots,summarize_issues:true});
   });
   function resetWeek(){
+    W.auditRevision++;
     $('#ws-week').hidden=true;
     $('#ws-week-body').replaceChildren();$('#ws-audit-result').replaceChildren();W.auditSource=null;
   }
   $('#export-select').addEventListener('change',resetWeek);
+  window.invalidateExportAudit=resetWeek;
   $('#save-select').addEventListener('change',resetWeek);
   $('#ws-train').onchange=()=>$('#ws-week-body').replaceChildren();
   $('#ws-load-week').onclick=guard(()=>{
@@ -346,16 +442,33 @@
   }
   ['#ws-line-a','#ws-line-b'].forEach(id=>$(id).onchange=()=>{W.windows=[];updateSegments();renderWindows();});
   function newWindow(){const a=$('#ws-line-a').value,b=$('#ws-line-b').value;if(a===b)throw new Error("Select two different lines.");return {start:parseTime('#ws-window-start'),end:parseTime('#ws-window-end'),intervals:{[a]:+$('#ws-headway-a').value,[b]:+$('#ws-headway-b').value},phases:{[a]:0,[b]:+$('#ws-phase-b').value}};}
-  function renderWindows(){$('#ws-windows').innerHTML=table(["Time window added","Headways for both lines / s"],(W.windows||[]).map(w=>[`${clock(w.start)} – ${clock(w.end)}`,Object.values(w.intervals).join(' / ')]));}
+  function renderWindows(){resetCorridor();$('#ws-windows').innerHTML=table(["Time window added","Headways for both lines / s"],(W.windows||[]).map(w=>[`${clock(w.start)} – ${clock(w.end)}`,Object.values(w.intervals).join(' / ')]));}
   $('#ws-add-window').onclick=guard(()=>{(W.windows ||= []).push(newWindow());renderWindows();saveProject();});
   $('#ws-clear-windows').onclick=()=>{W.windows=[];renderWindows();saveProject();};
   $('#ws-corridor').onclick=guard(()=>{requireCatalog();const stations=$('#ws-segment').value.split('|');if(stations.length!==2)throw new Error("Select a same-direction shared entry section.");run('corridor',{branches:[{id:$('#ws-line-a').value,stations,entry_travel:+$('#ws-travel-a').value},{id:$('#ws-line-b').value,stations,entry_travel:+$('#ws-travel-b').value}],windows:W.windows?.length?W.windows:[newWindow()]});});
   function download(name,text,type='text/plain'){const url=URL.createObjectURL(new Blob(['\ufeff',text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   $('#ws-download-corridor').onclick=()=>download("Shared-track departure sequence.csv","Lines ID,Shared-track entry time (s),Departure time (s),Gap from previous departure (s)\r\n"+(W.results.corridor?.events||[]).map(e=>[e.line,e.entry_time,e.origin_departure,e.gap].join(',')).join('\r\n'),'text/csv');
-  $('#ws-accounting').onclick=()=>run('accounting',{accounting:$('#ws-account-file').value,kind:$('#ws-kind').value,period:$('#ws-period').value,metric:$('#ws-metric').value,timestamp:$('#ws-account-stamp').value||null});
+  $('#ws-accounting').onclick=()=>!$('#ws-account-file').value?resetRanking():run('accounting',{accounting:$('#ws-account-file').value,kind:$('#ws-kind').value,period:$('#ws-period').value,metric:$('#ws-metric').value,timestamp:$('#ws-account-stamp').value||null});
   ['#ws-account-file','#ws-kind','#ws-period'].forEach(id=>$(id).onchange=()=>$('#ws-account-stamp').innerHTML="<option value=\"\">Latest cycle</option>");
-  async function files(){try{const res=await api('/api/workspace/files');const v=$('#ws-account-file').value;setOptions($('#ws-account-file'),res.accounting);if(res.accounting.some(f=>f.path===v))$('#ws-account-file').value=v;
-    $('#ws-mod-package').innerHTML=(res.mod_packages||[]).map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('')||"<option value=\"\">No generated packages yet; generate one first</option>";
+  for(const id of ['ws-account-file','ws-kind','ws-period','ws-account-stamp','ws-metric'])document.getElementById(id).addEventListener('change',resetRanking);
+  let filesRevision=0;
+  async function files(){
+    const revision=++filesRevision;
+    const picker=$('#ws-mod-package');
+    if(state.requestedMod)picker.value='';
+    try{const res=await api('/api/workspace/files');
+    if(revision!==filesRevision)return;
+    const v=$('#ws-account-file').value;setOptions($('#ws-account-file'),res.accounting);if(res.accounting.some(f=>f.path===v))$('#ws-account-file').value=v;
+    const account=res.accounting.find(f=>f.path===$('#ws-account-file').value);
+    const fileMark=account&&[account.path,account.modified_ns,account.size].join('|');
+    if(!account||fileMark!==W.accountFileMark||v!==$('#ws-account-file').value){
+      W.accountFileMark=fileMark;$('#ws-account-stamp').innerHTML="<option value=\"\">Latest cycle</option>";resetRanking();}
+    const prior=state.requestedMod||picker.value, packs=res.mod_packages||[];
+    picker.innerHTML='<option value="">'+(packs.length?"Select a generated package":"No generated packages yet; generate one first")+'</option>'+
+      packs.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
+    picker.value=packs.includes(prior)?prior:'';
+    if(state.requestedMod&&!picker.value)status("Generated package not found. Generate it again or choose a package manually.",true);
+    state.requestedMod='';
     $('#ws-tasks').innerHTML=table(["Start time","Tasks","Results","New save / error"],res.history.slice().reverse().map(t=>[new Date(t.started*1000).toLocaleString(),t.operation||t.action,t.ok?"Completed":"Incomplete",t.output||t.error||"Read-only tasks"]));
   }catch(e){status(e.message,true);}}
   $('#ws-tasks-refresh').onclick=files;
@@ -396,14 +509,19 @@
   };
   window.workspaceFailure=message=>status(message,true);
   window.workspaceResult=async (r,context)=>{
+    if((r.operation==='accounting'&&context?.accountingRevision!==W.accountingRevision)||
+       (r.operation==='corridor'&&context?.corridorRevision!==W.corridorRevision)||
+       (['audit','timeline'].includes(r.operation)&&context?.auditRevision!==W.auditRevision))return status("Inputs changed. Calculate again.");
     W.results[r.operation]=r;status("Completed."+(r.scope||''));
     if(r.operation==='catalog'){
       W.catalog=r;resetWeek();invalidate();const c=r.counts;$('#ws-source').textContent=`${r.save} · ${r.game_version?.save_release||"Unknown version"} · ${c.timetables} independent operating timetables / ${c.templates} line templates / ${c.trains} trains (internal objects ${c.objects}）`;
       const depots=r.lines.filter(l=>l.stop_count===1);$('#ws-depots').innerHTML=depots.map(l=>`<label><input type="checkbox" data-ws-depot="${esc(l.id)}">${esc(l.name)} <small>Single-stop candidate; please confirm</small></label>`).join('')||"No single-stop depot candidates.";
-      $('#ws-capacities').innerHTML=depots.map(l=>`<label>${esc(l.name)} Capacity<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="1–10000"></label>`).join('');
-      const opts=r.lines.filter(l=>l.stop_count>1).map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');$('#ws-line-a').innerHTML=opts;$('#ws-line-b').innerHTML=opts;$('#ws-line-b').selectedIndex=Math.min(1,$('#ws-line-b').options.length-1);await restoreProject();await files();
+      $('#ws-capacities').innerHTML=depots.map(l=>`<div><label><input type="checkbox" data-confirm-depot="${esc(l.id)}">${esc(l.name)}</label><label>Capacity<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="1–10000"></label></div>`).join('');
+      const opts=r.lines.filter(l=>l.stop_count>1).map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');$('#ws-line-a').innerHTML=opts;$('#ws-line-b').innerHTML=opts;$('#ws-line-b').selectedIndex=Math.min(1,$('#ws-line-b').options.length-1);await restoreProject();if(W.catalog===r)offerPlan();await files();
     }else if(r.operation==='pair'){
-      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} worker processes</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.matched?"Structure compatibility":esc(p.reason)} ${p.matched?`<button data-ws-use-export="${i}">Use</button>`:''}</div>`).join('');
+      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} worker processes</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.modified?new Date(p.modified*1000).toLocaleString():''} · ${p.matched?"Timetable and train structures are compatible":esc(p.reason)} ${p.matched?`<button data-ws-use-export="${i}">Use</button>`:''}</div>`).join('');
+      if(!W.catalog&&!state.taskActive&&!$('[data-ws-panel="audit"]').hidden)run('catalog');
+      if(!r.pairs.some(p=>p.matched))$('#ws-pairs').insertAdjacentHTML('beforeend',exportHelp);
       $$('[data-ws-use-export]').forEach(b=>b.onclick=()=>{const p=r.pairs[+b.dataset.wsUseExport].path;const el=$('#export-select');if(![...el.options].some(o=>o.value===p))el.add(new Option(p.split(/[\\/]/).pop(),p));el.value=p;el.dispatchEvent(new Event('change'));status("Compatible export selected; it will be verified again before writing.");});
     }else if(r.operation==='batch'){
       if(r.preview&&!previewIsCurrent(context)){
@@ -431,7 +549,7 @@
       $('#ws-corridor-result').innerHTML=`<p>${esc(r.scope)} Total ${r.events.length} departures; first 300 shown below.</p>`+table(["Lines","Entry time","Departure time","Previous departure gap / s"],r.events.slice(0,300).map(e=>[W.catalog?.lines.find(l=>l.id===e.line)?.name||e.line,clock(e.entry_time),clock(e.origin_departure),e.gap]));$('#ws-download-corridor').disabled=false;
     }else if(r.operation==='accounting'){
       $('#ws-account-stamp').innerHTML="<option value=\"\">Latest cycle</option>"+r.timestamps.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join('');$('#ws-account-stamp').value=r.timestamp;
-      $('#ws-accounting-result').innerHTML=`<p>${esc(r.scope)} Statistics date: ${esc(r.timestamp)}; Total ${r.rankings.length} items.</p>`+table(["Rank","Objects","Value"],r.rankings.map((x,i)=>[i+1,x.name,x.value==null?"Unknown":r.metric==='full_departure_ratio'?`${(x.value*100).toFixed(2)}%`:Number(x.value.toFixed(2))]));
+      $('#ws-accounting-result').innerHTML=`<p>${esc(r.scope)} Files ${esc(r.source.split(/[\\/]/).pop())} · Statistics date ${esc(r.timestamp)}; Total ${r.rankings.length} items.</p>`+table(["Rank","Objects",$('#ws-metric').selectedOptions[0].textContent+' / '+(r.metric==='full_departure_ratio'?'%':r.metric.startsWith('pax_')?"passenger trips":r.metric==='train_departed_full'?"times":"game time units")],r.rankings.map((x,i)=>[i+1,x.name,x.value==null?"Unknown":r.metric==='full_departure_ratio'?`${(x.value*100).toFixed(2)}%`:Number(x.value.toFixed(2))]));
     }
   };
   async function acceptance(r){
@@ -440,7 +558,7 @@
     if(revision!==state.saveRevision)return;
     $('#ws-acceptance').innerHTML=`<h4>Verify current output</h4><p>${esc(r.output_save)}</p><p>✓ Compression round-trip verified · Original save retained</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>I loaded this output save in the game</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>I checked depot departures, headways and returns</label><p>These are your confirmations, not automatic verification.</p><button id="ws-accept-export">Use this output and verify a fresh export</button>`;
     ['#ws-accept-load','#ws-accept-run'].forEach(id=>$(id).onchange=()=>send('/api/workspace/state',{key,patch:{loaded:$('#ws-accept-load').checked,running:$('#ws-accept-run').checked}}).catch(e=>status(e.message,true)));
-    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');};
+    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');switchView('workspace','audit');};
   }
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
   const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML="<button id=\"ws-undo\">Undo</button><button id=\"ws-redo\">Redo</button><span id=\"ws-draft-state\">Drafts stay on this computer; no save writes</span>";$('#oprule-editor')?.prepend(draftBar);
@@ -490,8 +608,13 @@
   function undo(redo){const source=redo?W.redo:W.undo,target=redo?W.undo:W.redo;if(!source.length)return;target.push(clone(OPR.draft));OPR.draft=source.pop();W.draft=clone(OPR.draft);W.restoring=true;try{opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();}finally{W.restoring=false;}persistDraft();}
   $('#ws-undo').onclick=()=>undo(false);$('#ws-redo').onclick=()=>undo(true);
   $('#save-select').addEventListener('change',()=>{
-    for(const id of ['ws-once','ws-whole','ws-split','ws-stacked','ws-skip'])document.getElementById(id).checked=false;
-    clearTimeout(projectTimer);invalidate();W.catalog=null;W.selected.clear();W.results={};W.undo=[];W.redo=[];W.draft=null;
+    for(const el of $$('#ws-search,#ws-templates,[data-ws-panel="batch"] input,[data-ws-panel="corridor"] input')){
+      if(el.type==='checkbox')el.checked=el.defaultChecked;
+      else el.value=el.defaultValue;
+    }
+    $('#ws-days').value='';$('#ws-weekdays').hidden=true;
+    $('#ws-account-stamp').innerHTML="<option value=\"\">Latest cycle</option>";
+    clearTimeout(projectTimer);invalidate();W.catalog=null;W.selected.clear();W.results={};W.windows=[];renderWindows();resetRanking();$('#ws-segment').replaceChildren();W.undo=[];W.redo=[];W.draft=null;
     $('#ws-download-corridor').disabled=true;
     for(const id of ['#ws-source','#ws-batch-result','#ws-pairs','#ws-depots','#ws-capacities','#ws-line-a','#ws-line-b','#ws-corridor-result','#ws-acceptance','#ws-audit-result'])$(id).textContent='';
     $('#ws-depot-count').textContent='';$('#ws-depot-filter').value='';$('#ws-depot-list').open=false;

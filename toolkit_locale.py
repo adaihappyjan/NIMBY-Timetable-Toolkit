@@ -11,7 +11,7 @@ import re
 ROOT=Path(__file__).resolve().parent
 SUPPORTED=('en','zh-CN')
 # API keys stay unchanged. These fields contain application-owned prose only.
-DISPLAY_FIELDS=frozenset(('message','detail','reason','error','warning','warnings',
+DISPLAY_FIELDS=frozenset(('last_error','message','detail','reason','error','warning','warnings',
     'errors','notes','hint','help','description','action','title','recommendation',
     'limitations','risks','summary','label','note','post_load_note','scope','problem'))
 DATA_FIELDS=frozenset(('name','path','source','output','filename','save','export',

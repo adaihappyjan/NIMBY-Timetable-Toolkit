@@ -2,6 +2,20 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.3.0](docs/RELEASE_2.3.0.txt)
+
+- 1.20.4 支持一次写入新标签、线路分配与图标，保留已有标签属性。新增只读及图标包诊断。
+- 切换来源或更改输入会清除相关旧预览。运行图可带入分时段预设，地图规划点可送入自动铺轨。
+- 重排新手入口，整合接续与车库检查。新增四类副本手动清理。
+- Create and assign tags alongside line icons on 1.20.4. Invalidate stale results, transfer service bands and route map points. See the bilingual notes for details.
+
+## [v2.2.0](docs/RELEASE_2.2.0.txt)
+
+- ORM 缓存引擎 3 优先显示旧图，按需后台复核。游戏与现实路网共用本地铁路瓦片。
+- 增加离线覆盖图、实时统计、联网诊断与可恢复的游戏图层不透明度调整。
+- ORM cache engine 3 serves eligible older tiles while revalidating in the background. The game and reference map now share rail tiles.
+- Explore coverage offline, monitor cache activity and adjust or restore the standard game overlay opacity.
+
 ## [v2.1.0](docs/RELEASE_2.1.0.txt)
 
 - 新增游戏标签库，支持批量创建层级、跨存档导入导出和按上级筛选线路。

@@ -10,7 +10,9 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
-See the [v2.1.0 notes](docs/RELEASE_2.1.0.txt) for game tag trees and passenger demand adjustments.
+The [v2.3.0 notes](docs/RELEASE_2.3.0.txt) cover single-copy tag and icon edits, time-band transfer, routing from map points and source checks.
+
+See the [v2.2.0 notes](docs/RELEASE_2.2.0.txt) for ORM cache engine 3, offline coverage and game overlay settings.
 
 **Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The source build supports [1.20.4](docs/COMPATIBILITY_1.20.4.md) and [1.19.10](docs/COMPATIBILITY_1.19.10.md) saves. Other formats are read-only.
 

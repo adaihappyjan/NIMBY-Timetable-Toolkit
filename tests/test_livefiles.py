@@ -34,3 +34,15 @@ def test_scan_copies_and_subsecond_changes(tmp_path,monkeypatch):
     before=web.file_info(tmp_path/'City.nimbyrails5')['modified_ns']
     os.utime(tmp_path/'City.nimbyrails5',ns=(int(before)+1000,int(before)+1000))
     assert web.file_info(tmp_path/'City.nimbyrails5')['modified_ns']!=before
+
+def test_version_hint_tracks_overwritten_save_before_readiness(tmp_path, monkeypatch):
+    from toolkit_binary import SAVE_1204
+    monkeypatch.setattr(web, "SAVE_DIR", tmp_path)
+    save = tmp_path / "Sample.nimbyrails5"
+    save.write_bytes(bytes.fromhex("4e4d42590200010013000a00") + bytes(8))
+    before = web.recent_files()["saves"][0]
+    assert before["save_release"] == "1.19.10"
+    save.write_bytes(SAVE_1204 + bytes(4) + (246).to_bytes(4, "little"))
+    changed = int(before["modified_ns"]) + 2_000_000_000
+    os.utime(save, ns=(changed, changed))
+    assert web.recent_files()["saves"][0]["save_release"] == "1.20.4"

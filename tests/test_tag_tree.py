@@ -88,3 +88,51 @@ def test_real_accounting_column_names(tmp_path):
     data.write_text('id\tkind\tperiod\ttimestamp\t'+'\t'.join(cols)+'\nA\tline\tdaily\t1\t3\t4\t9\t2\t\n', 'utf-8')
     for column, value in zip(cols, (3,4,9,2,None)):
         assert ws.accounting(data, metric=column)['rankings'][0]['value'] == value
+
+@pytest.mark.parametrize('attr', [0xfffdfdff, 0xffa7a7f5])
+def test_existing_exo_metadata_is_preserved_only_in_verified_model(attr):
+    raw = raw_fixture([(10001, 0, 'EXO')], 10001).replace(
+        string('EXO') + uv(0xffffffff), string('EXO') + uv(attr))
+    with pytest.raises(ValueError):
+        tags.inspect(raw)
+    before = tags.inspect(raw, readonly=True)[0]
+    assert before.attributes[hex(10001)][0] == attr
+    updated, added, _ = tags.merge(raw, *tags.inspect(raw, model=246),
+                                   [['EXO', 'Toronto']], model=246)
+    after = tags.inspect(updated, model=246)[0]
+    assert before.attributes.items() <= after.attributes.items()
+    assert [a['id'] for a in added] == [hex(10002)]
+    for bad in (uv(attr) + bytes([0, 1, 0]), uv(0x7fffffff) + bytes(3)):
+        changed = raw.replace(uv(attr) + bytes(3), bad)
+        with pytest.raises(ValueError):
+            tags.inspect(changed, model=246)
+
+
+def test_create_tag_and_change_icon_in_one_verified_copy(tmp_path, monkeypatch):
+    import toolkit_linestyle as style
+    from test_compatibility_1204 import network, HEADER, SECOND, LINE_ID, KEY
+    base = network().rsplit(uv(20000) + uv(2), 1)[0]
+    raw = base + raw_fixture([(10001, 0, 'EXO')], 10001).replace(
+        string('EXO') + uv(0xffffffff), string('EXO') + uv(0xffa7a7f5))
+    source = tmp_path / 'city.nimbyrails5'
+    output = tmp_path / 'result.nimbyrails5'
+    original = HEADER + binary.Zstd().compress(raw)
+    source.write_bytes(original)
+    monkeypatch.setattr(style, 'icon_catalog', lambda raw, **kw: {KEY: {'digest': 'k'}})
+    req = dict(operation='line-style', save=str(source), fingerprint=ws.fingerprint(source),
+               selected=[SECOND], mode='add', icon_assignments={SECOND: KEY},
+               new_tag_path=['EXO', 'Toronto'])
+    preview = ws.dispatch(req)
+    assert len(preview['additions']) == len(preview['changes']) == 1
+    req.update(apply=True, preview_hash=preview['preview_hash'], output=str(output))
+    with pytest.raises(ValueError):
+        ws.dispatch(dict(req, new_tag_path=['EXO', 'Other']))
+    assert not output.exists()
+    result = ws.dispatch(req)
+    assert result['compressed_readback_verified'] and result['atomic_write_verified']
+    assert source.read_bytes() == original
+    saved = ws.read_save(output)[2]
+    rows = style.read_routes(saved)
+    assert rows[SECOND].icon == KEY and set(rows[SECOND].tags) == {103, 10002}
+    assert rows[LINE_ID].public() == style.read_routes(raw)[LINE_ID].public()
+    assert tags.inspect(saved, model=246)[0].attributes[hex(10001)][0] == 0xffa7a7f5

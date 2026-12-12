@@ -35,7 +35,7 @@
       '<span class="ls-fallback">' + escape(item?.name.slice(0, 2) || '—') + '</span>';
   };
   const prefs = (save, patch) => api('/api/workspace/state', {method:'POST', body:JSON.stringify({
-    key:'line-groups:' + save.replace(/(?:_Icons_\d{8}_\d{6})+(?=\.nimbyrails5$)/i, ''), patch
+    key:'line-groups:' + save.replace(/(?:_(?:Icons|Tags|Demand|CustomTimetable|Workspace)_\d{8}_\d{6})+(?=\.nimbyrails5$)/i, ''), patch
   })});
   function updateSources() {
     field('save').innerHTML = source.innerHTML;
@@ -79,16 +79,24 @@
     return data.lines.filter(row => row.depot && row.paired && row.station_icon === '' &&
       row.icon && icons.get(row.icon)?.station && !assigned.has(row.id));
   }
+  // Normalize only a complete route code or the suffix of a line badge.
+  // Never take a pack's sort prefix (e.g. 01) for the route number.
+  function matchKey(name, badge=false) {
+    const text=String(name||'').normalize('NFKC').trim().toLowerCase();
+    const number=badge?text.match(/(?:^|[\s_-])(?:line\s*)?([a-z]?)0*(\d+)(?:\s*\u53f7?\u7ebf)?$/i):
+      text.match(/^(?:line\s*)?([a-z]?)0*(\d+)(?:\s*\u53f7?\u7ebf)?$/i);
+    return number?number[1]+number[2]:text.replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_');
+  }
   function codeMatches() {
     const group = field('pack').value;
     if (!group) return new Map();
     const unique = new Map();
     for (const icon of data.icons) {
-      if (!icon.local || (icon.group_id || icon.group) !== group) continue;
-      const name = icon.name.normalize('NFC').toLowerCase();
+      if ((icon.group_id || icon.group) !== group) continue;
+      const name = matchKey(icon.name.replace(/\.(png|svg)$/i,''),true);
       unique.set(name, unique.has(name) ? null : icon);
     }
-    const normalize = row => row.code.trim().normalize('NFC').toLowerCase().replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_');
+    const normalize = row => matchKey(row.code||row.name);
     const codes = new Set(), repeated = new Set();
     for (const row of data.lines) {
       const code = normalize(row);
@@ -112,6 +120,11 @@
   const describeIcon = row => row.depot && row.station_id
     ? '线路图标 ' + label(row.icon) + ' · ' + '车厂站点 ' + label(row.station_icon)
     : label(row.icon);
+  const tagLocked = row=>row.tag_editable===false||row.parent||row.children.length;
+  function showSkipped(rows, forTags=false){
+    field('skipped').textContent=rows.length?'跳过 '+rows.length+' · '+rows.map(r=>r.name+' ('+
+      (forTags?'标签继承或只读':!r.paired?'图标只读':'车站图标不兼容')+')').join('、'):'';
+  }
   function counts() {
     const rows = visible(), n = selected.size;
     const hidden = n - rows.filter(row => selected.has(row.id)).length;
@@ -124,19 +137,28 @@
     window.iconStudioSelection?.(data.lines.filter(row => selected.has(row.id)));
     for (const id of ['group','ungroup','none']) field(id).disabled = !n;
     const mode = field('mode').value;
+    const marked=new Set([...field('tags').querySelectorAll(':checked')].map(el=>el.value));
+    const info=field('selection');
+    info.hidden=!n;
+    info.textContent=data.lines.filter(r=>selected.has(r.id)).slice(0,5).map(r=>{
+      const removed=r.tags.filter(k=>mode==='clear'||(mode==='replace'&&!marked.has(k))||(mode==='remove'&&marked.has(k)));
+      return r.name+' · '+(r.tags.map(tagPath).join('、')||'暂无标签')+(removed.length?' · 将移除 '+removed.map(tagPath).join('、'):'');
+    }).join('\n')+(n>5?'\n… '+(n-5)+' 条请在预览中核对':'');
     field('default').disabled = !n;
     field('undo').disabled = !history.length;
     field('redo').disabled = !redo.length;
     field('instruction').textContent = mode === 'keep'
-      ? '勾选线路后点击图标，自动记下分配并清空勾选。可重复操作，最后一次导出。'
+      ? '要同时加标签，先在上方选「追加」。只换图标时，点选图标后会记下修改并清空勾选。'
       : '标签只作用于当前勾选的线路。分配图标后保留勾选。';
     field('summary').textContent = assigned.size ? '待导出图标 ' + assigned.size : '';
-    const branch = data.lines.some(row => selected.has(row.id) && (row.parent || row.children.length));
+    const branch = data.lines.some(row => selected.has(row.id) && tagLocked(row));
     const warning = mode !== 'keep' && branch;
+    field('new-row').hidden=!['add','replace'].includes(mode);
+    field('eligible').textContent=mode==='keep'?'只选可换图标项':'只选可改标签项';
     field('hint').textContent = warning ? '含分支的线路可能继承标签，请仅选择独立线路修改标签。' :
       mode === 'clear' ? '将清空所选线路的所有游戏标签。' : '仅写入新副本，原存档保留。';
     field('preview').disabled = (mode === 'keep' ? !assigned.size : !n) || warning ||
-      (!['keep','clear'].includes(mode) && !field('tags').querySelector(':checked'));
+      (!['keep','clear'].includes(mode) && !field('tags').querySelector(':checked') && (field('new-row').hidden||!field('new-tag').value.trim()));
   }
   function list() {
     field('list').innerHTML = visible().map(row => {
@@ -152,7 +174,7 @@
         (row.depot && row.station_id && row.icon !== row.station_icon
           ? '<em>车厂站点 ' + escape(label(row.station_icon)) + '</em>' : '') +
         (assigned.has(row.id) ? '<em>→ ' + escape(label(key)) + '</em>' : '') +
-        (row.paired ? '' : '<em>图标只读</em>') + '</span></label>';
+        (row.paired ? '' : '<em>图标只读 · '+escape(row.icon?label(row.icon):'未确认引用')+'</em>') + '</span></label>';
     }).join('') || '<p>没有符合条件的线路</p>';
     counts();
   }
@@ -188,9 +210,16 @@
   function assign(ids, key, targetsById=null) {
     if (!data || state.taskActive) return;
     if (!ids.length) return toast('请先勾选线路', true);
-    if (ids.some(id => !lines.get(id).paired)) return toast('请取消勾选图标只读的线路', true);
-    if (key && !icons.get(key)?.station && ids.some(id => lines.get(id).depot))
-      return toast('此图标包不支持车站图标，请为车辆段选择兼容图标。', true);
+    const blocked=ids.filter(id=>{
+      const row=lines.get(id), target=targetsById?targetsById.get(id):key;
+      return !row?.paired||(row.depot&&target&&!icons.get(target)?.station);
+    });
+    showSkipped(blocked.map(id=>lines.get(id)));
+    if(blocked.length){
+      const excluded=new Set(blocked);
+      ids=ids.filter(id=>!excluded.has(id));
+      if(!ids.length)return status(field('skipped').textContent,true);
+    }
     const previous = new Map();
     for (const id of ids) {
       const row = lines.get(id);
@@ -232,6 +261,12 @@
   }
   function read() {
     if (!source.value || state.taskActive) return toast('请选择存档，并等待当前任务完成。', true);
+    const version=state.readiness?.save===source.value ? state.readiness.game_version.save_release : state.bootstrap?.files.saves.find(f=>f.path===source.value)?.save_release;
+    if(version==='1.19.10'){
+      status('此版本可管理游戏标签库。要换图标或分配标签，请在 1.20.4 中另存并重新读取。');
+      $('#tt-panel').hidden?$('#tt-open').click():$('#tt-read').click();
+      return;
+    }
     if (assigned.size && !confirm('继续将清空当前的图标分配，是否继续？')) return;
     invalidate();
     data = null;
@@ -249,6 +284,8 @@
     const payload = {operation:'line-style', save:data.save, fingerprint:data.fingerprint, apply,
       selected:mode === 'keep' ? [] : [...selected], mode, icon_assignments:Object.fromEntries(assigned),
       tags:['keep','clear'].includes(mode) ? [] : [...field('tags').querySelectorAll(':checked')].map(t => t.value)};
+    if(['add','replace'].includes(mode)&&field('new-tag').value.trim())
+      payload.new_tag_path=field('new-tag').value.split('>').map(s=>s.trim());
     if (apply) {
       payload.output = outputPath('Icons');
       payload.preview_hash = preview;
@@ -258,7 +295,7 @@
     return startTask('workspace', payload, {lineStyle:true,revision});
   }
   function updatePacks() {
-    const packs = new Map(data.icons.map(i => [i.group_id || i.group, (i.local ? '本地 · ' : '') + i.group]));
+    const packs = new Map(data.icons.map(i => [i.group_id || i.group, (i.local ? '本地 · ' : 'Workshop · ') + (i.pack===i.group?'':i.pack+' / ') + i.group]));
     field('pack').innerHTML = option('', '全部图标') + [...packs].map(([g,n]) => option(g,n)).join('');
   }
   window.lineStylePackUsage = mod => {
@@ -270,6 +307,11 @@
     };
   };
   function inactivePacks(names) {
+    const missing=data.missing||[], unsupported=data.unsupported||[];
+    field('diagnostics').open=!!(missing.length||!data.icons.length);
+    field('diagnostics').hidden=!(names.length+missing.length+unsupported.length);
+    field('diagnostic-summary').textContent='已装未启用 '+names.length+' · 缺失引用 '+missing.length+' · 不支持或无可用图片 '+unsupported.length;
+    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?' · 备份 '+escape(data.backup_files[k])+' <button type="button" data-backup="'+escape(k)+'">复制备份路径</button>':'')+'</p>').join('')+escape(unsupported.join(' · '));
     field('inactive').hidden = !names.length;
     field('inactive').textContent = '已安装但当前存档未启用，请在游戏中启用后另存。' + ' ' + names.join(' · ');
   }
@@ -302,13 +344,30 @@
     if (result.output_save) {
       await refreshFileLists();
       updateSources();
+      if(context?.revision!==revision || !result.compressed_readback_verified || !result.atomic_write_verified)
+        return toast('请核对新副本，当前草稿已保留 · '+result.output_save);
+      assigned.clear();selected.clear();history.length=redo.length=0;priorDraft=[];
+      field('new-tag').value='';field('mode').value='keep';field('tags').hidden=true;
+      field('tags').querySelectorAll(':checked').forEach(e=>e.checked=false);
+      field('resume').hidden=true;
+      renderAssignments();
+      const next=field('continue');
+      next.hidden=false;
+      next.onclick=()=>{
+        if(assigned.size&&!confirm('继续将清空当前的图标分配，是否继续？'))return;
+        if(![...source.options].some(o=>o.value===result.output_save))source.add(new Option(basename(result.output_save),result.output_save));
+        source.value=result.output_save;
+        source.dispatchEvent(new Event('change'));
+        read();
+      };
       status('已生成副本，请在游戏中加载检查。' + ' ' + basename(result.output_save));
       return;
     }
     if (context?.revision !== revision) return;
     if (result.preview) {
       preview = result.preview_hash;
-      const describe = row => [row.paired ? describeIcon(row) : '图标只读', ...row.tags.map(tagPath)].join(' · ');
+      const added=new Map((result.additions||[]).map(t=>[t.id,t.path.join(' / ')]));
+      const describe = row => [row.paired ? describeIcon(row) : '图标只读', ...row.tags.map(k=>added.get(k)||tagPath(k))].join(' · ');
       field('changes').innerHTML = result.changes.map(({id,name,before,after}) => '<div><b>' + escape(name) + ' · ' + escape(id) +
         '</b><s>' + escape(describe(before)) + '</s><strong>→ ' + escape(describe(after)) + '</strong></div>').join('') || '没有需要写入的改动。';
       field('write').disabled = !result.changes.length;
@@ -326,6 +385,9 @@
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
+    field('version').textContent='1.20.4';
+    field('new-tag').value='';
+    showSkipped([]);
     inactivePacks(data.inactive_packs || []);
     lines = new Map(data.lines.map(line => [line.id,line]));
     groups = local.groups || {};
@@ -354,10 +416,17 @@
     status([data.lines.length + ' 条线路', data.tags.length + ' 个标签',
       data.icons.length + ' 个图标', ...new Set(data.icons.map(i => i.pack))].join('   ·   '));
   };
+  field('missing').onclick=async event=>{
+    const file=data?.backup_files?.[event.target.dataset.backup];
+    if(!file)return;
+    try{await navigator.clipboard.writeText(file);toast('已复制备份路径');}
+    catch{toast('请手动复制上方路径',true);}
+  };
   field('save').onchange = () => {
     if (assigned.size && !confirm('继续将清空当前的图标分配，是否继续？')) return updateSources();
     source.value = field('save').value;
     source.dispatchEvent(new Event('change'));
+    if(source.value&&!state.taskActive)window.openLineStyle();
   };
   source.addEventListener('change', () => {
     invalidate();
@@ -365,7 +434,7 @@
     data = null;
     assigned.clear();
     history.length = redo.length = 0;
-    field('content').hidden = true;
+    field('content').hidden = field('continue').hidden = true;
     updateSources();
     status('存档已切换，请重新读取');
   });
@@ -381,10 +450,22 @@
       }
       if (found && !state.taskActive) {
         initialQuery = new URLSearchParams(location.hash.split('?')[1]).get('search') || '';
-        read();
       }
     }
     updateSources();
+    if(!data && source.value && !state.taskActive && $('#ls-save')) read();
+  };
+  field('new-tag').oninput=()=>{invalidate();counts();window.holdLiveInputs?.();};
+  field('eligible').onclick=()=>{
+    const mode=field('mode').value;
+    const pool=selected.size?data.lines.filter(row=>selected.has(row.id)):visible();
+    selected.clear();
+    const skipped=[];
+    for(const row of pool){
+      if(mode==='keep'?!row.paired:tagLocked(row))skipped.push(row);
+      else selected.add(row.id);
+    }
+    showSkipped(skipped,mode!=='keep');invalidate();list();
   };
   field('load').onclick = read;
   field('refresh').onclick = async () => {
@@ -396,8 +477,8 @@
   };
   field('query').oninput = list;
   field('filter').onchange = field('kind').onchange = list;
-  field('visible').onclick = () => { visible().forEach(l => selected.add(l.id)); invalidate(); list(); };
-  field('none').onclick = () => { selected.clear(); invalidate(); list(); };
+  field('visible').onclick = () => { showSkipped([]);visible().forEach(l => selected.add(l.id)); invalidate(); list(); };
+  field('none').onclick = () => { showSkipped([]);selected.clear(); invalidate(); list(); };
   field('list').onchange = event => {
     const el = event.target;
     if (el.checked) selected.add(el.value);

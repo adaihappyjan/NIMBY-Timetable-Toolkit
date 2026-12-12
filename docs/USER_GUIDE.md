@@ -15,7 +15,7 @@ or export drafts first. Game data and player-defined names are never translated.
 ## Line icons and tags
 
 For [1.20.4 saves](COMPATIBILITY_1.20.4.md), select **Line icons and tags**.
-Use **Custom icons** to import images, draw text badges or create badges from selected
+Use **Create icon pack** to import images, draw text badges or create badges from selected
 line codes and colors. Build the pack, download its ZIP or install it locally.
 Enable the mod in the game and save a new copy. Read that copy here to find your
 pack in the icon group menu.
@@ -47,8 +47,10 @@ switching saves. Custom categories stay local to the toolkit.
 Open **Line icons and tags → Game tags** on a 1.19.10 or 1.20.4 save.
 Enter one path per line, such as `Metro > North > Depot`. Only `>` separates
 levels. Slashes are literal. Choose a parent to nest the entire batch under it.
-Preview and write a new copy. Select the copy before assigning the new tags
-to independent lines in 1.20.4. Filtering by a parent includes descendants.
+Preview and write a copy to build a standalone library. In 1.20.4 you can also
+check independent lines, choose Add, enter a path and pick an icon in one step.
+Review skipped items, preview and save one copy. Continue editing that copy
+and load it in the game. Filtering by a parent includes descendants.
 
 Export custom tags as JSON and import the template in another save. Only
 names and hierarchy travel. Each save keeps its own IDs, built-ins and existing
@@ -82,6 +84,12 @@ Use the direct-save overview and line workspace without JSON. For fleet migratio
 historical recovery, export-based analysis or extension binding, pause and save in
 game, export timetable data while paused, then verify the matching save/JSON pair.
 Do not substitute a toolkit map, report, plan or GeoJSON file.
+
+Press Ctrl+K to find stops, demand, rankings, corridor planning and more.
+Transfer a trial plan to a matching independent schedule with one passenger
+order, no stacked entries and an existing single-stop depot candidate. Verify
+the fleet shortfall and confirm depots. Review up to five start times and
+train offsets. Assign trains and set depot times separately.
 
 The full editor supports operating days, lines, entry/exit stops, timing points,
 repetitions, stacked orders and offset groups. Leave new IDs blank. Existing orders
@@ -144,7 +152,10 @@ and points manually. Original saves are not overwritten.
 
 ## Maps and reference data
 
-Load game timetable data, select lines, then draw a geographic, octolinear, metro,
+Read the save directly or load a game timetable export. Send 2–40 ordered map
+pins to Auto Track as waypoints and review the route before writing a blueprint.
+
+Select lines, then draw a geographic, octolinear, metro,
 grid or strip map. Search/sort does not cancel hidden selections. Branch grouping
 merges shared sections of the same line, not unrelated lines with the same origin.
 Override groups if needed. Interchanges require matching station IDs.
@@ -153,10 +164,16 @@ Export SVG for printing, or route-map JSON to preserve selected source data and
 drawing settings. Set the export folder on the map page. This JSON cannot replace
 a game timetable export or a track-laying GeoJSON route.
 
-Real-world reference maps use online OpenStreetMap/OpenRailwayMap services. Follow
-their usage policies and retain attribution. The local tile cache stores viewed
-tiles only; it does not download entire regions. Read-only cache mode may show
-older data. HTTP rate limits are respected rather than bypassed.
+Start the local ORM cache from the cache panel or reference map. Restart an older
+service once to load engine 3. The game and reference map share the same rail
+tiles. Only requested tiles are stored. Eligible older tiles appear immediately
+while the service checks for updates. The coverage map is local and works with
+the service stopped. Select a layer and zoom to see coverage. Freshness and hit
+rate measure different things. Offline mode pauses online base maps and shows only
+available rail tiles. Station search and imports still need a connection.
+The cache panel can adjust or restore the two opacity endpoints of the unique
+local standard game layer after the game exits. It backs up usermap.json first.
+Retain attribution and follow the online providers' usage policies.
 
 ## Files and cleanup
 
@@ -165,7 +182,7 @@ tasks or edits are active. Newest does not mean the save and export match.
 
 Preview cleanup and protect copies worth retaining. Only unchanged toolkit outputs
 with matching creation records are eligible automatically. Modified or unrecorded
-copies are skipped. JSON exports require manual selection and are never deleted
+copies are skipped. Icon, tag, demand and custom timetable copies as well as JSON exports require manual selection and are never deleted
 by startup cleanup. Eligible files move to Recycle Bin on Windows. Protected copies
 use a same-name `.keep` file; retain it when moving the save.
 

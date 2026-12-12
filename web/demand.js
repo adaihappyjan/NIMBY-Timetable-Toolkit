@@ -137,6 +137,13 @@
     el('value').value = scale ? factor : '50';
     preview();
   }
+  function example(start,end,factor){
+    if(!current||selected?.linked)return;
+    el('field').value='origin';el('day').value='work';el('mode').value='scale';
+    ranges();el('from').value=start;el('to').value=end;mode(factor);
+  }
+  el('morning').onclick=()=>example(7,9,'1.2');
+  el('midday').onclick=()=>example(10,16,'0.8');
   el('field').onchange = ranges;
   el('mode').onchange = () => mode();
   for (const name of ['day','from','to','value']) el(name).oninput = preview;
@@ -145,6 +152,7 @@
     history.length = 0;
     el('name').textContent = name;
     el('controls').hidden = false;
+    el('examples').hidden=!!selected?.linked;
     el('mode').disabled = el('value').disabled = !!selected?.linked;
     el('field').value = 'origin';
     el('day').value = 'all';

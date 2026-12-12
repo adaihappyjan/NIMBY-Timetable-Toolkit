@@ -71,7 +71,7 @@
     const save=$('#save-select').value;if(!save)return;
     if(state.taskActive){toast('请等待当前后台任务完成，再重新自动读取。',true);return;}
     invalidate();catalog=null;discoveredSource=null;$('#at-catalog-state').textContent='正在后台读取站点、游戏底图与本地路线…';
-    await startTask('autotrack',{save,operation:'catalog'},{catalogSave:save});
+    await startTask('autotrack',{save,operation:'catalog'},{catalogSave:save,sourceRevision:state.saveRevision});
   }
   function updateMode(){
     const mode=$('#at-preset').value;
@@ -270,7 +270,7 @@
   }
   window.autotrackResult = async (result, context) => {
     if(result.operation==='catalog'){
-      if(context?.catalogSave!==$('#save-select').value)return;
+      if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
       catalog=result;catalog.save=$('#save-select').value;
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
       $('#at-route-path').replaceChildren(...(result.routes.length?result.routes.map(r=>option(r.name,r.path)):[option('未发现路线文件','')]));
@@ -388,11 +388,28 @@
   ['#at-variant','#at-bridge-variant','#at-tunnel-variant','#at-structure','#at-from','#at-to','#at-map-path','#at-route-path','#at-rail-type','#at-start','#at-end','#at-gap','#save-select'].forEach(id=>$(id).addEventListener('change',invalidate));
   ['#at-from','#at-to','#at-map-path'].forEach(id=>$(id).addEventListener('input',invalidate));
   $('#at-preset').addEventListener('change',()=>{invalidate();updateMode();});
+  window.autotrackWaypoints=points=>{
+    if(!Array.isArray(points)||points.length<2||points.length>40||points.some(p=>!Array.isArray(p)||p.length<2||
+      !Number.isFinite(p[0])||Math.abs(p[0])>180||!Number.isFinite(p[1])||Math.abs(p[1])>90)){
+      toast('请按顺序提供 2–40 个有效经纬度点。',true);return false;
+    }
+    const labels=points.map(([lon,lat])=>lon.toFixed(7)+', '+lat.toFixed(7));
+    if(labels.some((s,i)=>i&&s===labels[i-1])){toast('相邻规划点重复，请先移除。',true);return false;}
+    if(($('#at-from').value||$('#at-to').value||viaValues.length||preview)&&!confirm('用规划点替换当前起终点与途经站，并重置里程范围？'))return false;
+    $('#at-preset').value='auto';$('#at-from').value=labels[0];$('#at-to').value=labels.at(-1);
+    $('#at-start').value='0';$('#at-end').value='';
+    viaValues=labels.slice(1,-1);discoveredSource=null;imported=null;$('#at-file').value='';
+    invalidate();renderVia();updateMode();toast('已按点位顺序填入，预览时沿底图寻路，请核对结果。');return true;
+  };
   $('#at-file').addEventListener('change',async()=>{
     invalidate(); imported=null;
     const fileRevision=revision;
-    try {const file=$('#at-file').files[0];if(!file)return;if(file.size>500000)throw new Error('路线文件须小于 500 KB');const data=JSON.parse(await file.text());if(fileRevision!==revision)return;imported=data;
+    try {const file=$('#at-file').files[0];if(!file)return;if(file.size>500000)throw new Error('路线文件须小于 500 KB');const data=JSON.parse(await file.text());if(fileRevision!==revision)return;
       const features=data?.type==='FeatureCollection'?data.features:[data];
+      if(Array.isArray(features)&&features.every(f=>f?.geometry?.type==='Point')){
+        window.autotrackWaypoints(features.map(f=>f.geometry.coordinates));return;
+      }
+      imported=data;
       const coords=features?.map(f=>f?.properties?.kind==='structure'?null:(f?.geometry||f)).find(g=>g?.type==='LineString')?.coordinates;
       if(Array.isArray(coords)&&coords.every(Array.isArray))updatePoints(coords.map(p=>p.join(', ')).join('\n'));
       toast(`已导入：${file.name}，请点击预览。`);}catch(e){toast(e.message,true);}
@@ -410,11 +427,26 @@
   $('#at-player-radius').addEventListener('change',invalidate);
   $('#at-structure').addEventListener('change',()=>{invalidate();syncAvoidance();});
   syncAvoidance();
-  $('#save-select').addEventListener('change',()=>{catalog=null;discoveredSource=null;});
-  document.querySelector('[data-view="autotrack"]').addEventListener('click',async()=>{
+  let waiting;
+  $('#save-select').addEventListener('change',()=>{
+    catalog=null;discoveredSource=null;viaValues=[];renderVia();
+    for(const id of ['#at-from','#at-to','#at-map-path'])$(id).value='';
+    $('#at-stations').replaceChildren();$('#at-route-path').replaceChildren();
+    $('#at-catalog-state').textContent='存档已切换，请重新读取。';
+    if($('#view-autotrack')?.classList?.contains?.('active'))window.openAutotrack();
+  });
+  window.openAutotrack=async()=>{
+    if(waiting)clearTimeout(waiting);
     $('#at-save-name').textContent=$('#save-select').value.split(/[\\/]/).pop()||'尚未选择';
-    if(!catalog||catalog.save!==$('#save-select').value)readCatalog();
+    if(!catalog||catalog.save!==$('#save-select').value){
+      if(state.taskActive){
+        $('#at-catalog-state').textContent='等待当前任务完成后自动读取…';
+        waiting=setTimeout(()=>{if($('#view-autotrack').classList.contains('active'))window.openAutotrack();},400);return;
+      }
+      readCatalog();
+    }
     updateMode();
     await tutorialReady;if(!tutorialSeen){lesson=0;showLesson();}
-  });
+  };
+  if(typeof switchView!=='function')document.querySelector('[data-view="autotrack"]').addEventListener('click',window.openAutotrack);
 })();

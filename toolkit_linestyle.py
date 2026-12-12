@@ -137,6 +137,7 @@ class Route:
                     station_id=hex(self.station.id) if self.station else '',
                     station_name=self.station.name if self.station else '',
                     station_icon=self.station.icon if self.station else None,
+                    tag_editable=not (self.parent or self.children or self.secondary),
                     paired=bool(self.icon_spans and (not self.depot or self.station)))
 
 
@@ -240,6 +241,12 @@ def _icon(raw, route, end, start2, end2):
         key = candidates[0]
     line, schedule = _binding(key, route.depot)
     if not raw.startswith(line, end - len(line)):
+        # An inherited branch can carry a matching reference with a different
+        # flag. Display the observed reference, but grant no writable spans.
+        if (key and route.parent and end2 is not None and
+                raw.endswith(schedule, route.start, end) and
+                raw.endswith(schedule, start2, end2)):
+            route.icon = key
         return
     p = raw.find(schedule, start2, end2)
     if p < 0 or raw.find(schedule, p + 1, end2) >= 0:
@@ -396,7 +403,7 @@ def _enabled_toolkit_packs(raw):
     return enabled
 
 
-def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_packs=None):
+def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_packs=None, unsupported=None):
     """Only offer declared line icons in enabled local and Workshop packs."""
     from toolkit_autoroute import steam_roots
     from toolkit_modcatalog import mod_sections
@@ -417,7 +424,7 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
             if not (mod.isdecimal() if source == 4 else re.fullmatch(r'[A-Za-z0-9_-]{1,100}', mod)):
                 continue
             marker = bytes([source]) + string(mod)
-            if marker not in raw and not (source == 2 and inactive is not None and mod.startswith('tkt_icons_')):
+            if marker not in raw and inactive is None:
                 continue
             try:
                 if file.stat().st_size > 2_000_000 or not file.resolve().is_relative_to(library.resolve()):
@@ -425,6 +432,8 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                 sections = mod_sections(file.read_text('utf-8-sig'))
                 meta = next(s for s in sections if s['section'] == 'ModMeta')
                 name = str(meta['name'])
+                if not any(g['section']=='Icons' and 'line' in str(g.get('model','')).replace(' ','').split(',') for g in sections):
+                    continue
                 pack = raw.find(marker + string(name))
                 managed = (source == 2 and PACK_ID.fullmatch(mod) and
                            meta.get('desc') in ('Local icon pack', 'Local icon pack ' + mod[-12:]))
@@ -435,11 +444,12 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                         continue
                     private_groups = {name, name + ' - ' + mod[-12:]}
                 elif pack < 0:
-                    if source == 2 and inactive is not None and mod.startswith('tkt_icons_'):
+                    if inactive is not None:
                         inactive.append(name)
                     continue
                 else:
                     private_groups = _private_groups(raw, pack) if source == 2 else None
+                before = len(icons)
                 for group in sections:
                     if group['section'] != 'Icons' or 'line' not in str(group.get('model', '')).replace(' ', '').split(','):
                         continue
@@ -465,7 +475,7 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                         if key in icons or len(key.encode()) > 2000:
                             continue
                         icons[key] = dict(key=key, group=name if managed else group_name,
-                                          group_id='local:' + mod if managed else group_name,
+                                          group_id='local:' + mod if managed else f'{source}:{mod}/{folder}',
                                           pack=name, name=png.stem, local=source == 2,
                                           station='station' in str(group.get('model', '')).replace(' ', '').split(','),
                                           recolor=group.get('recolor') == 'true',
@@ -473,6 +483,8 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                         if len(content) <= budget:
                             icons[key]['png'] = base64.b64encode(content).decode('ascii')
                             budget -= len(content)
+                if unsupported is not None and len(icons) == before:
+                    unsupported.append(name)
             except (OSError, ValueError, StopIteration, KeyError):
                 continue
     return icons
@@ -625,22 +637,55 @@ def dispatch(path: Path, request: dict):
           '请用 NIMBY Rails 1.20.4 另存一份，再读取线路图标与标签。')
     rows = read_routes(raw)
     tags = verified_tags(raw)
-    inactive = []
+    inactive, unsupported = [], []
+    reading = 'selected' not in request and 'icon_assignments' not in request and not request.get('apply')
     enabled = _enabled_toolkit_packs(raw)
-    icons = icon_catalog(raw, private_root=path.resolve().parent / 'mods', inactive=inactive, enabled_packs=enabled)
-    if 'selected' not in request and 'icon_assignments' not in request and not request.get('apply'):
-        return dict(save=str(path), fingerprint=mark, lines=[row.public() for row in rows.values()],
+    icons = icon_catalog(raw, private_root=path.resolve().parent / 'mods', inactive=inactive if reading else None, enabled_packs=enabled, unsupported=unsupported)
+    if reading:
+        missing = sorted({key for row in rows.values() for key in (row.icon, row.station.icon if row.station else '')
+                          if key and key not in icons})
+        backups = {}
+        root = path.resolve().parent / 'Toolkit Icon Backups'
+        for key in missing:
+            if not key.startswith('local:tkt_icons_'):
+                continue
+            folder, relative = key[6:].split('/', 1)
+            if not re.fullmatch(r'tkt_icons_[a-f0-9]{12}', folder) or not re.fullmatch(r'icons/[^/:\\]+\.png', relative):
+                continue
+            for entry in (root / folder).glob('*'):
+                candidate = entry / relative
+                if candidate.is_file() and candidate.resolve().is_relative_to(root.resolve()):
+                    backups[key] = str(candidate)
+                    break
+        return dict(missing=missing, backup_files=backups, unsupported=unsupported, save=str(path), fingerprint=mark, lines=[row.public() for row in rows.values()],
                     tags=list(tags.values()), icons=list(icons.values()), inactive_packs=inactive,
                     enabled_icon_packs=sorted(enabled))
     check(request.get('fingerprint') == mark, '存档已变化，请重新读取后再写入')
-    patched, changes = plan(raw, rows, tags, icons, request)
+    additions = []
+    working = raw
+    if 'new_tag_path' in request:
+        from toolkit_tags import inspect, merge
+        path_parts = request['new_tag_path']
+        check(request.get('mode') in ('add', 'replace') and request.get('selected'))
+        working, additions, _ = merge(raw, *inspect(raw, model=246), [path_parts], model=246)
+        _, _, expanded = inspect(working, model=246)
+        targets = [item['id'] for item in expanded if item['path'] == path_parts and not item['builtin']]
+        check(len(targets) == 1 and isinstance(request.get('tags', []), list))
+        requested = request.get('tags', [])
+        check(all(isinstance(k, str) and k in tags for k in requested))
+        request = dict(request, tags=list(dict.fromkeys(requested + targets)))
+        tags = verified_tags(working)
+        reread = read_routes(working)
+        check([r.public() for r in rows.values()] == [r.public() for r in reread.values()])
+        rows = reread
+    patched, changes = plan(working, rows, tags, icons, request)
     assignments = request.get('icon_assignments', {})
     used_icons = set(assignments.values()) | {request.get('icon')}
     resources = {key: icons[key]['digest'] for key in used_icons if key}
     digest = hashlib.sha256(json.dumps([mark, request.get('selected'), request.get('mode'),
         request.get('tags'), request.get('icon'), assignments, resources,
-        changes], sort_keys=True).encode()).hexdigest()
-    manifest = dict(changes=changes, source_fingerprint=mark, game_loaded=False, operation_verified=False)
+        request.get('new_tag_path'), additions, changes], sort_keys=True).encode()).hexdigest()
+    manifest = dict(changes=changes, additions=additions, source_fingerprint=mark, game_loaded=False, operation_verified=False)
     check(fingerprint(path) == mark, '处理期间存档发生变化，请重新预览')
     if not request.get('apply'):
         return dict(**manifest, preview=True, preview_hash=digest)

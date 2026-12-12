@@ -126,7 +126,8 @@
     el('parent').replaceChildren(new Option("Top level", ''), ...custom.map(t => new Option(t.path.join(' › '), t.id)));
     if (custom.some(t => t.id === previous)) el('parent').value = previous;
     el('content').hidden = false;
-    status('');
+    el('preview').disabled=!!data.readonly;
+    status(data.readonly?"Tag attributes are read-only. Viewing and exporting are available":'');
     draw();
   };
 })();

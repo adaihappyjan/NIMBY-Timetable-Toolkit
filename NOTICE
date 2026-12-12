@@ -9,7 +9,9 @@ Game names, logos and trademarks belong to their respective owners.
 Third-party services and components used at runtime keep their own licenses
 and attribution requirements, including:
 
-- Leaflet — BSD-2-Clause
+- Leaflet 1.9.4 — BSD-2-Clause (web/assets/leaflet/LICENSE)
+- Offline coastline — Natural Earth 1:110m land, public domain, coordinates rounded
+  to 0.001 degrees. https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/
 - Base maps — © OpenStreetMap contributors (ODbL) / © CARTO
 - Railway overlays — © OpenRailwayMap (CC-BY-SA 2.0)
 - Geocoding & station data — © OpenStreetMap (Nominatim / Overpass)

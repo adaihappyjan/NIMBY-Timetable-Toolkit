@@ -77,6 +77,7 @@ def test_errors_never_saved_as_tiles(cache, response):
 
 
 def test_revalidation_and_stale_on_failure(cache):
+    cache.config['background_refresh'] = False
     cache.get(KEY)
     cache.db.execute('UPDATE tiles SET expires=0')
     cache.db.commit()
@@ -203,7 +204,7 @@ def test_rate_limiter_rechecks_deadline_after_early_clock_tick(cache):
     cache.fetch = fetch
     fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep, time=time.time)
     with patch.object(tc, 'time', fake_time):
-        assert cache._download(KEY, None, cache.generation)[0] == 200
+        assert cache.get(KEY)[0] == 200
     assert len(waits) == 2
     assert starts[0] >= .06
 
@@ -333,3 +334,214 @@ def test_web_routes_and_release_include_module(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def wait_for_idle(c):
+    deadline = time.monotonic() + 4
+    while c.status()['pending']:
+        assert time.monotonic() < deadline
+        time.sleep(.005)
+
+
+def expired(c, key=KEY):
+    c.db.execute('UPDATE tiles SET expires=? WHERE key=?', (time.time() - 10, key))
+    c.db.commit()
+    c._reset_fresh()
+
+
+def test_old_tile_returns_before_network_and_only_one_refresh(cache):
+    cache.request_interval = 0
+    cache.get(KEY)
+    expired(cache)
+    start = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def fetch(*args):
+        start.set()
+        calls.append(args)
+        assert release.wait(2)
+        return 304, HEADERS, b''
+
+    cache.fetch = fetch
+    try:
+        assert cache.get(KEY) == (200, IMAGE, 'stale')
+        assert start.wait(1)
+        assert cache.get(KEY)[2] == 'stale'
+        assert cache.status()['refreshing'] == 1
+        assert cache.status()['fresh'] == 0
+    finally:
+        release.set()
+    wait_for_idle(cache)
+    assert calls == [(KEY, 'tile-v1', '')]
+    assert cache.get(KEY)[2] == 'hit'
+    s = cache.status()
+    assert (s['fresh'], s['revalidated'], s['hits'], s['misses'], s['stale_hits']) == (1, 1, 3, 1, 2)
+    assert s['downloaded_bytes'] == len(IMAGE)
+    assert s['saved_bytes'] == len(IMAGE)*3
+    assert s['rate_bps'] > 0
+
+
+def test_visible_tiles_preempt_and_evict_pending_refresh(cache):
+    cache.request_interval = 0
+    cache.pending_limit = 2
+    other = 'signals/2/1/1.png'
+    new = 'maxspeed/2/1/1.png'
+    seen = []
+    for k in (KEY, other):
+        cache.get(k)
+        expired(cache,k)
+
+    def fetch(key, *_):
+        seen.append(key)
+        return 200, HEADERS, IMAGE
+
+    cache.fetch = fetch
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        with cache.network:
+            for key in (KEY, other):
+                assert cache.get(key)[2] == 'stale'
+            fut = pool.submit(cache.get, new)
+            for _ in range(100):
+                if cache.status()['deferred']:
+                    break
+                time.sleep(.005)
+            assert cache.status()['deferred'] == 1
+        assert fut.result(timeout=3)[0] == 200
+    wait_for_idle(cache)
+    assert seen == [new, other]
+
+
+def test_recent_burst_first_but_old_requests_are_not_starved(cache):
+    cache.request_interval = 0
+    keys = [KEY, 'signals/2/1/1.png', 'gauge/2/1/1.png']
+    seen = []
+    cache.fetch = lambda key, *_: (seen.append(key) or (200, HEADERS, IMAGE))
+    with cache.network, cache.lock:
+        for key, age in zip(keys, (2, 8, 0)):
+            f = cache._enqueue(key, None, False)
+            f['queued'] -= age
+    wait_for_idle(cache)
+    assert seen == [keys[1], keys[2], keys[0]]
+
+
+@pytest.mark.parametrize('directive', ['no-cache', 'max-age=0, must-revalidate'])
+def test_mandatory_revalidation_is_observed_even_offline(cache, directive):
+    cache.request_interval = 0
+    cache.fetch = lambda *_: (200, {**HEADERS, 'Cache-Control': directive}, IMAGE)
+    assert cache.get(KEY)[0] == 200
+    cache.config['offline'] = True
+    assert cache.get(KEY)[0] == 503
+    cache.config['offline'] = False
+    cache.fetch = lambda *_: (304, HEADERS, b'')
+    assert cache.get(KEY)[2] == 'revalidated'
+    assert cache.get(KEY)[2] == 'hit'
+
+
+def test_error_cooldown_serves_local_tiles_and_recovers(cache):
+    cache.request_interval = 0
+    cache.get(KEY)
+    expired(cache)
+    cache.fetch = lambda *_: (_ for _ in ()).throw(TimeoutError())
+    assert cache.get(KEY)[2] == 'stale'
+    wait_for_idle(cache)
+    assert cache.status()['failure_kind'] == 'network'
+    assert cache.status()['paused_seconds'] >= 59
+    assert cache.get(KEY)[2] == 'stale'
+    assert cache.get('gauge/2/1/1.png')[0] == 503
+    assert cache.fetch_count == 2
+    cache.blocked_until = 0
+    cache.get(KEY)
+    wait_for_idle(cache)
+    assert cache.status()['paused_seconds'] >= 119
+    cache.blocked_until = 0
+    cache.fetch = lambda *_: (304, HEADERS, b'')
+    cache.get(KEY)
+    wait_for_idle(cache)
+    assert not cache.status()['last_error']
+    assert cache.status()['last_success'] and not cache.failure_streak
+    assert cache.get(KEY)[2] == 'hit'
+
+
+def test_no_store_drops_old_and_uses_new_picture_next_time(cache):
+    cache.request_interval = 0
+    cache.get(KEY)
+    expired(cache)
+    cache.fetch = lambda *_: (200, {**HEADERS, 'Cache-Control': 'no-store'}, IMAGE)
+    assert cache.get(KEY)[2] == 'stale'
+    wait_for_idle(cache)
+    assert cache.status()['count'] == 0 and cache.status()['bytes'] == 0
+    assert cache.get(KEY)[2] == 'download'
+
+
+def test_expired_background_clear_and_stop(cache):
+    cache.request_interval = 0
+    cache.get(KEY)
+    expired(cache)
+    with cache.network:
+        cache.get(KEY)
+        cache.prune(clear=True)
+        assert cache.status()['pending'] == 0
+    assert not cache.status()['fresh'] and not cache.status()['count']
+
+
+def test_coverage_is_read_only_and_filterable(cache):
+    import toolkit_tilemap as tm
+    cache.request_interval = 0
+    for key in [KEY, 'standard/3/2/2.png','gauge/2/1/1.png']:
+        cache.get(key)
+    expired(cache)
+    result = tm.coverage(cache.root, 'standard', 'all')
+    assert (result['count'], result['fresh']) == (2, 1)
+    assert result['cells'] == [[2,1,1,1,0], [3,2,2,1,1]]
+    assert tm.coverage(cache.root, 'standard', '2')['count'] == 1
+    assert tm.coverage(cache.root, 'signals', 'all')['count'] == 0
+    assert not cache.touches and not cache.status()['hits']
+    with pytest.raises(ValueError):
+        tm.coverage(cache.root, 'standard', '-1')
+    with pytest.raises(ValueError):
+        tm.coverage(cache.root, '../', 'all')
+
+
+def test_opacity_is_scoped_backed_up_and_restorable(tmp_path, monkeypatch):
+    import toolkit_tilemap as tm
+    monkeypatch.setenv('APPDATA',str(tmp_path))
+    path = tm._map_path()
+    path.parent.mkdir(parents=True)
+    loc = {'origin': {'http': {'url': tc.urls(tc.defaults(tmp_path))['standard']}}}
+    opacity = dict(from_zoom=0, to_zoom=18, from_value=.31, to_value=.09)
+    layer = {'global': {'display': True, 'opacity': opacity}, 'locator': loc}
+    src = {'filters':[layer, {'locator':{},'unchanged':'甲'}], 'stack':[loc]}
+    path.write_text(json.dumps(src), encoding='utf-8')
+    before = path.read_bytes()
+    with pytest.raises(RuntimeError):
+        tm.change_opacity(tmp_path, running=lambda:True)
+    with pytest.raises(RuntimeError):
+        tm.change_opacity(tmp_path, running=lambda:False, expected={})
+    assert path.read_bytes() == before
+    tm.change_opacity(tmp_path, running=lambda:False)
+    assert (tmp_path/'orm-usermap-before.json').read_bytes() == before
+    assert tm.layer_info(tmp_path)['to_value'] == .7
+    changed = json.loads(path.read_bytes())
+    changed['addition'] = 'after'
+    path.write_text(json.dumps(changed), encoding='utf-8')
+    tm.change_opacity(tmp_path, restore=True, running=lambda:False)
+    assert json.loads(path.read_bytes()) == {**src, 'addition':'after'}
+
+
+def test_legacy_db_can_be_opened_without_replacing_data(tmp_path):
+    import sqlite3
+    config = tc.defaults(tmp_path)
+    folder = Path(config['directory']) / tc.SERVICE
+    folder.mkdir(parents=True)
+    with sqlite3.connect(folder / 'tiles.sqlite3') as db:
+        db.execute('CREATE TABLE tiles (key TEXT PRIMARY KEY,data BLOB,size INTEGER,used REAL,expires REAL,etag TEXT,modified TEXT)')
+        db.execute('INSERT INTO tiles VALUES (?,?,?,?,?,?,?)', (KEY,IMAGE,len(IMAGE),time.time(),time.time()-1,'abc',''))
+    db.close()
+    c = tc.Cache(tmp_path,{**config,'offline':True},lambda *_: pytest.fail('no network'))
+    try:
+        assert c.get(KEY) == (200,IMAGE,'stale')
+        assert c.status()['count'] == 1
+        assert c.status()['fresh'] == 0
+    finally:
+        c.close()

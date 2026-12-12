@@ -15,6 +15,7 @@ import time
 import uuid
 import webbrowser
 from datetime import datetime, timezone
+from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,7 +32,7 @@ from toolkit_locale import language_preference, normalize_language, resolve_lang
 
 def static_bytes(name: str, language: str | None = None) -> bytes:
     original = WEB_ROOT / name
-    if language == 'en' and name.endswith(('.js', '.html')) and name != 'locale.js':
+    if language == 'en' and name.endswith(('.js', '.html')) and name not in ('locale.js', 'assets/leaflet/leaflet.js'):
         localized = WEB_ROOT / 'locales/en' / name
         manifest = WEB_ROOT / 'locales/en/sources.json'
         if localized.is_file() and manifest.is_file():
@@ -107,6 +108,7 @@ from toolkit_vehiclegen import build_vehicle_mod_zip  # noqa: E402
 from toolkit_workspace import project_state, atomic_store, parse_log
 from toolkit_livefiles import StableFiles
 LIVE_FILES = StableFiles()
+import toolkit_tilemap as tilemap
 from toolkit_tilecache import control as tilecache_control, read_config as tilecache_config
 from toolkit_tilewatch import configure as tilewatch_configure, status as tilewatch_status
 from toolkit_updater import (  # noqa: E402
@@ -349,6 +351,14 @@ def redetect_save_dir() -> dict:
     return save_dir_info()
 
 
+@lru_cache(maxsize=512)
+def _header_release(path: Path, modified_ns: str, size: int) -> str | None:
+    """Navigation hint only. Readers and writers validate the actual save separately."""
+    from toolkit_binary import save_version_info
+    with path.open("rb") as stream:
+        return save_version_info(stream.read(20))["save_release"]
+
+
 def file_info(path: Path) -> dict:
     stat = path.stat()
     return {
@@ -357,8 +367,7 @@ def file_info(path: Path) -> dict:
         "size": stat.st_size,
         "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
         "modified_ns": str(stat.st_mtime_ns),
-        "tool_generated": bool(TOOL_COPY_RE.search(path.name) or
-                               re.search(r"_(?:CustomTimetable|Icons)_\d{8}_\d{6}\.nimbyrails5$", path.name, re.I)),
+        "tool_generated": bool(TOOL_COPY_RE.search(path.name)),
     }
 
 
@@ -376,6 +385,13 @@ def recent_files() -> dict:
                 if path.is_file() and not path.is_symlink():rows.append(file_info(path))
             except OSError:continue  # Game may rotate autosaves while enumerating.
         result[group]=sorted(rows,key=lambda r:int(r['modified_ns']),reverse=True)[:200]
+    # A player can enter the editor before the full readiness scan returns.
+    # Cache only successful header reads and retry locked autosaves on the next poll.
+    for item in result["saves"]:
+        try:
+            item["save_release"] = _header_release(Path(item["path"]), item["modified_ns"], item["size"])
+        except OSError:
+            pass
     return result
 
 
@@ -449,7 +465,7 @@ def manual_cleanup_preview(payload: dict) -> dict:
     if not isinstance(protected, list) or len(protected) > 20 or any(not isinstance(p, str) for p in protected):
         raise RuntimeError('清理保护列表无效')
     return cleanup_preview(SAVE_DIR, days=int(payload.get('days', 14)), keep=int(payload.get('keep', 5)),
-                           compact=payload.get('compact') is True,
+                           compact=payload.get('compact') is True, manual_review=True,
                            include_maps=payload.get('include_maps') is True,
                            include_timetables=payload.get('include_timetables') is True,
                            export_directory=map_export_directory(), protected_paths=protected)
@@ -564,11 +580,16 @@ class TaskManager:
             request['_cache_dir'] = str(TASK_DIR)
             if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style', 'tag-tree', 'demand'}:
                 request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
+            if operation in {'audit','timeline'} and not payload.get('export'):
+                raise RuntimeError('请先在游戏中导出时刻表 JSON，再寻找兼容导出')
             if operation in {'audit','timeline'}:
                 request['export'] = str(validate_input_path(payload.get('export', ''), '.json'))
             if operation == 'pair':
-                request['exports'] = [str(p) for p in sorted(SAVE_DIR.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
-                                      if 'manifest' not in p.name.lower()][:12]
+                from toolkit_cleanup import _copy_project
+                project = re.sub(r' Autosave \d+$', '', Path(_copy_project(Path(request['save']))).stem, flags=re.I)
+                candidates = recent_files()['exports']
+                candidates.sort(key=lambda f: not f['name'].casefold().startswith(project + ' timetable export '))
+                request['exports'] = [f['path'] for f in candidates[:12]]
             if operation == 'accounting':
                 request['accounting'] = str(validate_input_path(payload.get('accounting', ''), '.tsv'))
             if operation in {'batch', 'line-style', 'tag-tree', 'demand'} and payload.get('apply'):
@@ -1248,8 +1269,15 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/files':
                 self.send_json({'ok':True,'save_dir':str(SAVE_DIR),'files':LIVE_FILES.observe(recent_files())})
                 return
+            if route == '/api/tilecache/coverage':
+                query = parse_qs(parsed.query)
+                area = tilemap.coverage(SETTINGS_DIR, query.get('style', ['standard'])[0],
+                                       query.get('zoom', ['all'])[0])
+                self.send_json({'ok': True, 'coverage': area})
+                return
             if route == '/api/tilecache/status':
                 result = tilecache_control(SETTINGS_DIR)
+                result['layer'] = tilemap.layer_info(SETTINGS_DIR)
                 result['game_start'] = tilewatch_status(SETTINGS_DIR)
                 self.send_json({'ok': True, 'cache': result})
                 return
@@ -1379,11 +1407,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if route == '/api/tilecache/action':
                 action = str(payload.get('action') or '')
-                if action == 'game-start':
+                if action in ('opacity', 'restore-opacity'):
+                    tilemap.change_opacity(SETTINGS_DIR, restore=action == 'restore-opacity')
+                    result = tilecache_control(SETTINGS_DIR)
+                elif action == 'game-start':
                     tilewatch_configure(SETTINGS_DIR, payload.get('enabled'))
                     result = tilecache_control(SETTINGS_DIR)
                 else:
                     result = tilecache_control(SETTINGS_DIR, action, payload.get('config'))
+                result['layer'] = tilemap.layer_info(SETTINGS_DIR)
                 result['game_start'] = tilewatch_status(SETTINGS_DIR)
                 self.send_json({'ok': True, 'cache': result})
                 return

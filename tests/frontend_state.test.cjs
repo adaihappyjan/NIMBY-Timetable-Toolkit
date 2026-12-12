@@ -418,3 +418,41 @@ test('nested orders participate in workspace filtering and select-visible caps a
   c.selectGroups(c.filtered());
   assert.equal(c.W.selected.size,100);
 });
+
+test('editing inputs expires both exports and any staged service plan',()=>{
+  const nodes={}, $=id=>nodes[id]??={};
+  const state={plan:{},planCopy:{}},TTD={plan:{}};
+  let dropped=false;
+  const c=vm.createContext({$,state,TTD,window:{discardServicePlan(){dropped=true;}}});
+  vm.runInContext(between(app,'function clearOffsetPlan()', 'function calculatePlan()')+
+    between(app,'function clearTheory()', 'function ttdPopulateLines('),c);
+  c.clearTheory(); c.clearOffsetPlan();
+  assert.equal(state.plan,null); assert.equal(state.planCopy,null);assert.equal(TTD.plan,null);
+  assert.equal($('#export-plan').disabled,true); assert.equal($('#ttd-exports').hidden,true);
+  assert.equal(dropped,true);
+});
+
+test('changing the JSON twice rejects earlier checks even at the same pathname',()=>{
+  const state={saveRevision:7,exportRevision:1};
+  const $=key=>({value:key==='#save-select'?'a':'b'});
+  const c=vm.createContext({$,state});
+  vm.runInContext(between(app,'function currentTaskSource(', 'function bindReadSnapshot('),c);
+  const src={revision:7,save:'a',export:'b',exportRevision:1};
+  assert.ok(c.currentTaskSource(src)); state.exportRevision+=2;
+  assert.ok(!c.currentTaskSource(src));
+  assert.ok(c.currentTaskSource({...src,export:null}));
+});
+
+for (const root of ['../web', '../web/locales/en']) {
+  test('tutorial steps and navigation targets resolve in ' + root, () => {
+    const script = name => fs.readFileSync(path.join(__dirname, root, name + '.js'), 'utf8');
+    const lessons = vm.runInNewContext(between(script('tutorial'), 'const lessons =', 'const faq =') + 'lessons');
+    const appSource = script('app');
+    const views = between(appSource, 'const viewMeta =', 'const SVG_NS') + between(appSource, 'const taskRoutes', 'function goTask');
+    assert.ok(lessons.length >= 12);
+    for (const [id, , , view, steps] of lessons) {
+      assert.ok(steps.length, id);
+      assert.match(views, new RegExp('\\b' + view + '\\s*:'), id + ' targets ' + view);
+    }
+  });
+}

@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const script = fs.readFileSync(path.join(__dirname, '../web/linestyle.js'), 'utf8');
 
-async function editor(depots=false, local=false, group_id=undefined) {
+async function editor(depots=false, local=false, group_id=undefined,configure=data=>data) {
   const nodes = new Map(), tasks = [];
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, {value:'', options:[], replaceChildren(){}, addEventListener(){},
@@ -21,7 +21,7 @@ async function editor(depots=false, local=false, group_id=undefined) {
     outputPath:()=>'copy', startTask:(action,payload,context)=>tasks.push({payload,context})
   });
   field('load').onclick();
-  await window.lineStyleResult({
+  await window.lineStyleResult(configure({
     save:'sample', fingerprint:'mark', tags:[{id:'0x1',name:'Tag'}],
     enabled_icon_packs:group_id ? [group_id.slice(6)] : [],
     icons:['a','b'].map((key,i)=>({key,name:local?['FIRST','second'][i]:key,group:'Rail',group_id,pack:'Pack',station:true,local})),
@@ -29,7 +29,7 @@ async function editor(depots=false, local=false, group_id=undefined) {
       id, name:'Route', code:id, tags:[], children:[], paired:true, icon:depots || i===2?'a':'',
       depot:depots,station_id:depots?id:'',station_name:depots?'Yard':'',station_icon:depots?(i===2?'b':''):null
     }))
-  },tasks.pop().context);
+  }),tasks.pop().context);
   const select = value => field('list').onchange({target:{checked:true,value}});
   const click = key => field('gallery').onclick({target:{closest:()=>({dataset:{key}})}});
   const preview = () => {
@@ -147,4 +147,51 @@ test('local pack matches only selected codes or the entire save and keeps existi
   field('auto').onclick();
   assert.deepEqual(preview().icon_assignments,{first:'b',second:'b'});
   assert.equal(field('match').hidden,true);
+});
+
+test('mixed selections narrow to editable lines, a new tag and icon share a preview',async()=>{
+  const {field,select,click,preview}=await editor(false,false,undefined,data=>{
+    data.lines[0].tags=['0x1'];
+    Object.assign(data.lines[1],{name:'Branch',paired:false,parent:'first'});
+    return data;
+  });
+  select('first');select('second');
+  field('mode').value='replace';field('mode').onchange();
+  assert.equal(field('preview').disabled,true);
+  field('eligible').onclick();
+  assert.match(field('skipped').textContent,/Branch/);
+  assert.match(field('selection').textContent,/将移除 Tag/);
+  field('new-tag').value='Metro > Toronto';field('new-tag').oninput();
+  click('a');
+  const req=preview();
+  assert.deepEqual(req.selected,['first']);
+  assert.deepEqual(req.new_tag_path,['Metro','Toronto']);
+  assert.deepEqual(req.icon_assignments,{first:'a'});
+});
+
+test('workshop matching uses the line number, not the prefix, and skips ambiguous badges',async()=>{
+  for (const ambiguous of [true,false]){
+    const {field,preview}=await editor(false,false,'workshop:city',data=>{
+      data.lines[0].code='1'; data.lines[1].code='2';
+      data.icons[0].name='02 上海 1号线.png';
+      data.icons[1].name=ambiguous?'03 南京 1号线.png':'03 上海 3号线.png';
+      return data;
+    });
+    field('pack').value='workshop:city';field('pack').onchange();
+    assert.equal(field('match').hidden,ambiguous);
+    if(!ambiguous){
+      field('auto').onclick();
+      assert.deepEqual(preview().icon_assignments,{first:'a'});
+    }
+  }
+});
+
+test('a single read-only icon does not cancel the whole selection',async()=>{
+  const {field,select,click,preview}=await editor(false,false,undefined,data=>{
+    Object.assign(data.lines[1],{name:'Locked',paired:false});
+    return data;
+  });
+  select('first');select('second');click('a');
+  assert.match(field('skipped').textContent,/Locked/);
+  assert.deepEqual(preview().icon_assignments,{first:'a'});
 });

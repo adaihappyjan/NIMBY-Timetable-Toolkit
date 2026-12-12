@@ -77,3 +77,18 @@ class CleanupPreviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_new_families_require_manual_review_and_preserve_protected_copies(tmp_path):
+    paths = []
+    for index, kind in enumerate(('Icons', 'Tags', 'Demand', 'CustomTimetable')):
+        paths.append(tmp_path / f'City_{kind}_20260819_12000{index}.nimbyrails5')
+        touch(paths[-1], timedelta(days=20 + index))
+    paths[-1].write_bytes(b'in-game edit')
+    auto = cleanup_preview(tmp_path, now=NOW, keep=1, compact=True)
+    assert not auto['targets'] and not auto['completed_copy_count']
+    manual = cleanup_preview(tmp_path, now=NOW, keep=1, compact=True,
+                             protected_paths=[str(paths[1])], manual_review=True)
+    assert [t['name'] for t in manual['targets']] == [paths[2].name]
+    assert len(manual['copies']) == 4
+    assert all(p['source_name'] == 'City.nimbyrails5' and p['manual_only']
+               for p in manual['copies'])

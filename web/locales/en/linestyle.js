@@ -35,7 +35,7 @@
       '<span class="ls-fallback">' + escape(item?.name.slice(0, 2) || '—') + '</span>';
   };
   const prefs = (save, patch) => api('/api/workspace/state', {method:'POST', body:JSON.stringify({
-    key:'line-groups:' + save.replace(/(?:_Icons_\d{8}_\d{6})+(?=\.nimbyrails5$)/i, ''), patch
+    key:'line-groups:' + save.replace(/(?:_(?:Icons|Tags|Demand|CustomTimetable|Workspace)_\d{8}_\d{6})+(?=\.nimbyrails5$)/i, ''), patch
   })});
   function updateSources() {
     field('save').innerHTML = source.innerHTML;
@@ -79,16 +79,24 @@
     return data.lines.filter(row => row.depot && row.paired && row.station_icon === '' &&
       row.icon && icons.get(row.icon)?.station && !assigned.has(row.id));
   }
+  // Normalize only a complete route code or the suffix of a line badge.
+  // Never take a pack's sort prefix (e.g. 01) for the route number.
+  function matchKey(name, badge=false) {
+    const text=String(name||'').normalize('NFKC').trim().toLowerCase();
+    const number=badge?text.match(/(?:^|[\s_-])(?:line\s*)?([a-z]?)0*(\d+)(?:\s*\u53f7?\u7ebf)?$/i):
+      text.match(/^(?:line\s*)?([a-z]?)0*(\d+)(?:\s*\u53f7?\u7ebf)?$/i);
+    return number?number[1]+number[2]:text.replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_');
+  }
   function codeMatches() {
     const group = field('pack').value;
     if (!group) return new Map();
     const unique = new Map();
     for (const icon of data.icons) {
-      if (!icon.local || (icon.group_id || icon.group) !== group) continue;
-      const name = icon.name.normalize('NFC').toLowerCase();
+      if ((icon.group_id || icon.group) !== group) continue;
+      const name = matchKey(icon.name.replace(/\.(png|svg)$/i,''),true);
       unique.set(name, unique.has(name) ? null : icon);
     }
-    const normalize = row => row.code.trim().normalize('NFC').toLowerCase().replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_');
+    const normalize = row => matchKey(row.code||row.name);
     const codes = new Set(), repeated = new Set();
     for (const row of data.lines) {
       const code = normalize(row);
@@ -112,6 +120,11 @@
   const describeIcon = row => row.depot && row.station_id
     ? "Line icon " + label(row.icon) + ' · ' + "Depot station " + label(row.station_icon)
     : label(row.icon);
+  const tagLocked = row=>row.tag_editable===false||row.parent||row.children.length;
+  function showSkipped(rows, forTags=false){
+    field('skipped').textContent=rows.length?"Skip "+rows.length+' · '+rows.map(r=>r.name+' ('+
+      (forTags?"Inherited or read-only tags":!r.paired?"Read-only icon":"Incompatible station icon")+')').join('、'):'';
+  }
   function counts() {
     const rows = visible(), n = selected.size;
     const hidden = n - rows.filter(row => selected.has(row.id)).length;
@@ -124,19 +137,28 @@
     window.iconStudioSelection?.(data.lines.filter(row => selected.has(row.id)));
     for (const id of ['group','ungroup','none']) field(id).disabled = !n;
     const mode = field('mode').value;
+    const marked=new Set([...field('tags').querySelectorAll(':checked')].map(el=>el.value));
+    const info=field('selection');
+    info.hidden=!n;
+    info.textContent=data.lines.filter(r=>selected.has(r.id)).slice(0,5).map(r=>{
+      const removed=r.tags.filter(k=>mode==='clear'||(mode==='replace'&&!marked.has(k))||(mode==='remove'&&marked.has(k)));
+      return r.name+' · '+(r.tags.map(tagPath).join('、')||"No tags")+(removed.length?" · Will remove "+removed.map(tagPath).join('、'):'');
+    }).join('\n')+(n>5?'\n… '+(n-5)+" more to check in the preview":'');
     field('default').disabled = !n;
     field('undo').disabled = !history.length;
     field('redo').disabled = !redo.length;
     field('instruction').textContent = mode === 'keep'
-      ? "Select lines and click an icon. The selection clears after each assignment. Repeat and export all changes together."
+      ? "To add tags too, select “Add” above first. For icon-only changes, picking an icon queues the change and clears the selection."
       : "Tags apply only to the checked lines. Assigning an icon keeps them selected.";
     field('summary').textContent = assigned.size ? "Pending icons " + assigned.size : '';
-    const branch = data.lines.some(row => selected.has(row.id) && (row.parent || row.children.length));
+    const branch = data.lines.some(row => selected.has(row.id) && tagLocked(row));
     const warning = mode !== 'keep' && branch;
+    field('new-row').hidden=!['add','replace'].includes(mode);
+    field('eligible').textContent=mode==='keep'?"Select editable icons only":"Select editable tags only";
     field('hint').textContent = warning ? "Branches can inherit tags. Select independent lines to edit tags." :
       mode === 'clear' ? "This removes all game tags from the selected lines." : "Only a new copy will be written. The original is preserved.";
     field('preview').disabled = (mode === 'keep' ? !assigned.size : !n) || warning ||
-      (!['keep','clear'].includes(mode) && !field('tags').querySelector(':checked'));
+      (!['keep','clear'].includes(mode) && !field('tags').querySelector(':checked') && (field('new-row').hidden||!field('new-tag').value.trim()));
   }
   function list() {
     field('list').innerHTML = visible().map(row => {
@@ -152,7 +174,7 @@
         (row.depot && row.station_id && row.icon !== row.station_icon
           ? "<em>Depot station " + escape(label(row.station_icon)) + '</em>' : '') +
         (assigned.has(row.id) ? '<em>→ ' + escape(label(key)) + '</em>' : '') +
-        (row.paired ? '' : "<em>Read-only icon</em>") + '</span></label>';
+        (row.paired ? '' : "<em>Read-only icon · "+escape(row.icon?label(row.icon):"Unverified reference")+'</em>') + '</span></label>';
     }).join('') || "<p>No matching lines</p>";
     counts();
   }
@@ -188,9 +210,16 @@
   function assign(ids, key, targetsById=null) {
     if (!data || state.taskActive) return;
     if (!ids.length) return toast("Select lines first", true);
-    if (ids.some(id => !lines.get(id).paired)) return toast("Deselect lines with read-only icons first", true);
-    if (key && !icons.get(key)?.station && ids.some(id => lines.get(id).depot))
-      return toast("This icon does not support stations. Choose a station-compatible icon for depots.", true);
+    const blocked=ids.filter(id=>{
+      const row=lines.get(id), target=targetsById?targetsById.get(id):key;
+      return !row?.paired||(row.depot&&target&&!icons.get(target)?.station);
+    });
+    showSkipped(blocked.map(id=>lines.get(id)));
+    if(blocked.length){
+      const excluded=new Set(blocked);
+      ids=ids.filter(id=>!excluded.has(id));
+      if(!ids.length)return status(field('skipped').textContent,true);
+    }
     const previous = new Map();
     for (const id of ids) {
       const row = lines.get(id);
@@ -232,6 +261,12 @@
   }
   function read() {
     if (!source.value || state.taskActive) return toast("Select a save and wait for the current task to finish.", true);
+    const version=state.readiness?.save===source.value ? state.readiness.game_version.save_release : state.bootstrap?.files.saves.find(f=>f.path===source.value)?.save_release;
+    if(version==='1.19.10'){
+      status("You can manage the game tag library on this version. To assign icons or tags, save a copy in 1.20.4 and read it again.");
+      $('#tt-panel').hidden?$('#tt-open').click():$('#tt-read').click();
+      return;
+    }
     if (assigned.size && !confirm("Discard the current icon assignments and continue?")) return;
     invalidate();
     data = null;
@@ -249,6 +284,8 @@
     const payload = {operation:'line-style', save:data.save, fingerprint:data.fingerprint, apply,
       selected:mode === 'keep' ? [] : [...selected], mode, icon_assignments:Object.fromEntries(assigned),
       tags:['keep','clear'].includes(mode) ? [] : [...field('tags').querySelectorAll(':checked')].map(t => t.value)};
+    if(['add','replace'].includes(mode)&&field('new-tag').value.trim())
+      payload.new_tag_path=field('new-tag').value.split('>').map(s=>s.trim());
     if (apply) {
       payload.output = outputPath('Icons');
       payload.preview_hash = preview;
@@ -258,7 +295,7 @@
     return startTask('workspace', payload, {lineStyle:true,revision});
   }
   function updatePacks() {
-    const packs = new Map(data.icons.map(i => [i.group_id || i.group, (i.local ? "Local · " : '') + i.group]));
+    const packs = new Map(data.icons.map(i => [i.group_id || i.group, (i.local ? "Local · " : 'Workshop · ') + (i.pack===i.group?'':i.pack+' / ') + i.group]));
     field('pack').innerHTML = option('', "All icons") + [...packs].map(([g,n]) => option(g,n)).join('');
   }
   window.lineStylePackUsage = mod => {
@@ -270,6 +307,11 @@
     };
   };
   function inactivePacks(names) {
+    const missing=data.missing||[], unsupported=data.unsupported||[];
+    field('diagnostics').open=!!(missing.length||!data.icons.length);
+    field('diagnostics').hidden=!(names.length+missing.length+unsupported.length);
+    field('diagnostic-summary').textContent="Installed but inactive "+names.length+" · Missing references "+missing.length+" · Unsupported or no usable images "+unsupported.length;
+    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?" · Backup "+escape(data.backup_files[k])+' <button type="button" data-backup="'+escape(k)+"\">Copy backup path</button>":'')+'</p>').join('')+escape(unsupported.join(' · '));
     field('inactive').hidden = !names.length;
     field('inactive').textContent = "Installed but inactive in this save. Enable these packs in the game and save a new copy." + ' ' + names.join(' · ');
   }
@@ -302,13 +344,30 @@
     if (result.output_save) {
       await refreshFileLists();
       updateSources();
+      if(context?.revision!==revision || !result.compressed_readback_verified || !result.atomic_write_verified)
+        return toast("Check the new copy. Your draft was retained · "+result.output_save);
+      assigned.clear();selected.clear();history.length=redo.length=0;priorDraft=[];
+      field('new-tag').value='';field('mode').value='keep';field('tags').hidden=true;
+      field('tags').querySelectorAll(':checked').forEach(e=>e.checked=false);
+      field('resume').hidden=true;
+      renderAssignments();
+      const next=field('continue');
+      next.hidden=false;
+      next.onclick=()=>{
+        if(assigned.size&&!confirm("Discard the current icon assignments and continue?"))return;
+        if(![...source.options].some(o=>o.value===result.output_save))source.add(new Option(basename(result.output_save),result.output_save));
+        source.value=result.output_save;
+        source.dispatchEvent(new Event('change'));
+        read();
+      };
       status("Copy created. Load it in the game to verify." + ' ' + basename(result.output_save));
       return;
     }
     if (context?.revision !== revision) return;
     if (result.preview) {
       preview = result.preview_hash;
-      const describe = row => [row.paired ? describeIcon(row) : "Read-only icon", ...row.tags.map(tagPath)].join(' · ');
+      const added=new Map((result.additions||[]).map(t=>[t.id,t.path.join(' / ')]));
+      const describe = row => [row.paired ? describeIcon(row) : "Read-only icon", ...row.tags.map(k=>added.get(k)||tagPath(k))].join(' · ');
       field('changes').innerHTML = result.changes.map(({id,name,before,after}) => '<div><b>' + escape(name) + ' · ' + escape(id) +
         '</b><s>' + escape(describe(before)) + '</s><strong>→ ' + escape(describe(after)) + '</strong></div>').join('') || "No changes to write.";
       field('write').disabled = !result.changes.length;
@@ -326,6 +385,9 @@
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
+    field('version').textContent='1.20.4';
+    field('new-tag').value='';
+    showSkipped([]);
     inactivePacks(data.inactive_packs || []);
     lines = new Map(data.lines.map(line => [line.id,line]));
     groups = local.groups || {};
@@ -354,10 +416,17 @@
     status([data.lines.length + " lines", data.tags.length + " tags",
       data.icons.length + " icons", ...new Set(data.icons.map(i => i.pack))].join('   ·   '));
   };
+  field('missing').onclick=async event=>{
+    const file=data?.backup_files?.[event.target.dataset.backup];
+    if(!file)return;
+    try{await navigator.clipboard.writeText(file);toast("Backup path copied");}
+    catch{toast("Please copy the path above manually",true);}
+  };
   field('save').onchange = () => {
     if (assigned.size && !confirm("Discard the current icon assignments and continue?")) return updateSources();
     source.value = field('save').value;
     source.dispatchEvent(new Event('change'));
+    if(source.value&&!state.taskActive)window.openLineStyle();
   };
   source.addEventListener('change', () => {
     invalidate();
@@ -365,7 +434,7 @@
     data = null;
     assigned.clear();
     history.length = redo.length = 0;
-    field('content').hidden = true;
+    field('content').hidden = field('continue').hidden = true;
     updateSources();
     status("Save changed. Reload the data");
   });
@@ -381,10 +450,22 @@
       }
       if (found && !state.taskActive) {
         initialQuery = new URLSearchParams(location.hash.split('?')[1]).get('search') || '';
-        read();
       }
     }
     updateSources();
+    if(!data && source.value && !state.taskActive && $('#ls-save')) read();
+  };
+  field('new-tag').oninput=()=>{invalidate();counts();window.holdLiveInputs?.();};
+  field('eligible').onclick=()=>{
+    const mode=field('mode').value;
+    const pool=selected.size?data.lines.filter(row=>selected.has(row.id)):visible();
+    selected.clear();
+    const skipped=[];
+    for(const row of pool){
+      if(mode==='keep'?!row.paired:tagLocked(row))skipped.push(row);
+      else selected.add(row.id);
+    }
+    showSkipped(skipped,mode!=='keep');invalidate();list();
   };
   field('load').onclick = read;
   field('refresh').onclick = async () => {
@@ -396,8 +477,8 @@
   };
   field('query').oninput = list;
   field('filter').onchange = field('kind').onchange = list;
-  field('visible').onclick = () => { visible().forEach(l => selected.add(l.id)); invalidate(); list(); };
-  field('none').onclick = () => { selected.clear(); invalidate(); list(); };
+  field('visible').onclick = () => { showSkipped([]);visible().forEach(l => selected.add(l.id)); invalidate(); list(); };
+  field('none').onclick = () => { showSkipped([]);selected.clear(); invalidate(); list(); };
   field('list').onchange = event => {
     const el = event.target;
     if (el.checked) selected.add(el.value);

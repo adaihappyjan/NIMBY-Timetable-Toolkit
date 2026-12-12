@@ -10,14 +10,14 @@ from pathlib import Path
 from typing import Iterable
 
 
-TOOL_COPY_RE = re.compile(
-    r"_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Names|StopTime(?:s|\d+s)?|GarageJoin|Align)_(\d{8}_\d{6})\.nimbyrails5$",
-    re.IGNORECASE,
+# New artifact families require deliberate manual selection, even in old projects.
+MANUAL_KINDS = {'icons','tags','demand','customtimetable'}
+COPY_SUFFIX = (
+    r"_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Names|StopTime(?:s|\d+s)?"
+    r"|GarageJoin|Align|Icons|Tags|Demand|CustomTimetable)_(\d{8}_\d{6})\.nimbyrails5"
 )
-TOOL_PARTIAL_RE = re.compile(
-    r"_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Names|StopTime(?:s|\d+s)?|GarageJoin|Align)_(\d{8}_\d{6})\.nimbyrails5\.partial$",
-    re.IGNORECASE,
-)
+TOOL_COPY_RE = re.compile(COPY_SUFFIX + r"$", re.IGNORECASE)
+TOOL_PARTIAL_RE = re.compile(COPY_SUFFIX + r"\.partial$", re.IGNORECASE)
 TIMETABLE_RE = re.compile(r'^(.+) Timetable Export (\d{8}T\d{6}Z)\.json$', re.IGNORECASE)
 
 
@@ -97,6 +97,7 @@ def cleanup_preview(
     keep: int = 5,
     compact: bool = False,
     now: datetime | None = None,
+    manual_review: bool = False,
     include_maps: bool = False,
     include_timetables: bool = False,
     export_directory: Path | None = None,
@@ -120,11 +121,15 @@ def cleanup_preview(
     protected_paths = sorted({str(Path(p).resolve()) for p in protected_paths if p})
     protected_set = set(protected_paths)
 
+    def allowed(p, pattern):
+        match = pattern.search(p.name)
+        return match and (manual_review or match[1].lower() not in MANUAL_KINDS)
+
     completed = sorted(
         (
             path
             for path in directory.iterdir()
-            if path.is_file() and _recognized_copy(path)
+            if path.is_file() and allowed(path, TOOL_COPY_RE) and _recognized_copy(path)
         ),
         key=lambda path: (path.stat().st_mtime_ns, path.name),
         reverse=True,
@@ -133,7 +138,7 @@ def cleanup_preview(
         (
             path
             for path in directory.iterdir()
-            if path.is_file() and not path.is_symlink() and TOOL_PARTIAL_RE.search(path.name)
+            if path.is_file() and not path.is_symlink() and allowed(path, TOOL_PARTIAL_RE)
             and not path.with_suffix('.keep').exists()
         ),
         key=lambda path: (path.stat().st_mtime_ns, path.name),
@@ -218,7 +223,9 @@ def cleanup_preview(
 
     copies = [
         {'name': p.name, 'path': str(p), 'pinned': p.with_suffix('.keep').exists(),
-         'eligible': p in completed}
+         'eligible': p in completed,
+         'source_name': TOOL_COPY_RE.sub('.nimbyrails5', p.name),
+         'manual_only': TOOL_COPY_RE.search(p.name)[1].lower() in MANUAL_KINDS}
         for p in directory.iterdir() if p.is_file() and TOOL_COPY_RE.search(p.name)
     ]
     targets.sort(key=lambda item: (item['kind'], item['path']))
@@ -226,10 +233,10 @@ def cleanup_preview(
         (str(p), p.stat().st_size, p.stat().st_mtime_ns, _file_digest(p))
         for item in targets for p in map(Path, item['paths'])
     ]
-    token = hashlib.sha256(json.dumps([snapshot, days, keep, compact, bool(include_maps), bool(include_timetables),
+    token = hashlib.sha256(json.dumps([snapshot, days, keep, compact, manual_review, bool(include_maps), bool(include_timetables),
                                       sorted(map(str, roots)), protected_paths], sort_keys=True).encode()).hexdigest()
     return {
-        "token": token,
+        "token": token, "manual_review": manual_review,
         "copies": sorted(copies, key=lambda x: x['name']),
         "include_maps": bool(include_maps), "include_timetables": bool(include_timetables),
         "protected_paths": protected_paths, "export_count": export_count,
@@ -302,7 +309,10 @@ def _recycle_windows(paths: list[Path]) -> None:
 def execute_cleanup(directory: Path, preview: dict, *, export_directory: Path | None = None,
                     selected: list[str] | None = None) -> dict:
     # Do not act on an old preview if a player saved, pinned, or renamed a file.
+    if preview.get('manual_review') and selected is None:
+        raise RuntimeError('请先勾选要清理的文件')
     current = cleanup_preview(directory, days=preview['days'], keep=preview['keep'],
+                              manual_review=preview.get('manual_review', False),
                               compact=preview.get('mode') == 'compact',
                               include_maps=preview.get('include_maps', False),
                               include_timetables=preview.get('include_timetables', False),

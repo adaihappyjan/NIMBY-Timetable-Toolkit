@@ -288,3 +288,12 @@ def test_real_1204_pair():
             assert [(s.station_id, s.arrival, s.departure) for s in observed.stops] == [
                 (s['station_id'], s['arrival'], s['departure']) for s in line['stops']]
         assert (row['name'],row['code'],set(row['tags'])) == (line['name'],line['code'],set(line['tags']))
+
+def test_inherited_branch_reference_does_not_grant_write_permission():
+    tail = REF + bytes(2)
+    n = len(tail)
+    for parent, other, expected in [(2, tail, KEY), (0, tail, ''), (2, tail[:-1]+b'\x01', '')]:
+        route = style.Route(0, 1, parent, (), 3, 'REMA3', 'A3', 0, (), (), (), False)
+        style._icon(tail + other, route, n, n, 2*n)
+        assert route.icon == expected
+        assert not route.icon_spans and not route.public()['paired']

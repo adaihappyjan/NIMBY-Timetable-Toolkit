@@ -126,7 +126,8 @@
     el('parent').replaceChildren(new Option('顶层', ''), ...custom.map(t => new Option(t.path.join(' › '), t.id)));
     if (custom.some(t => t.id === previous)) el('parent').value = previous;
     el('content').hidden = false;
-    status('');
+    el('preview').disabled=!!data.readonly;
+    status(data.readonly?'标签属性暂不支持写入，可查看和导出':'');
     draw();
   };
 })();

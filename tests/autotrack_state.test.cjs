@@ -212,3 +212,21 @@ test('nineteen intermediate stations can be selected for a twenty-one station pl
   assert.equal(h.$('#at-via-list').children.length,19);
   await h.$('#at-preview').click();assert.equal(h.calls[1].payload.via.length,19);
 });
+
+test('map points become ordered routing inputs, never a straight imported track', async()=>{
+  const h=await autoHarness();
+  h.context.confirm=()=>true;
+  const pins=h.context.window.autotrackWaypoints;
+  for(const wrong of [[],[[0,0]],[[0,0],[0,0]],[[0,91],[0,1]],[[0,0],[181,0]],Array(41).fill([0,0])])
+    assert.equal(pins(wrong),false);
+  assert.equal(h.$('#at-from').value,'30,20');
+  const features=[[30,20],[30.01,20],[30.02,20]].map(coordinates=>({type:'Feature',geometry:{type:'Point',coordinates}}));
+  h.$('#at-file').files=[{name:'test.geojson',text:async()=>JSON.stringify({type:'FeatureCollection',features})}];
+  await h.$('#at-file').events.change();
+  assert.equal(h.$('#at-preset').value,'auto');
+  assert.equal(h.$('#at-from').value,'30.0000000, 20.0000000');
+  assert.equal(h.$('#at-to').value,'30.0200000, 20.0000000');
+  assert.equal(h.$('#at-apply').disabled,true);
+  await h.$('#at-preview').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].payload.via)),[{coord:[30.01,20]}]);
+});

@@ -28,29 +28,46 @@
         <div><strong>NIMBY</strong><small>运营工作台</small></div>
       </div>
       <nav id="main-nav" aria-label="主要功能">
-        <div class="nav-group">开始</div>
         <button class="nav-item active" data-view="dashboard" title="总览与体检"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg></span>总览与体检</button>
-        <button class="nav-item" data-view="workspace" title="读取存档，按线路批量配置、诊断和验收"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>线路工作台</button>
+        <details class="nav-drawer" open><summary>线路管理</summary>
         <button class="nav-item" data-view="linestyle" title="线路图标与标签"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1.5"/></svg></span>线路图标与标签</button>
-        <button class="nav-item" data-view="learn" title="教程中心"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.3-4.5-2-8-2v13c3.5 0 6 .7 8 2 2-1.3 4.5-2 8-2v-13c-3.5 0-6 .7-8 2z"/><path d="M12 6.5v13"/></svg></span>教程中心</button>
-        <div class="nav-group">分析与地图</div>
-        <button class="nav-item" data-view="analytics" title="运营分析"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5h18"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/></svg></span>运营分析</button>
-        <button class="nav-item" data-view="map" title="线路图"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18" r="2.2"/><circle cx="18.5" cy="5" r="2.2"/><path d="M7.7 18H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h7.3"/></svg></span>线路图</button>
-        <button class="nav-item" data-view="realnet" title="现实路网"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></span>现实路网</button>
-        <div class="nav-group">建设与排班</div>
-        <button class="nav-item" data-view="autotrack" title="自动铺轨"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18"/><path d="M16 3v18"/><path d="M5 7h14"/><path d="M5 12h14"/><path d="M5 17h14"/></svg></span>自动铺轨</button>
-        <button class="nav-item" data-view="tilecache" title="ORM 地图缓存"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8l9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16l9 4.5 9-4.5"/></svg></span>ORM 地图缓存</button>
+        <button class="nav-item" data-view="workspace" title="读取存档，按线路批量配置、诊断和验收"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>线路工作台</button>
+        <button class="nav-sub" data-jump="stations">站名编辑</button>
+        </details>
+        <details class="nav-drawer" open><summary>排班与调车</summary>
         <button class="nav-item" data-view="timetable" title="计算理论方案，或精细编辑停站与运营指令"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>时刻表配置</button>
         <button class="nav-item" data-view="extensions" title="车库接班"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15"/><path d="M15 4l4 4-4 4"/><path d="M20 16H5"/><path d="M9 12l-4 4 4 4"/></svg></span>车库接班</button>
+        <button class="nav-sub" data-jump="audit">七天接续与车库</button>
+        <button class="nav-sub" data-jump="corridor">共线协调</button>
+        </details>
+        <details class="nav-drawer" open><summary>地图与建设</summary>
+        <button class="nav-item" data-view="realnet" title="现实路网"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></span>现实路网</button>
+        <button class="nav-item" data-view="map" title="线路图"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18" r="2.2"/><circle cx="18.5" cy="5" r="2.2"/><path d="M7.7 18H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h7.3"/></svg></span>线路图</button>
+        <button class="nav-item" data-view="autotrack" title="自动铺轨"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18"/><path d="M16 3v18"/><path d="M5 7h14"/><path d="M5 12h14"/><path d="M5 17h14"/></svg></span>自动铺轨</button>
+        </details>
+        <details class="nav-drawer"><summary>运营分析</summary>
+        <button class="nav-item" data-view="analytics" title="运营分析"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5h18"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/></svg></span>运营分析</button>
+        <button class="nav-item" data-view="history" title="历史数据对比"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5"/><path d="M3.5 4v4.5H8"/><path d="M12 8v4.5l3 1.8"/></svg></span>历史数据对比</button>
+        <button class="nav-sub" data-jump="accounting">运营排行</button>
+        <button class="nav-sub" data-jump="demand">调整出行需求</button>
+        </details>
+        <details class="nav-drawer"><summary>模组与高级工具</summary>
         <button class="nav-item" data-view="binder" title="生成规则包及对象绑定清单；部分规则仍需游戏内勾选"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1"/></svg></span>批量绑定</button>
-        <div class="nav-group">模组</div>
         <button class="nav-item" data-view="vehicle" title="车辆工坊"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10.5h14"/><path d="M9 14h.01"/><path d="M15 14h.01"/><path d="M8.5 17L7 21"/><path d="M15.5 17l1.5 4"/></svg></span>车辆工坊</button>
         <button class="nav-item" data-view="scripts" title="生成游戏扩展脚本，不会自动在游戏内启用"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/><path d="M13.5 5l-3 14"/></svg></span>脚本规则</button>
-        <div class="nav-group">维护与关于</div>
-        <button class="nav-item" data-view="history" title="历史数据对比"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5"/><path d="M3.5 4v4.5H8"/><path d="M12 8v4.5l3 1.8"/></svg></span>历史数据对比</button>
+        <button class="nav-item" data-view="tilecache" title="ORM 地图缓存"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8l9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16l9 4.5 9-4.5"/></svg></span>ORM 地图缓存</button>
+        <button class="nav-sub" data-jump="maker">制作图标包</button>
+        <button class="nav-sub" data-jump="diagnostic">安装与诊断</button>
+        </details>
+        <details class="nav-drawer"><summary>存档管理</summary>
         <button class="nav-item" data-view="cleanup" title="副本清理"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></span>副本清理</button>
+        <button class="nav-sub" data-jump="tasks">任务与验收</button>
+        </details>
+        <details class="nav-drawer"><summary>帮助与关于</summary>
+        <button class="nav-item" data-view="learn" title="教程中心"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.3-4.5-2-8-2v13c3.5 0 6 .7 8 2 2-1.3 4.5-2 8-2v-13c-3.5 0-6 .7-8 2z"/><path d="M12 6.5v13"/></svg></span>教程中心</button>
         <button class="nav-item" data-view="roadmap" title="功能一览"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6l1.5 1.5L7.5 5"/><path d="M3.5 12l1.5 1.5L7.5 11"/><path d="M3.5 18l1.5 1.5L7.5 17"/><path d="M11.5 6.3H20"/><path d="M11.5 12.3H20"/><path d="M11.5 18.3H20"/></svg></span>功能一览</button>
         <button class="nav-item" data-view="author" title="关于作者"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg></span>关于作者</button>
+        </details>
       </nav>
       <div class="sidebar-foot">
         <span class="pulse-dot"></span>
@@ -72,6 +89,10 @@
           <button class="icon-button" id="refresh-files" title="刷新文件">↻</button>
         </div>
       </header>
+      <div class="source-strip"><button data-jump="dashboard" title="切换存档" id="active-source"></button>
+        <button id="source-changed" hidden>原文件已更新 · 重新读取</button>
+        <span hidden id="written-copy"><span id="written-name"></span><button id="use-written">继续编辑此副本</button></span>
+      </div>
 
       <aside class="update-banner" id="update-banner" role="status" hidden>
         <div class="update-banner-icon">↑</div>
@@ -119,12 +140,12 @@
             <label>水域 / 道路预避让<select id="at-obstacles"><option value="bridge">冲突候选路段升高一格 +1</option><option value="tunnel">冲突候选路段降低一格 -1</option><option value="off">关闭 · 仅保留底图原有桥隧</option></select><small>只用于自动结构。按底图近似保守处理，可能多建桥隧；不是游戏内冲突验收。</small></label>
             <label>玩家轨道 / 车站预避让<select id="at-player-obstacles"><option value="off">关闭 · 中途遇到玩家轨道时停止</option><option value="bridge">冲突候选路段向上 · +1 层</option><option value="tunnel">冲突候选路段向下 · -1 层</option></select><small>包含已建和蓝图轨道、站台；只调整新蓝图。已分层交叉保持不变，首尾接站仍留缺口。目标层被占用则停止，不会继续升降。</small></label>
             <label>车站中心保护半径（米）<input id="at-player-radius" type="number" value="60" min="10" max="200" disabled><small>启用玩家设施避让后生效。以车站中心的地面保护圈近似站区，不是站房实际轮廓；不含本区间首尾站。桥隧净空和坡度仍须游戏内验收。</small></label>
-            <label>地面速度类型<select id="at-variant"><option value="6">中速 · 160 km/h（默认）</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
+            <details class="at-wide"><summary>高级设置 · 速度、接轨间隙与里程范围</summary><div class="form-grid"><label>地面速度类型<select id="at-variant"><option value="6">中速 · 160 km/h（默认）</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label>桥梁速度类型<select id="at-bridge-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label>隧道速度类型<select id="at-tunnel-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label>接轨预留（米）<input id="at-gap" type="number" value="50" min="20" max="200"></label>
             <label>起点里程（米）<input id="at-start" type="number" value="0" min="0" step="1"></label>
-            <label>终点里程（米；留空至路线末端）<input id="at-end" type="number" min="0" step="1" placeholder="整段"></label>
+            <label>终点里程（米；留空至路线末端）<input id="at-end" type="number" min="0" step="1" placeholder="整段"></label></div></details>
           </div>
           <details id="at-geometry">
             <summary>编辑路线坐标 · GeoJSON</summary>
@@ -157,29 +178,56 @@
         <article class="panel"><h3>资料在哪里读取？</h3><p>游戏底图从 Steam 库自动寻找。GeoJSON 放在存档目录、存档目录下的 routes，或工具箱 routes 目录，重新自动读取即可；不需要逐份上传。时刻表导出 JSON 不会当作路线文件。</p><p>零基础完整包已内置寻路组件，不用另装 Node.js。若提示缺失，请重新完整解压安装包；源码版才需要自行提供 Node.js 22 或更新版。GeoJSON 与原型路线不需要此组件。计算在后台进行，不弹终端，不上传存档或地图。</p><p>底图数据 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors（ODbL）</a> / OpenMapTiles。底图不是工程拓扑，自动路线必须先在新副本内检查。</p></article>
       </section>
       <section class="view" id="view-tilecache">
-        <div class="section-header"><div><p class="eyebrow aqua">LOCAL TILE CACHE</p><h2>看过的铁路地图，留在本机。</h2><p>只缓存游戏实际查看的 ORM 瓦片，不预下载区域、不修改存档。关闭工具箱后，缓存服务仍在后台运行；可启用下方“随游戏启动”，无需先打开工具箱。</p></div></div>
-        <article class="panel">
-          <div class="panel-heading"><h3>缓存服务</h3><strong id="tc-state" role="status" aria-live="polite">尚未读取</strong></div>
-          <p id="tc-stats">点击刷新查看状态。</p>
-          <p id="tc-performance"></p>
-          <p id="tc-error" role="status" aria-live="polite"></p>
-          <p id="tc-game-status">游戏联动启动：尚未读取</p>
-          <button class="secondary-button" id="tc-game-start">开启随游戏启动</button>
-          <p class="repair-note">Windows 登录后静默检测游戏，每 5 秒检查一次；检测到 NIMBY Rails 启动就开启缓存，无终端窗口。关闭联动会移除本功能的用户启动项。游戏退出不强制停止缓存；手动停止缓存后，本次游戏运行期间不再自动拉起。</p>
-          <div class="analytics-tools">
-            <button class="primary-button" id="tc-start">启动缓存</button>
-            <button class="secondary-button" id="tc-stop" disabled>停止后台服务</button>
-            <button class="text-button" id="tc-refresh">刷新状态</button>
-            <button class="text-button" id="tc-prune" disabled>按规则清理</button>
-            <button class="text-button danger-text" id="tc-clear" disabled>清空瓦片缓存…</button>
+        <div class="section-header"><div><p class="eyebrow aqua">OPENRAILWAYMAP · ENGINE 3</p><h2>铁路地图缓存</h2><p>游戏和现实路网共用本机瓦片。只下载正在查看的铁路图层，关闭工具箱后仍可使用。</p></div></div>
+        <article class="panel tc-panel">
+          <div class="panel-heading">
+            <div><p class="step">本次服务</p><h3 id="tc-state" role="status" aria-live="polite">尚未读取</h3></div>
+            <div class="analytics-tools">
+              <button class="primary-button" id="tc-start">启动缓存</button>
+              <button class="secondary-button" id="tc-stop" disabled>停止后台服务</button>
+              <button class="text-button" id="tc-refresh">刷新状态</button>
+            </div>
           </div>
+          <div class="tc-grid">
+            <div><span>本地命中率</span><b id="tc-hit">—</b><small id="tc-hit-detail"></small></div>
+            <div><span>缓存有效率</span><b id="tc-valid">—</b><small id="tc-fresh"></small></div>
+            <div><span>下载速度</span><b id="tc-speed">—</b><small>最近 10 秒平均</small></div>
+            <div><span>估计节省流量</span><b id="tc-saved">—</b><small>按图片大小估算</small></div>
+          </div>
+          <p id="tc-stats">点击刷新查看状态。</p>
+          <div class="tc-diagnosis"><strong>联网诊断</strong><span id="tc-health"></span></div>
+          <p id="tc-error" role="status" aria-live="polite"></p>
+          <details><summary>查看队列与联网详情</summary><p id="tc-performance"></p><p id="tc-diagnostics"></p></details>
+        </article>
+        <article class="panel tc-panel">
+          <div class="panel-heading"><div><p class="step">本机数据库</p><h3>缓存覆盖图</h3></div>
+            <div class="analytics-tools">
+              <select id="tc-style" aria-label="铁路图层"><option value="standard">标准 · 铁路与车站</option><option value="maxspeed">限速</option><option value="signals">信号</option><option value="electrification">电气化</option><option value="gauge">轨距</option></select>
+              <select id="tc-zoom" aria-label="缩放级别"><option value="all">全部级别</option><option value="0">Z0</option><option value="1">Z1</option><option value="2">Z2</option><option value="3">Z3</option><option value="4">Z4</option><option value="5">Z5</option><option value="6">Z6</option><option value="7">Z7</option><option value="8">Z8</option><option value="9">Z9</option><option value="10">Z10</option><option value="11">Z11</option><option value="12">Z12</option><option value="13">Z13</option><option value="14">Z14</option><option value="15">Z15</option><option value="16">Z16</option><option value="17">Z17</option><option value="18">Z18</option><option value="19">Z19</option></select>
+              <button class="secondary-button" id="tc-latest">最近查看</button>
+              <button class="text-button" id="tc-fit">显示全部</button>
+            </div>
+          </div>
+          <div id="tc-map" aria-label="缓存覆盖图"></div>
+          <div class="tc-key"><span>有效</span><span>已过期</span><span>部分过期</span><small id="tc-summary" role="status"></small></div>
+          <p class="tc-caption">按瓦片绘制，密集区域合并显示。选定级别可查看分布，透明瓦片也计入覆盖。此图不请求在线地图。</p>
+        </article>
+        <article class="panel tc-panel">
+          <div class="panel-heading"><h3>游戏联动</h3><button class="secondary-button" id="tc-game-start">开启随游戏启动</button></div>
+          <p id="tc-game-status">游戏联动启动：尚未读取</p>
+          <div class="analytics-tools">
+            <span id="tc-layer"></span>
+            <button id="tc-opacity" class="secondary-button" hidden>提高图层不透明度</button>
+            <button id="tc-restore-opacity" class="text-button" hidden>恢复原不透明度</button>
+          </div>
+          <p class="tc-caption">仅调整本机标准铁路图层。请先退出游戏，工具会备份原设置。</p>
+          <details><summary>随游戏启动说明</summary><p>Windows 登录后静默检测游戏，每 5 秒检查一次；检测到 NIMBY Rails 启动就开启缓存，无终端窗口。关闭联动会移除本功能的用户启动项。游戏退出不强制停止缓存；手动停止缓存后，本次游戏运行期间不再自动拉起。</p></details>
         </article>
         <article class="panel">
           <div class="panel-heading"><h3>连接游戏 · 只需设置一次</h3></div>
           <ol><li>先启动缓存服务。</li><li>游戏右侧「地图选项 → Sources / 来源 → New Source / 新建来源」。</li><li>复制下方完整地址，粘贴到 URL；使用栅格图层（Generic raster），创建并启用。关闭原先同类型的在线 ORM 图层，避免重复下载。</li><li>在你正在建设的区域查看地图，再回来刷新：下载和命中计数应增加。首次加载仍受网络速度影响。</li></ol>
           <div class="file-grid">
-            <label>铁路图层<select id="tc-style"><option value="standard">标准 · 铁路与车站</option><option value="maxspeed">限速</option><option value="signals">信号</option><option value="electrification">电气化</option><option value="gauge">轨距</option></select></label>
-            <label>游戏地图源地址<input id="tc-url" readonly aria-label="游戏地图源地址"></label>
+            <label>游戏地图源地址（跟随覆盖图所选图层）<input id="tc-url" readonly aria-label="游戏地图源地址"></label>
           </div>
           <button class="secondary-button" id="tc-copy">复制地图源地址</button>
           <p class="repair-note">如果游戏拒绝本机 HTTP 地址，请保留原来源并反馈提示；不要关闭系统安全功能。停止服务后，本机来源将无法联网或读取缓存。</p>
@@ -192,21 +240,26 @@
             <label>瓦片内容上限（MB）<input id="tc-max" type="number" min="64" max="51200"></label>
             <label>清理多久未使用的瓦片（天）<input id="tc-age" type="number" min="1" max="3650"></label>
           </div>
+          <p><label><input type="checkbox" id="tc-background" checked> 先显示旧图，在后台检查更新（需要强制复核的瓦片除外）</label></p>
           <p><label><input type="checkbox" id="tc-offline"> 只读缓存（缺失的区域与缩放级别不会下载）</label></p>
           <p><label><input type="checkbox" id="tc-auto"> 启动工具箱时自动启动缓存（不是 Windows 开机自启）</label></p>
-          <button class="primary-button" id="tc-save">保存设置</button>
+          <div class="analytics-tools">
+            <button class="primary-button" id="tc-save">保存设置</button>
+            <button class="text-button" id="tc-prune" disabled>按规则清理</button>
+            <button class="text-button danger-text" id="tc-clear" disabled>清空瓦片缓存…</button>
+          </div>
           <p class="repair-note">目录和端口需停止服务后修改。更换目录不会移动或删除旧缓存。容量上限指瓦片内容，数据库会有少量额外开销；自动清理最久未使用的瓦片。命中和下载计数仅统计本次服务运行。</p>
           <details><summary>使用规则与故障说明</summary><p>普通联网缓存遵守服务器有效期，过期时按需检查更新。只读缓存可显示旧地图，不保证最新。限流（429）时全局暂停联网，并在重启后保留等待时间；网络错误不会保存成图片。没有区域批量下载或全球预缓存功能。</p><p>数据 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>；样式 © <a href="https://www.openrailwaymap.org/" target="_blank" rel="noopener">OpenRailwayMap</a>，<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC-BY-SA 2.0</a>。<a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/API" target="_blank" rel="noopener">服务使用规则</a>。</p></details>
         </article>
       </section>
       <section class="view" id="view-linestyle">
         <div class="ls-source">
-          <span class="ls-version">1.20.4</span>
+          <span class="ls-version" id="ls-version">—</span>
           <select id="ls-save" aria-label="选择存档"></select>
-          <button class="secondary-button" id="ls-load">读取线路</button>
+          <button class="primary-button" id="ls-load">读取线路</button>
             <button id="ls-refresh">刷新存档列表</button>
           <button class="secondary-button" id="tt-open" aria-controls="tt-panel" aria-expanded="false">游戏标签库</button>
-            <button class="primary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">＋ 自定义图标</button>
+            <button class="secondary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">制作图标包</button>
         </div>
         <article class="panel" id="tt-panel" hidden>
           <div class="ls-heading"><h3>游戏标签库</h3><button id="tt-read">读取标签</button><button id="tt-export" disabled>导出自定义标签 JSON</button></div>
@@ -232,7 +285,7 @@
         </article>
           <article class="panel" id="ic-studio" hidden>
             <div class="ls-heading">
-              <h3>自定义图标</h3>
+              <h3>制作图标包</h3>
               <small>线路 · 时刻表 · 车厂站点</small>
               <button id="ic-close">收起</button>
             </div>
@@ -344,9 +397,10 @@
             </details>
             <p class="ic-guide">安装后，在游戏内启用图标包并另存。回到这里读取新存档，即可在图标分组中选择。分享存档时请附上图标包。</p>
           </article>
-        <p id="ls-status" role="status">选择存档后读取线路，无需导出文件。</p>
+        <p>在当前存档中选择线路，修改图标或游戏标签。写入后请在游戏加载新副本。</p><p id="ls-status" role="status">选择存档后读取线路，无需导出文件。</p>
         <div id="ls-content" hidden>
-            <p id="ls-inactive" hidden></p>
+            <button id="ls-continue" hidden>继续编辑新副本</button>
+            <details id="ls-diagnostics" hidden><summary id="ls-diagnostic-summary"></summary><p id="ls-inactive" hidden></p><div id="ls-missing"></div></details>
           <div class="ls-columns">
             <article class="panel">
               <div class="ls-heading"><h3>线路</h3><strong id="ls-total"></strong></div>
@@ -355,8 +409,15 @@
                 <select id="ls-filter" aria-label="筛选分类"></select>
                 <select id="ls-kind" aria-label="线路类型"><option value="all">所有类型</option><option value="independent">独立线路</option><option value="depot">车辆段</option><option value="branch">含分支的线路</option><option value="custom">已绑定图标</option></select>
               </div>
-              <div class="ls-actions"><button id="ls-visible">全选筛选结果</button><button id="ls-none">清空选择</button><span id="ls-count"></span></div>
-              <div id="ls-repair" hidden>
+              <details class="ls-local"><summary>本地筛选分组 · 仅保存在工具箱</summary>
+                <div class="ls-actions">
+                  <input id="ls-category" maxlength="60" placeholder="分类名称" aria-label="分类名称" list="ls-names">
+                  <datalist id="ls-names"></datalist>
+                  <button id="ls-group">保存本地分组</button><button id="ls-ungroup">移出</button>
+                </div>
+              </details>
+              <div class="ls-actions"><button id="ls-visible">全选筛选结果</button><button id="ls-eligible">只选可修改项</button><button id="ls-none">清空选择</button><span id="ls-count"></span></div>
+              <small id="ls-skipped" role="status"></small><div id="ls-repair" hidden>
                 <small>将此存档中缺失的车厂站点图标补为对应线路图标，保留已设图标和待导出分配。</small>
                 <button id="ls-sync">补齐车厂图标</button>
               </div>
@@ -368,25 +429,23 @@
                 </div>
                 <div id="ls-assignments"></div>
               </div>
-              <div class="ls-local">
-                <h4>自定义分类 <small>仅工具箱本地</small></h4>
-                <div class="ls-actions">
-                  <input id="ls-category" maxlength="60" placeholder="分类名称" aria-label="分类名称" list="ls-names">
-                  <datalist id="ls-names"></datalist>
-                  <button id="ls-group">归类</button><button id="ls-ungroup">移出</button>
-                </div>
-              </div>
             </article>
             <article class="panel">
+              <div class="ls-heading"><h3>游戏标签</h3>
+                <select id="ls-mode" aria-label="标签操作"><option value="keep">保持不变</option><option value="add">追加</option><option value="remove">移除指定标签</option><option value="replace">替换全部</option><option value="clear">清空全部</option></select>
+              </div>
+              <label id="ls-new-row" hidden>新建并分配游戏标签（可选）<input id="ls-new-tag" placeholder="城市 > 运营商"></label>
+              <div id="ls-tags" hidden></div>
+              <p id="ls-selection" aria-live="polite" hidden></p>
               <div class="ls-heading"><h3>线路图标</h3><small id="ls-size"></small></div>
-              <p id="ls-instruction">勾选线路后点击图标，自动记下分配并清空勾选。可重复操作，最后一次导出。</p>
+              <p id="ls-instruction">要同时加标签，先在上方选「追加」。只换图标时，点选图标后会记下修改并清空勾选。</p>
               <div class="ls-pair">
                 <select id="ls-pack" aria-label="图标分组"></select>
                 <input id="ls-find" type="search" placeholder="搜索图标" aria-label="搜索图标">
               </div>
               <div id="ls-gallery"></div>
                 <div id="ls-match" hidden>
-                  <small>按本地图标文件名匹配线路编号，仅匹配唯一编号，跳过只读线路和已有分配。</small>
+                  <small>先选对应城市和牌型。仅在本组按编号匹配，重号、只读和待导出项会跳过。</small>
                   <button id="ls-auto">按编号分配</button>
                 </div>
               <div id="ls-choice">
@@ -395,10 +454,6 @@
                 <button id="ls-redo">重做</button><button id="ls-resume" hidden>恢复草稿</button>
                 <span id="ls-summary" role="status"></span>
               </div>
-              <div class="ls-heading"><h3>游戏标签</h3>
-                <select id="ls-mode" aria-label="标签操作"><option value="keep">保持不变</option><option value="add">追加</option><option value="remove">移除指定标签</option><option value="replace">替换全部</option><option value="clear">清空全部</option></select>
-              </div>
-              <div id="ls-tags" hidden></div>
               <p id="ls-hint"></p>
               <div class="ls-actions">
                 <button class="secondary-button" id="ls-preview">预览修改</button>
@@ -411,12 +466,18 @@
       </section>
 
       <section class="view active" id="view-dashboard">
+        <div class="job-links">
+          <button data-jump="linestyle">换图标与游戏标签</button>
+          <button data-jump="theory">试算班次</button>
+          <button data-jump="autotrack">预览铺轨</button>
+          <button data-jump="analytics">看运营与客流</button>
+        </div>
         <div class="hero-grid">
           <article class="hero-card">
             <div class="hero-copy">
               <p class="eyebrow aqua">NETWORK READINESS</p>
               <h2>只读存档，一键体检。</h2>
-              <p>选一个存档即可完成结构总览、直读体检与班距估算——<b>全程只用存档，不需要导出 JSON</b>。所有写入永远只创建新存档。</p>
+              <p>选择存档，查看线路、车站和班距估算。<br><b>体检无需导出 JSON。</b>修改只保存到新副本。</p>
             </div>
             <svg class="route-art" viewBox="0 0 380 226" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
               <path d="M-10 62H110L210 162H390M-10 162H110L210 62H390M300-10V240" stroke="#22394a" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
@@ -553,7 +614,7 @@
           <div id="repair-list" class="schedule-grid"></div>
           <div class="action-panel">
             <label class="output-label">修复后新存档<input id="fix-output" type="text" spellcheck="false"></label>
-            <button class="primary-button" id="fix-button">在新存档中修复所选</button>
+            <button disabled class="primary-button" id="fix-button">在新存档中修复所选</button>
           </div>
         </article>
       </section>
@@ -563,6 +624,8 @@
           <div><p class="eyebrow aqua">OPERATIONS ANALYTICS</p><h2>运营分析（只读）</h2><p>从导出 JSON 计算服务时段、班距均匀度、覆盖天数、车队规模等运营指标，绝不修改存档。</p></div>
           <span class="phase-badge safe">只读分析</span>
         </div>
+          <article class="panel"><p id="analytics-source"></p>
+          <div class="job-links"><button id="analytics-read">读取存档概览</button><button data-jump="accounting">运营排行 · TSV</button><button data-jump="history">对比两份导出</button><button data-jump="demand">调整出行需求</button><button data-jump="exports">核对时刻表 JSON</button></div></article>
           <div class="metric-grid" id="analytics-kpi"><div class="placeholder">逐表运营明细需要游戏导出的时刻表数据。请展开“总览与体检 › 需要时刻表数据？先在游戏内导出”，按步骤生成并选择文件，再核对存档与游戏导出。班距估算可直接在总览查看，无需导出。</div></div>
         <article class="panel" id="analytics-panel" hidden>
           <div class="panel-heading">
@@ -593,7 +656,7 @@
           <div class="panel-heading">
             <div><p class="step">第一步</p><h3>选择线路</h3></div>
             <div class="analytics-tools">
-              <button class="text-button" id="load-lines">从游戏时刻表数据载入线路</button>
+              <button class="primary-button" id="load-map-save">从存档绘图</button><button class="text-button" id="load-lines">从时刻表 JSON 载入</button>
               <button class="text-button" id="map-select-service">当前结果仅选载客线</button>
               <button class="text-button" id="map-select-all">全选当前结果</button>
               <button class="text-button" id="map-clear">取消当前结果</button>
@@ -607,7 +670,7 @@
             <p id="map-selection-summary" role="status">尚未载入线路</p>
           </div>
           <p class="map-selection-note">搜索只过滤列表，不改变勾选或图表；被隐藏的已选线路仍会绘制和导出。</p>
-          <div id="map-line-list" class="map-line-grid"><div class="placeholder">先在游戏内导出时刻表数据，再到“总览与体检”刷新并选择该文件，最后点击“从游戏时刻表数据载入线路”。这里不是读取工具箱导出的线路图 JSON。</div></div>
+          <div id="map-line-list" class="map-line-grid"><div class="placeholder">选择存档后点“从存档绘图”。也可读取游戏导出的 Timetable Export JSON。</div></div>
           <details class="map-branch-controls">
             <summary>同线路分支分组（仅影响地铁线网图）</summary>
             <p>默认结合线路名称 / 编号与共用区间识别分支，或按同色、共用端点及至少两个共用区间识别。仅共用起点不会合并。识别不对时，可在此指定。</p>
@@ -688,7 +751,7 @@
                 <select id="realnet-base" aria-label="底图">
                   <option value="carto">浅色底图</option>
                   <option value="osm">OpenStreetMap</option>
-                  <option value="dark">深色底图</option>
+                  <option value="dark">深色底图</option><option value="none">无在线底图</option>
                 </select>
               </label>
               <label class="map-toggle">铁路层
@@ -696,6 +759,7 @@
                   <option value="standard">标准（线路/车站）</option>
                   <option value="maxspeed">限速</option>
                   <option value="signals">信号</option>
+                  <option value="electrification">电气化</option><option value="gauge">轨距</option>
                   <option value="none">关闭</option>
                 </select>
               </label>
@@ -718,7 +782,7 @@
             <label class="map-toggle"><input type="checkbox" id="realnet-pin-mode"> 点图放置规划针</label>
             <button class="text-button" id="realnet-export-geojson">导出站点标记 GeoJSON（非铺轨路线）</button>
             <button class="text-button" id="realnet-export-csv">导出规划针 CSV</button>
-            <button class="text-button danger-text" id="realnet-clear-pins">清空规划针</button>
+            <button class="secondary-button" id="realnet-route">按顺序送去铺轨</button><button class="text-button danger-text" id="realnet-clear-pins">清空规划针</button>
           </div>
           <div class="realnet-importbar">
             <strong>现实数据导入</strong>
@@ -729,7 +793,8 @@
             <span id="realnet-import-count" class="realnet-import-count"></span>
             <small>数据来自 OpenStreetMap（Overpass），用于对照复刻，请先放大到城市级别。</small>
           </div>
-          <div id="realnet-map" class="realnet-map"><div class="placeholder">正在加载地图组件…（首次需要联网下载 Leaflet 与瓦片）</div></div>
+          <div class="analytics-tools tc-source"><span id="realnet-cache-state"></span><button type="button" id="realnet-cache-start" class="secondary-button" hidden>启动共享缓存</button><button type="button" class="text-button" id="realnet-cache-panel">缓存设置</button></div>
+          <div id="realnet-map" class="realnet-map"><div class="placeholder">正在加载本地地图组件…</div></div>
           <div class="realnet-foot">
             <span id="realnet-pin-count">规划针 0 个</span>
             <small>底图 © OpenStreetMap / CARTO；铁路层 © <a href="https://www.openrailwaymap.org/" target="_blank" rel="noopener">OpenRailwayMap</a>（CC-BY-SA 2.0）。仅供个人参考使用。</small>
@@ -778,7 +843,7 @@
           <span class="phase-badge safe">计算方案不写入 · 修改另建副本</span>
         </div>
         <nav class="task-shortcuts" aria-label="时刻表任务入口">
-          <a href="#ttd-panel">只计算理论方案</a><a href="#ttd-write">修改停站时间</a><a href="#oprule-card">编辑游戏运营指令</a><a href="#migration-output">迁移车队</a><a href="#recover-panel">恢复历史车队</a>
+          <a href="#ttd-panel">试算班次</a><a href="#headway-panel">车数估算</a><a href="#plan-name">均匀偏移</a><button data-jump="corridor">共线协调</button><button data-jump="batch">分时段预设</button><a href="#ttd-write">修改停站时间</a><a href="#oprule-card">编辑游戏运营指令</a><a href="#migration-output">迁移车队</a><a href="#recover-panel">恢复历史车队</a>
         </nav>
         <p class="repair-note">术语：线路模板时长＝按所列站序运行一次；车辆完整循环＝回到同一发车条件的总时间（含返程、折返等）。发车偏移＝相对首车延后，例如 0 / 7 / 14 分。次日 00:30 可写作 24:30。输入框旁的“秒/分”决定单位。</p>
         <article class="panel" id="ttd-panel">
@@ -800,7 +865,7 @@
               <div class="ttd-row"><label>终点折返<input id="ttd-layover" type="number" min="0" max="60" step="0.5" value="4"><span>分</span></label><label>模板运行<input id="ttd-run" type="number" min="1" max="600" step="0.1" value="0" readonly><span>分</span></label></div>
               <div class="ttd-row"><label>统一停站<input id="ttd-dwell" type="number" min="0" max="600" step="1" placeholder="沿用模板停站"><span>秒</span><small>留空沿用模板停站；填数只影响此处理论计算，不会自动写入游戏</small></label></div>
               <button class="primary-button full" id="ttd-generate">生成理论运行计划</button>
-              <div class="ttd-exports" hidden id="ttd-exports">
+              <div class="ttd-exports" hidden id="ttd-exports"><button id="ttd-transfer" class="secondary-button">带入分时段预设</button>
                 <button class="text-button" id="ttd-backfill" title="把当前停站设置回填到下方“停站时间写入”">↓ 回填到停站写入</button>
                 <button class="text-button" id="ttd-export-csv">导出 CSV</button>
                 <button class="text-button" id="ttd-export-json">导出理论运行计划 JSON</button>
@@ -813,7 +878,7 @@
           </div>
           <div class="ttd-write" id="ttd-write">
             <div class="ttd-write-head">
-              <div><p class="step">写入存档 · 已通过游戏内验证</p><h3>停站时间写入</h3></div>
+              <div><p class="step">写入副本后请在游戏中检查</p><h3>停站时间写入</h3></div>
               <span class="phase-badge">只写新档</span>
             </div>
             <p class="ttd-write-note">直接改写线路的“停站时间”输入（线路默认 + 每站副本一起写，与游戏本体写法一致）。游戏加载后即生效，实际停站 ≈ 设定值 + 上下客时间。<b>只创建新存档，绝不改动原档。</b></p>
@@ -869,7 +934,7 @@
                 <label class="oprule-field">间隔（分钟）<input id="oprule-smart-headway" type="number" min="0.5" max="1440" step="0.5" value="7"></label>
                 <label class="oprule-field">星期<select id="oprule-smart-days"><option value="31">工作日</option><option value="127">每天</option><option value="96">周末</option></select></label>
                 <label class="oprule-field">偏移组<select id="oprule-smart-group"><option value="0">组 1</option><option value="1">组 2</option><option value="2">组 3</option><option value="3">组 4</option><option value="4">组 5</option><option value="5">组 6</option><option value="6">组 7</option><option value="7">组 8</option><option value="8">组 9</option><option value="9">组 10</option></select></label>
-                <button type="button" class="secondary-button" id="oprule-smart-generate">生成并追加</button>
+                <small id="oprule-capacity" role="status"></small><button type="button" class="secondary-button" id="oprule-smart-generate">生成并追加</button>
               </div>
               <div class="oprule-bulkbar">
                 <label class="oprule-selectall"><input id="oprule-select-all" type="checkbox" checked> 选择全部指令</label>
@@ -914,7 +979,7 @@
             <label class="switch-row"><input type="checkbox" id="garage-join" checked><span class="switch"></span><span><strong>同时加入车库接班扩展</strong><small>列车使用唯一 ID 定位，同名列车不会冲突</small></span></label>
             <label class="output-label">新存档名称<input id="migration-output" type="text" spellcheck="false"></label>
           </div>
-          <button class="primary-button" id="migrate-button">创建新存档</button>
+          <button disabled class="primary-button" id="migrate-button">创建新存档</button>
         </article>
         <article class="panel planner-panel">
           <div class="panel-heading"><div><p class="step">仅计算方案</p><h3>均匀发车偏移方案</h3></div><button class="text-button" id="export-plan">导出方案 JSON</button></div>
@@ -936,7 +1001,7 @@
           <div class="panel-heading"><div><p class="step">功能工具</p><h3>班距规划器（目标班距 → 所需车数）</h3></div><span class="phase-badge safe">理论估算 · 不写存档</span></div>
           <p class="repair-note">默认使用存档线路模板时长和分配车数估算；若已有核对结果，则用游戏导出班距 × 当前车数反推时长。二者均不保证等于车辆完整循环。理论车数按“时长 ÷ 目标班距”向上取整，不含额外出入库、冲突等待及备用；请补齐这些时间后再决定增减车。先到总览点击“开始体检 · 免 JSON”，或完成“核对存档与游戏导出”。</p>
           <div class="headway-controls">
-            <label>目标班距<input id="headway-target" type="number" min="0.5" max="240" step="0.5" value="5"><span>分钟</span></label>
+            <button id="headway-read">读取当前存档</button><label>线路<select id="headway-line"></select></label><label>目标班距<input id="headway-target" type="number" min="0.5" step="0.5" value="5"><span>分钟</span></label>
             <label class="map-toggle"><input type="checkbox" id="headway-only-service" checked> 只看载客线路</label>
             <button class="secondary-button" id="headway-calc">计算所需车数</button>
             <button class="text-button" id="headway-export" hidden>导出方案 CSV</button>
@@ -949,7 +1014,7 @@
           <p class="repair-note">当某张 Daily 模板的车队丢失时，用历史游戏时刻表数据里的车队名单，按当前存档的模板结构重建；会写入一个新存档，正式存档不改动。请先在“总览与体检”按“需要时刻表数据？先在游戏内导出”的提示完成当前文件核对。历史恢复依据仍需保留丢失前的游戏导出文件，新导出不能还原已经丢失的名单。</p>
           <div class="file-grid recover-grid">
             <label>目标模板（当前空白表）<select id="recover-target" aria-label="目标模板"></select></label>
-            <button class="secondary-button" id="find-reference-btn">自动查找历史车队</button>
+            <button disabled class="secondary-button" id="find-reference-btn">自动查找历史车队</button>
           </div>
           <div id="reference-list" class="pair-list"><div class="placeholder">选择目标模板后点“自动查找历史车队”。</div></div>
           <div class="action-panel">
@@ -962,7 +1027,7 @@
         </article>
       </section>
 
-      <section class="view" id="view-extensions">
+      <section class="view" id="view-extensions"><div class="job-links"><button data-jump="binder">生成规则包与清单</button><button data-jump="scripts">自定义脚本</button><button data-jump="exports">核对存档与导出</button></div>
         <p class="repair-note">车库接班扩展只放宽既有列车的接班位置匹配，不会建车库、自动安排回库或绕过信号。首次使用先在“脚本规则”生成车库接班模组，解压到游戏存档目录的 mods 文件夹，在游戏启用并保存；再回来核对文件及批量绑定。诊断助手的只读日志模组是另一种模组，不能替代它。</p>
         <div class="section-intro">
           <div><p class="eyebrow aqua">DEPOT CONTROL</p><h2>车库接班扩展</h2><p>批量加入或移除 Timetable garage join，只影响所选时刻表已分配的列车。</p></div>
@@ -974,33 +1039,33 @@
         </article>
         <article class="panel action-panel">
           <label class="output-label">新存档名称<input id="extension-output" type="text" spellcheck="false"></label>
-          <div class="button-row"><button class="secondary-button" id="remove-extension">移除扩展</button><button class="primary-button" id="add-extension">加入扩展</button></div>
+          <div class="button-row"><button disabled class="secondary-button" id="remove-extension">移除扩展</button><button disabled class="primary-button" id="add-extension">加入扩展</button></div>
         </article>
       </section>
 
-      <section class="view" id="view-binder">
+      <section class="view" id="view-binder"><div class="job-links"><button data-jump="extensions">给车队添加或移除车库接班</button><button data-jump="scripts">自定义脚本</button></div>
         <div class="section-intro">
-          <div><p class="eyebrow aqua">BATCH BINDER</p><h2>批量扩展绑定器</h2><p>一次为多条线路 / 多张车队批量配置运营扩展：生成可加载的 private mod 与“逐对象启用清单”，并可把已验证的车库接班批量写入新存档。绝不改写任意二进制字段。</p></div>
+          <div><p class="eyebrow aqua">BATCH BINDER</p><h2>批量扩展绑定器</h2><p>只有固定 ID 的单一车库接班规则支持批量写入。含到站等待或信号限速的组合只生成模组和启用清单，需要在游戏内逐项启用。</p></div>
           <span class="phase-badge safe">mod 安全 + 已校验写入</span>
         </div>
         <article class="panel">
-          <div class="panel-heading">
-            <div><p class="step">第一步</p><h3>选择要绑定的线路</h3></div>
-            <div class="analytics-tools">
-              <button class="text-button" id="binder-load-lines">从游戏时刻表数据载入线路</button>
-              <button class="text-button" id="binder-lines-all">全选</button>
-              <button class="text-button" id="binder-lines-none">清空</button>
-            </div>
-          </div>
-          <div id="binder-line-list" class="map-line-grid"><div class="placeholder">先在“总览与体检”选择游戏生成的时刻表数据，再点击“从游戏时刻表数据载入线路”。</div></div>
-        </article>
-        <article class="panel">
-          <div class="panel-heading"><div><p class="step">第二步</p><h3>运营规则模组（安全）</h3></div><span class="phase-badge safe">生成 mod，不碰存档</span></div>
+          <div class="panel-heading"><div><h3>选择要生成的规则</h3></div><span class="phase-badge safe">生成 mod，不碰存档</span></div>
           <div class="binder-rules">
             <label class="map-toggle"><input type="checkbox" id="binder-garage" checked> 车库接班（Timetable garage join）</label>
             <label class="map-toggle"><input type="checkbox" id="binder-hold"> 到站附加等待 <input type="number" id="binder-hold-s" value="30" min="0" max="3600" step="5"> 秒</label>
             <label class="map-toggle"><input type="checkbox" id="binder-speed"> 信号前限速 <input type="number" id="binder-speed-kmh" value="40" min="1" max="500" step="5"> km/h · 距信号 <input type="number" id="binder-speed-distance" value="800" min="1" max="15000" step="50"> m 内</label>
           </div>
+        <section id="binder-targets" hidden>
+          <div class="panel-heading">
+            <div><h3>选择到站等待清单的线路</h3></div>
+            <div class="analytics-tools">
+              <button class="text-button" id="binder-load-lines">载入线路</button>
+              <button class="text-button" id="binder-lines-all">全选</button>
+              <button class="text-button" id="binder-lines-none">清空</button>
+            </div>
+          </div>
+          <div id="binder-line-list" class="map-line-grid"><div class="placeholder">请先选择存档，再载入线路。</div></div>
+        </section>
           <div class="binder-meta">
             <label>模组名称<input type="text" id="binder-name" value="批量运营扩展包" spellcheck="false"></label>
             <label>模组 ID<input type="text" id="binder-id" value="stm_timetable_garage_join_1" readonly spellcheck="false"><small>二进制绑定只允许已验证的固定 ID</small></label>
@@ -1010,7 +1075,7 @@
         </article>
         <article class="panel">
           <div class="panel-heading">
-            <div><p class="step">第三步（可选）</p><h3>批量车库接班 · 写入新存档</h3></div>
+            <div><h3>批量车库接班 · 写入新存档</h3></div>
             <div class="analytics-tools">
               <button class="text-button" id="binder-load-fleets">从核对结果载入车队</button>
               <button class="text-button" id="binder-fleets-all">全选</button>
@@ -1021,7 +1086,7 @@
           <div id="binder-fleet-list" class="schedule-grid"><div class="placeholder">完成“核对存档与游戏导出”后点“从核对结果载入车队”。</div></div>
           <div class="binder-meta">
             <label class="output-label">新存档名称<input id="binder-output" type="text" spellcheck="false"></label>
-            <button class="primary-button" id="binder-write-garage">批量写入车库接班</button>
+            <button disabled class="primary-button" id="binder-write-garage">批量写入车库接班</button>
           </div>
         </article>
       </section>
@@ -1123,7 +1188,7 @@
         </div>
       </section>
 
-      <section class="view" id="view-scripts">
+      <section class="view" id="view-scripts"><div class="job-links"><button data-jump="extensions">车库接班</button><button data-jump="binder">批量规则与清单</button></div>
         <div class="section-intro">
           <div><p class="eyebrow aqua">SCRIPT WORKSHOP</p><h2>NimbyScript 规则生成器</h2><p>勾选经过官方接口核对的规则，生成一个可直接解压到 private mods 的完整模组包。</p></div>
           <span class="phase-badge">功能工具</span>
@@ -1215,11 +1280,11 @@
         <div class="section-intro">
           <div><p class="eyebrow aqua">CAPABILITY LADDER</p><h2>功能一览与使用范围</h2><p>以下按功能分类列出，不代表可靠性排名。“可用”表示已有实现，不等于每份存档均已通过游戏验收。</p></div>
         </div>
-        <article class="panel" id="release-preview" aria-labelledby="release-preview-title">
+        <details class="panel"><summary>其他开发计划</summary><article id="release-preview" aria-labelledby="release-preview-title">
           <div class="panel-heading"><div><p class="step">独立项目 · 尚未发布</p><h3 id="release-preview-title">3D 功能预告</h3></div><span class="phase-badge">开发中</span></div>
               <p>3D 功能正在独立开发，具体能力与使用方式以 beta 发布说明为准。当前稳定版不包含或启用 3D 功能、注入组件及实验项目。</p>
           <p>此处仅作预告，不会下载安装任何 3D 内容。稳定版自动更新不会安装预发布版。</p>
-        </article>
+        </article></details>
         <div class="roadmap" id="roadmap-list"></div>
       </section>
 

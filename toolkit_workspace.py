@@ -77,6 +77,7 @@ def catalog(path: Path, *, include_trains: bool = True, snapshot=None) -> dict:
     rows = []
     for g in groups:
         row = sc.group_to_dict(g)
+        row['owner_line_id'] = g.owner_line_id
         a = assignments.get(g.schedule_id)
         row['trains'] = [{'id': t, 'name': trains.get(t, t)} for t in sorted(set(a.train_ids if a else []))]
         rows.append(row)
@@ -355,6 +356,11 @@ def pair_exports(save: Path, exports: list[str], workers=1) -> dict:
             rows = list(pool.map(_pair_one, jobs))
     else:
         rows = [_pair_one(j) for j in jobs]
+    for item in rows:
+        try:
+            item['modified'] = Path(item['path']).stat().st_mtime
+        except OSError:
+            item['modified'] = None
     return {'pairs': rows, 'workers_used': count, 'candidate_limit': 12,
             'note': '仅表示结构兼容，不能证明导出时间相同；写入前仍重新校验。'}
 
@@ -598,6 +604,25 @@ def readiness(path):
     mark, header, raw, _ = read_save(path)
     version = save_version_info(header)
     report = dict(game_version=version, fingerprint=mark, save=str(path))
+    import toolkit_tags as tags
+    from toolkit_linestyle import read_routes
+    from toolkit_binary import SAVE_1204
+    model = int.from_bytes(header[16:20], 'little')
+    report['icons'] = report['tags'] = None
+    if version.get('safe_to_write'):
+        try:
+            _, _, library = tags.inspect(raw, model=model, readonly=True)
+            report['tags'] = dict(count=len(library), writable=False)
+            tags.inspect(raw, model=model)
+            report['tags']['writable'] = True
+        except (ValueError, RuntimeError, IndexError):
+            pass
+        if header[:12] == SAVE_1204 and model == 246:
+            try:
+                rows = read_routes(raw)
+                report['icons'] = dict(count=len(rows), paired=sum(r.public()['paired'] for r in rows.values()))
+            except (ValueError, RuntimeError, IndexError):
+                pass
     try:
         ids, _, _, nodes = at.layout(raw)
         from toolkit_binary import read_uvarint

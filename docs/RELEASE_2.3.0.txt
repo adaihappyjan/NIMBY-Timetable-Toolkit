@@ -1,0 +1,22 @@
+NIMBY Timetable Toolkit v2.3.0
+线路图标和游戏标签 · 排班与铺轨 · 文件切换
+
+选好存档后，点首页的「换图标与游戏标签」。在 1.20.4 中勾选独立线路，选择「追加」，输入「地铁 > 广州地铁」或勾选已有标签，再选图标。核对变更与跳过项，另存一次即可。点击「继续编辑新副本」能接着修改。游戏加载该副本后才能看到变更。
+
+• 区分本档可用、已装未启用、缺失和不支持的图标资源。按编号匹配须先选择分组，重号不自动分配。标签继承或图标配对不明的记录仍受保护。1.19.10 可管理游戏标签库，线路图标及标签分配需 1.20.4。
+• 修改参数、线路、统计指标或源文件会清除相关旧结果。固定文件被同名覆盖时，重新读取前保留草稿供核对。工具箱不接管运行中的游戏。
+• Ctrl+K 可定位站名、停站、客流、运营排行、共线等操作。线路图可直读存档，地图上的 2–40 个规划点可送入自动铺轨。请核对寻路结果、断点、高架范围和接轨。蓝图副本仍需游戏内检查。
+• 班距估算默认计算一条线路。试算后可为符合条件的独立表带入最多五段开始时间与逐车偏移。确认车库、用车缺口与指令差异后再保存。没有自动配车或验证七天实际调度。
+• 七天检查可查找游戏导出并填写车库容量。运营排行使用 Accounting TSV。调整出行需求会改变需求曲线权重，示例仅供预览。
+• 规则、车辆包生成后可直接定位安装文件。到站等待或信号规则仍需在游戏内逐项启用。图标、标签、需求和自定义时刻表副本只供手动清理。
+
+English
+
+Select a save and open Line icons and tags. On 1.20.4, select independent lines and choose Add. Enter a path such as Metro > North, or check existing tags. Pick an icon, preview the differences and save a single copy. Continue with that copy or load it in the game to verify your changes.
+
+• Distinguish available packs, inactive packs, missing references and unsupported resources. Number matching requires one selected group and skips ambiguous candidates. Inherited tags and unverified icon pairs remain protected. 1.19.10 supports tag library editing only for this workflow.
+• Changes to the source, line, inputs or metric invalidate affected results. If the pinned save changes in place, review drafts before reading it again.
+• Ctrl+K opens specific tasks. Maps read saved stop order directly. Send 2–40 map points to Auto Track for routing and review gaps, elevations and junctions in the blueprint copy.
+• Headway estimates start with one line. Transfer up to five start times and train offsets to an eligible schedule. Review fleet needs, depot choices and orders. This does not allocate trains or simulate actual service.
+• Find game timetable exports for weekly audits. Confirm depot capacities on that page. Rankings use Accounting TSV. Demand presets preview changes to curve weights.
+• Generated script and vehicle packages can be selected for installation from the result. Enable extensions in game. Icon, tag, demand and custom timetable copies require manual cleanup.

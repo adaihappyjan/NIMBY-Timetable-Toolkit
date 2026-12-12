@@ -1,19 +1,22 @@
 /* Explicit, fingerprinted station-name preview; never auto-writes saves. */
 (() => {
-  let plan=null;
+  let plan=null, revision=0;
   const request=()=>({save:$('#save-select').value,export:$('#stationname-export').value,
     pairs:$('#stationname-pairs').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),all:$('#stationname-all').checked});
-  function invalidate(){plan=null;$('#stationname-write').disabled=true;}
-  ['#save-select','#export-select','#stationname-export','#stationname-all','#stationname-pairs'].forEach(id=>$(id).addEventListener('change',invalidate));
-  $('#stationname-pairs').addEventListener('input',invalidate);
+  function invalidate(){revision++;plan=null;$('#stationname-write').disabled=true;}
+  function changed(){invalidate();$('#stationname-result').hidden=true;}
+  window.invalidateStationPreview=changed;
+  ['#save-select','#export-select','#stationname-export','#stationname-all','#stationname-pairs'].forEach(id=>$(id).addEventListener('change',changed));
+  $('#stationname-pairs').addEventListener('input',changed);
   $('#export-select').addEventListener('change',()=>syncStationNameExport(true));
   $('#stationname-preview').onclick=()=>{
     invalidate();const req=request();
     if(!req.save)return toast("Select a save first",true);
     if(!req.export&&!req.pairs.length)return toast("Select a game timetable export, or enter ID=Station name",true);
-    startTask('station-name-write',{...req,preview:true,output:outputPath('Names')},{signature:JSON.stringify(req)});
+    startTask('station-name-write',{...req,preview:true,output:outputPath('Names')},{signature:JSON.stringify(req),revision});
   };
   window.stationNamesResult=result=>{
+    if(result.preview&&(state.taskContext?.revision!==revision||state.taskContext.signature!==JSON.stringify(request())))return;
     const box=$('#stationname-result');box.hidden=false;
     const rows=result.changes||[],missing=result.unresolved||[];
     box.innerHTML=`<strong>${result.preview?"Names available to write":"Written"} ${result.changed_count} stations · Still unnamed ${result.unresolved_count||0} stops</strong>`+

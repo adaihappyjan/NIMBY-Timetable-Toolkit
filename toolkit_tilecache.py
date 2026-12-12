@@ -8,6 +8,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hmac
+import heapq
+import math
+from collections import deque
 import json
 import os
 import re
@@ -17,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import CancelledError, ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import CancelledError, Future, TimeoutError as FutureTimeout
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,17 +30,17 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 STYLES = ('standard', 'maxspeed', 'signals', 'electrification', 'gauge')
 UPSTREAM = 'https://tiles.openrailwaymap.org'
-USER_AGENT = 'NIMBY-Timetable-Toolkit/1.6 ORMCache (+https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit)'
+USER_AGENT = 'NIMBY-Timetable-Toolkit/2.2 ORMCache/3 (+https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit)'
 MAX_TILE = 4 * 1024 * 1024
 PNG = b'\x89PNG\r\n\x1a\n'
 SERVICE = 'nimby-orm-cache-v1'
-ENGINE_VERSION = 2
+ENGINE_VERSION = 3
 _CONTROL_LOCK = threading.Lock()
 
 
 def defaults(root: Path) -> dict:
     return dict(port=58743, directory=str(root / 'map-cache'), max_mb=2048,
-                max_age_days=90, offline=False, autostart=False)
+                max_age_days=90, offline=False, autostart=False, background_refresh=True)
 
 
 def validate(config: dict, root: Path) -> dict:
@@ -48,7 +51,7 @@ def validate(config: dict, root: Path) -> dict:
         if isinstance(value, bool) or not re.fullmatch(r'\d+', str(value)) or not low <= int(value) <= high:
             raise ValueError(f'{key} 必须为 {low}–{high} 的整数')
         result[key] = int(value)
-    for key in ('offline', 'autostart'):
+    for key in ('offline', 'autostart', 'background_refresh'):
         if not isinstance(result[key], bool):
             raise ValueError(f'{key} 必须为开关值')
     directory = Path(str(result['directory']).strip()).expanduser()
@@ -133,7 +136,7 @@ class Cache:
         self.root, self.config, self.fetch = root, config, fetch
         self.lock = threading.RLock()
         self.network = threading.Lock()  # Global request spacing, independent of DB lock.
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='orm-download')
+        self.work = threading.Condition(self.lock)
         self.flights = {}
         self.pending_limit = 32
         self.wait_timeout = 30.0
@@ -148,11 +151,22 @@ class Cache:
         self.fetch_seconds = self.wait_seconds = 0.0
         self.hits = self.misses = self.downloads = self.errors = 0
         self.last_error = ''
+        self.failure_kind = ''
+        self.failure_streak = self.last_code = self.last_success = self.last_failure = 0
+        self.stale_hits = self.saved_bytes = self.revalidated = self.downloaded_bytes = 0
+        self.deferred = self.offline_misses = self.wait_count = 0
+        self.recent_bytes = deque()
         self.next_request = 0.0
         self.blocked_until = 0.0
         cooldown = root / 'orm-cooldown.json'
         if cooldown.exists():
-            self.blocked_until = float(json.loads(cooldown.read_text())['until'])
+            state = json.loads(cooldown.read_text(encoding='utf-8'))
+            self.blocked_until = float(state['until'])
+            if self.blocked_until > time.time():
+                self.failure_kind = state.get('kind', 'paused')
+                self.last_code = state.get('code', 0)
+                self.last_failure = state.get('failed', 0)
+                self.failure_streak = state.get('streak', 1)
         owned = Path(config['directory']) / SERVICE
         owned.mkdir(parents=True, exist_ok=True)
         self.db_path = owned / 'tiles.sqlite3'
@@ -160,9 +174,16 @@ class Cache:
         self.db.execute('PRAGMA auto_vacuum=INCREMENTAL')
         self.db.execute('CREATE TABLE IF NOT EXISTS tiles (key TEXT PRIMARY KEY, data BLOB NOT NULL, size INTEGER NOT NULL, used REAL NOT NULL, expires REAL NOT NULL, etag TEXT, modified TEXT)')
         self.db.execute('CREATE INDEX IF NOT EXISTS tiles_used ON tiles(used)')
+        # Preserve the original seven-column table so 2.x and 3.x share the database.
+        self.db.execute('CREATE TABLE IF NOT EXISTS strict_tiles (key TEXT PRIMARY KEY)')
+        self.db.execute('CREATE TRIGGER IF NOT EXISTS remove_strict AFTER DELETE ON tiles '
+                        'BEGIN DELETE FROM strict_tiles WHERE key=OLD.key; END')
         self.db.commit()
-        self.count, self.size = self.db.execute('SELECT COUNT(*), COALESCE(SUM(size),0) FROM tiles').fetchone()
+        self.count = 0
         self.prune()
+        self.workers = [threading.Thread(target=self._worker, name='orm-download', daemon=True) for _ in range(2)]
+        for worker in self.workers:
+            worker.start()
 
     def flush_touches(self):
         with self.lock:
@@ -192,7 +213,10 @@ class Cache:
     def close(self):
         with self.lock:
             self.closed = True
-        self.pool.shutdown(wait=True, cancel_futures=True)
+            self._drop_pending()
+            self.work.notify_all()
+        for worker in self.workers:
+            worker.join()
         with self.lock:
             self.flush_touches()
             self.db.close()
@@ -204,6 +228,7 @@ class Cache:
             before = self.count
             if clear:
                 self.generation += 1  # In-flight responses cannot refill a cleared cache.
+                self._drop_pending()
                 self.db.execute('DELETE FROM tiles')
             else:
                 self.db.execute('DELETE FROM tiles WHERE used < ?', (time.time() - self.config['max_age_days'] * 86400,))
@@ -225,131 +250,298 @@ class Cache:
             self.db.commit()
             self._reclaim_pages()
             self.count, self.size = self.db.execute('SELECT COUNT(*), COALESCE(SUM(size),0) FROM tiles').fetchone()
+            self._reset_fresh()
             self.last_prune = time.monotonic()
             return before - self.count
 
+    def _reset_fresh(self):
+        # Rebuild only during pruning. The live status path never scans SQLite.
+        self.expiries = [r[0] for r in self.db.execute(
+            'SELECT expires FROM tiles WHERE expires>?', (time.time(),))]
+        heapq.heapify(self.expiries)
+
     def status(self) -> dict:
         with self.lock:
+            now = time.time()
+            while self.expiries and self.expiries[0] <= now:
+                heapq.heappop(self.expiries)
+            while self.recent_bytes and self.recent_bytes[0][0] < time.monotonic() - 10:
+                self.recent_bytes.popleft()
             return dict(running=True, service=SERVICE, engine_version=ENGINE_VERSION,
                         config=self.config.copy(), count=self.count, bytes=self.size,
                         disk_bytes=self.db_path.stat().st_size, hits=self.hits, misses=self.misses,
                         downloads=self.downloads, errors=self.errors, last_error=self.last_error,
-                        paused_seconds=max(0, int(self.blocked_until - time.time())), urls=urls(self.config),
+                        paused_seconds=max(0, math.ceil(self.blocked_until - now)), urls=urls(self.config),
                         pending=len(self.flights), active_downloads=self.active_downloads,
                         coalesced=self.coalesced, queue_full=self.queue_full, wait_timeouts=self.wait_timeouts,
                         average_fetch_ms=round(self.fetch_seconds * 1000 / max(1, self.fetch_count)),
-                        average_wait_ms=round(self.wait_seconds * 1000 / max(1, self.misses)),
+                        average_wait_ms=round(self.wait_seconds * 1000 / max(1, self.wait_count)),
                         pending_touches=len(self.touches), touch_batches=self.touch_batches,
+                        fresh=len(self.expiries), stale_hits=self.stale_hits, saved_bytes=self.saved_bytes,
+                        revalidated=self.revalidated, deferred=self.deferred,
+                        rate_bps=round(sum(n for _, n in self.recent_bytes) / 10),
+                        downloaded_bytes=self.downloaded_bytes, last_success=self.last_success,
+                        last_failure=self.last_failure, failure_kind=self.failure_kind,
+                        last_code=self.last_code, offline_misses=self.offline_misses,
+                        refreshing=sum(f['background'] for f in self.flights.values()),
                         prune_runs=self.prune_runs)
 
-    def fail(self, reason: str, seconds: float) -> None:
+    def fail(self, reason: str, seconds: float, kind='network', code=0) -> None:
         with self.lock:
             self.errors += 1
-            self.last_error = reason
-            self.blocked_until = max(self.blocked_until, time.time() + seconds)
-            atomic_json(self.root / 'orm-cooldown.json', {'until': self.blocked_until})
+            self.failure_streak += 1
+            until = time.time() + max(seconds, min(900, 60 * 2 ** min(4, self.failure_streak - 1)))
+            if until >= self.blocked_until:
+                self.last_error, self.failure_kind = reason, kind
+                self.last_failure, self.last_code = time.time(), code
+                self.blocked_until = until
+                with contextlib.suppress(OSError):
+                    atomic_json(self.root / 'orm-cooldown.json', {
+                        'until': until, 'kind': kind, 'code': code, 'failed': self.last_failure,
+                        'streak': self.failure_streak})
+            self._drop_pending()
+
+    def _success(self, code, size=0):
+        self.last_success = time.time()
+        if self.blocked_until <= self.last_success:
+            self.last_error = ''
+            self.last_code = code
+            self.failure_streak = 0
+            self.failure_kind = ''
+        if size:
+            self.downloads += 1
+            self.downloaded_bytes += size
+            self.recent_bytes.append((time.monotonic(), size))
+        else:
+            self.revalidated += 1
+
+    def _drop_pending(self):
+        for key, flight in list(self.flights.items()):
+            if not flight['future'].running():
+                if flight['background']:
+                    self.saved_bytes += len(flight['row'][0])
+                    self.deferred += 1
+                self.flights.pop(key)
+                flight['future'].set_result((503, b'', 'offline-or-paused'))
+
+    def _enqueue(self, key, row, background):
+        flight = self.flights.get(key)
+        if flight:
+            self.coalesced += 1
+            flight['background'] &= background
+            return flight
+        if len(self.flights) >= self.pending_limit:
+            # Drop an unstarted refresh first. It already returned a local tile.
+            victim = next((k for k, f in self.flights.items() if f['background']
+                           and not f['future'].running()), None)
+            if victim is None or background:
+                if background:
+                    self.deferred += 1
+                else:
+                    self.queue_full += 1
+                return None
+            discarded = self.flights.pop(victim)
+            discarded['future'].cancel()
+            self.saved_bytes += len(discarded['row'][0])
+            self.deferred += 1
+        flight = dict(waiters=0, future=Future(), background=background, row=row,
+                      queued=time.monotonic(), generation=self.generation)
+        self.flights[key] = flight
+        self.work.notify()
+        return flight
 
     def get(self, key: str) -> tuple[int, bytes, str]:
         with self.lock:
             if self.closed:
                 return 503, b'', 'stopping'
             row = self.db.execute('SELECT data,expires,etag,modified FROM tiles WHERE key=?', (key,)).fetchone()
+            now = time.time()
+            paused = self.config['offline'] or self.blocked_until > now
+            strict = False
             if row:
-                self.touches[key] = time.time()
+                self.touches[key] = now
                 if len(self.touches) >= 1024 or time.monotonic() - self.last_flush >= 10:
                     self.flush_touches()
-                if row[1] > time.time() or self.config['offline'] or self.blocked_until > time.time():
+                if row[1] > now:
                     self.hits += 1
+                    self.saved_bytes += len(row[0])
                     return 200, row[0], 'hit'
+                strict = self.db.execute(
+                    'SELECT 1 FROM strict_tiles WHERE key=?', (key,)).fetchone() is not None
+                if not strict and (paused or self.config.get('background_refresh', True)):
+                    self.hits += 1
+                    self.stale_hits += 1
+                    if paused or key in self.flights:
+                        self.saved_bytes += len(row[0])
+                    if not paused and self._enqueue(key, row, True) is None:
+                        self.saved_bytes += len(row[0])
+                    return 200, row[0], 'stale'
             self.misses += 1
-            if self.config['offline'] or self.blocked_until > time.time():
+            if paused:
+                self.offline_misses += 1
                 return 503, b'', 'offline-or-paused'
-            flight = self.flights.get(key)
-            if flight:
-                self.coalesced += 1
-            else:
-                if len(self.flights) >= self.pending_limit:
-                    self.queue_full += 1
-                    return (200, row[0], 'stale') if row else (503, b'', 'busy')
-                flight = {'waiters': 0}
-                self.flights[key] = flight
-                flight['future'] = self.pool.submit(self._download, key, row, self.generation)
-                flight['future'].add_done_callback(lambda f: self._finish_flight(key, flight))
+            fallback = row is not None and not strict
+            flight = self._enqueue(key, row, False)
+            if flight is None:
+                return (200, row[0], 'stale') if fallback else (503, b'', 'busy')
             flight['waiters'] += 1
         started = time.monotonic()
         try:
-            return flight['future'].result(timeout=self.wait_timeout)
+            result = flight['future'].result(timeout=self.wait_timeout)
+            if fallback and result[0] == 503:
+                with self.lock:
+                    self.stale_hits += 1
+                return 200, row[0], 'stale'
+            return result
         except CancelledError:
             return 503, b'', 'stopping'
         except FutureTimeout:
             with self.lock:
                 self.wait_timeouts += 1
-            return (200, row[0], 'stale') if row else (503, b'', 'wait-timeout')
+            return (200, row[0], 'stale') if fallback else (503, b'', 'wait-timeout')
         finally:
             with self.lock:
+                self.wait_count += 1
                 self.wait_seconds += time.monotonic() - started
                 flight['waiters'] -= 1
-                if not flight['waiters']:
-                    flight['future'].cancel()  # Don't download queued work nobody is waiting on.
+                if not flight['waiters'] and flight['future'].cancel() and self.flights.get(key) is flight:
+                    self.flights.pop(key)
 
-    def _finish_flight(self, key, flight):
-        with self.lock:
-            if self.flights.get(key) is flight:
-                self.flights.pop(key)
+    def _next(self):
+        # Clients only give us XYZ, not a viewport. Prefer recent request bursts
+        # within each class, FIFO inside a burst. Age older foreground jobs fairly.
+        now = time.monotonic()
+        candidates = []
+        for key, f in list(self.flights.items()):
+            if f['future'].running():
+                continue
+            age = now - f['queued']
+            if f['background'] and age > 15:
+                self.flights.pop(key)['future'].cancel()
+                self.saved_bytes += len(f['row'][0])
+                self.deferred += 1
+                continue
+            priority = (f['background'], age < 6, -int(f['queued'] * 3) if age < 6 else 0, f['queued'])
+            candidates.append((priority, key))
+        if candidates:
+            key = min(candidates)[1]
+            flight = self.flights[key]
+            flight['future'].set_running_or_notify_cancel()
+            return key, flight
 
-    def _download(self, key, row, generation):
-        with self.network:
-            # Older Windows/Python monotonic clocks can tick more coarsely than
-            # sleep(). Recheck the deadline after waking instead of assuming a
-            # single sleep advanced the clock far enough to admit the request.
-            while (remaining := self.next_request - time.monotonic()) > 0:
-                time.sleep(remaining)
-            with self.lock:
-                if self.closed or generation != self.generation or self.config['offline'] or self.blocked_until > time.time():
-                    return (200, row[0], 'stale') if row else (503, b'', 'offline-or-paused')
-                self.active_downloads += 1
-            self.next_request = time.monotonic() + self.request_interval
+    def _worker(self):
+        while True:
+            with self.work:
+                self.work.wait_for(lambda: self.closed or
+                                   any(not f['future'].running() for f in self.flights.values()))
+                if self.closed:
+                    return
+            # Choose a tile only once a rate slot is available. A queued refresh
+            # must not delay a foreground tile on a slow pan.
+            with self.network:
+                self._wait_slot()
+                with self.lock:
+                    job = self._next()
+                    if not job:
+                        continue
+                    key, flight = job
+                    allowed = self._admit(flight['generation'])
+            future = flight['future']
+            try:
+                result = (self._fetch_tile(key, flight['row'], flight['generation'])
+                          if allowed else (503, b'', 'offline-or-paused'))
+            except Exception as exc:
+                with self.lock:
+                    self.flights.pop(key, None)
+                    future.set_exception(exc)
+            else:
+                with self.lock:
+                    self.flights.pop(key, None)
+                    future.set_result(result)
+
+    def _wait_slot(self):
+        while (remaining := self.next_request - time.monotonic()) > 0:
+            time.sleep(remaining)
+
+    def _admit(self, generation):
+        if self.closed or generation != self.generation or self.config['offline'] or self.blocked_until > time.time():
+            return False
+        self.active_downloads += 1
+        self.next_request = time.monotonic() + self.request_interval
+        return True
+
+    def _store(self, key, headers, data, revalidated):
+        old = self.db.execute('SELECT size,etag,modified FROM tiles WHERE key=?', (key,)).fetchone()
+        if revalidated and not old:
+            return
+        cc = header(headers, 'Cache-Control').lower()
+        if 'no-store' in cc:
+            if old:
+                self.db.execute('DELETE FROM tiles WHERE key=?', (key,))
+                self.db.commit()
+                self.count -= 1
+                self.size -= old[0]
+            return
+        now = time.time()
+        expires = now + lifetime(headers)
+        etag, mod = header(headers, 'ETag'), header(headers, 'Last-Modified')
+        if revalidated:
+            self.db.execute('UPDATE tiles SET expires=?,etag=?,modified=? WHERE key=?',
+                            (expires, etag or old[1], mod or old[2], key))
+        else:
+            self.db.execute('INSERT OR REPLACE INTO tiles VALUES (?,?,?,?,?,?,?)',
+                            (key, data, len(data), now, expires, etag, mod))
+        if 'must-revalidate' in cc or 'no-cache' in cc or 'proxy-revalidate' in cc:
+            self.db.execute('INSERT OR IGNORE INTO strict_tiles VALUES (?)', (key,))
+        elif not revalidated:
+            self.db.execute('DELETE FROM strict_tiles WHERE key=?', (key,))
+        self.db.commit()
+        if expires > now:
+            heapq.heappush(self.expiries, expires)
+        self.count += 0 if old else 1
+        self.size += len(data) - (old[0] if old else 0)
+        if self.size > self.config['max_mb'] * 1048576:
+            self.prune()
+
+    def _fetch_tile(self, key, row, generation):
         started = time.monotonic()
         try:
-            try:
-                code, headers, data = self.fetch(key, row[2] or '' if row else '', row[3] or '' if row else '')
-                if code == 429:
-                    retry = header(headers, 'Retry-After')
-                    try:
-                        delay = float(retry) if retry.isdigit() else parsedate_to_datetime(retry).timestamp() - time.time()
-                    except (ValueError, TypeError, OverflowError):
+            code, headers, data = self.fetch(key, (row[2] or '') if row else '', (row[3] or '') if row else '')
+            if code == 429:
+                retry = header(headers, 'Retry-After')
+                try:
+                    delay = float(retry) if retry.isdigit() else parsedate_to_datetime(retry).timestamp() - time.time()
+                    if not math.isfinite(delay):
                         delay = 900
-                    self.fail('ORM 限流（429），已暂停联网；缓存仍可使用', max(60, delay))
-                elif code == 304 and row:
-                    with self.lock:
-                        if generation == self.generation:
-                            self.db.execute('UPDATE tiles SET expires=? WHERE key=?', (time.time() + lifetime(headers), key))
-                            self.db.commit()
-                    return 200, row[0], 'revalidated'
-                elif code == 200 and len(data) <= MAX_TILE and data.startswith(PNG) and data.endswith(b'\x00\x00\x00\x00IEND\xaeB`\x82') and 'image/png' in header(headers, 'Content-Type').lower():
-                    with self.lock:
-                        self.downloads += 1
-                        self.last_error = ''
-                        if generation == self.generation and 'no-store' not in header(headers, 'Cache-Control').lower():
-                            previous = self.db.execute('SELECT size FROM tiles WHERE key=?', (key,)).fetchone()
-                            self.db.execute('INSERT OR REPLACE INTO tiles VALUES (?,?,?,?,?,?,?)',
-                                            (key, data, len(data), time.time(), time.time() + lifetime(headers), header(headers, 'ETag'), header(headers, 'Last-Modified')))
-                            self.db.commit()
-                            self.count += 0 if previous else 1
-                            self.size += len(data) - (previous[0] if previous else 0)
-                            if self.size > self.config['max_mb'] * 1048576:
-                                self.prune()
+                except (ValueError, TypeError, OverflowError):
+                    delay = 900
+                self.fail('ORM 限流（429），已暂停联网；缓存仍可使用', max(60, delay), 'limited', code)
+            elif (code == 304 and row) or (code == 200 and len(data) <= MAX_TILE and data.startswith(PNG)
+                    and data.endswith(b'\x00\x00\x00\x00IEND\xaeB\140\x82')
+                    and 'image/png' in header(headers, 'Content-Type').lower()):
+                with self.lock:
+                    if generation == self.generation:
+                        self._store(key, headers, row[0] if code == 304 else data, code == 304)
+                    self._success(code, len(data) if code == 200 else 0)
+                    if code == 304:
+                        self.saved_bytes += len(row[0])
+                        return 200, row[0], 'revalidated'
                     return 200, data, 'download'
-                else:
-                    self.fail(f'ORM 响应不可用（HTTP {code}），未缓存错误内容', 60 if code != 403 else 900)
-            except Exception as exc:
-                self.fail(f'下载或缓存失败：{type(exc).__name__}；稍后再试', 60)
-            return (200, row[0], 'stale') if row else (503, b'', 'upstream-error')
+            else:
+                self.fail(f'ORM 响应不可用（HTTP {code}），未缓存错误内容', 60 if code != 403 else 900,
+                          'invalid' if code == 200 else 'http', code)
+        except Exception as exc:
+            kind = 'disk' if isinstance(exc, sqlite3.Error) else 'network'
+            if kind == 'disk':
+                with self.lock:
+                    self.db.rollback()
+            self.fail(f'下载或缓存失败：{type(exc).__name__}；稍后再试', 60, kind)
         finally:
             with self.lock:
                 self.active_downloads -= 1
                 self.fetch_count += 1
                 self.fetch_seconds += time.monotonic() - started
+        return 503, b'', 'upstream-error'
 
 
 def urls(config: dict) -> dict:
@@ -472,6 +664,8 @@ class TileHandler(BaseHTTPRequestHandler):
                         raise ValueError('更改端口或目录前请先停止缓存服务')
                     atomic_json(cache.root / 'orm-cache.json', updated)
                     cache.config = updated
+                    if updated['offline']:
+                        cache._drop_pending()
                     cache.prune()
             elif self.path == '/clear':
                 cache.prune(clear=True)
@@ -503,8 +697,11 @@ def control(root: Path, action='status', value=None) -> dict:
         config = read_config(root)
         try:
             status = rpc(root)
-        except (OSError, ValueError, RuntimeError):
-            status = dict(running=False, config=config, urls=urls(config))
+        except (OSError, ValueError, RuntimeError) as exc:
+            reason = getattr(exc, 'reason', exc)
+            conflict = not isinstance(reason, ConnectionRefusedError)
+            status = dict(running=False, config=config, urls=urls(config), port_conflict=conflict,
+                          last_error='缓存端口没有响应或已被其他服务占用' if conflict else '')
         if action == 'status':
             return status
         if action == 'config':
@@ -523,7 +720,7 @@ def control(root: Path, action='status', value=None) -> dict:
             process = subprocess.Popen([str(exe), str(Path(__file__).resolve()), '--serve', '--root', str(root)],
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            for _ in range(30):
+            for _ in range(60):
                 time.sleep(0.1)
                 try:
                     return rpc(root)

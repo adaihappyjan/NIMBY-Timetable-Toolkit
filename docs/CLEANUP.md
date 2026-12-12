@@ -5,6 +5,7 @@
 ## 支持的文件
 
 - 工具时间副本及同名生成清单：支持 Toolkit、Extension、Recovery、Repair、Workspace、Autotrack、Names、StopTime、StopTimes、StopTime30s 等停站时长名称、GarageJoin、Align。必须有匹配的输出路径和 SHA-256。玩家后来覆盖保存、记录缺失或同名 `.keep` 永久保留时跳过。
+- 图标、标签、需求和自定义时刻表副本（`Icons`、`Tags`、`Demand`、`CustomTimetable`）及其临时文件仅进入手动预览。列表按最后一段工具后缀推断来源文件名，清理资格由生成记录、内容校验、保护标记和保留规则决定。
 - 中断写入的 `.nimbyrails5.partial`：仅接受上述工具时间命名，超过一小时才列出；最近的临时文件保留。
 - 游戏时刻表导出：仅存档目录中的“项目名 Timetable Export YYYYMMDDTHHMMSSZ.json”，且内容具有 Line / Schedule 对象；不同项目分别保留最新指定份数。
 - 工具箱线路图 JSON：仅存档目录和当前配置的地图导出目录，校验 `nimby-toolkit-line-map.v1`、线路及车站结构。不同线路选择和绘图设置分别保留；不是清理 ORM 瓦片缓存。
