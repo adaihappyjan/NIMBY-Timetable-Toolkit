@@ -1,120 +1,47 @@
 # NIMBY Timetable Toolkit
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Download for Windows](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases/latest) · [Changelog](CHANGELOG.md) · [User guide](docs/USER_GUIDE.md)
 
-A local operations and construction companion for **NIMBY Rails**. Inspect saves,
-plan and edit timetables, generate track blueprints, draw railway maps, manage
-depot joins, build vehicle mods and clean up generated copies.
+A local toolkit by **adaihappyjan** for planning services, editing timetables and building railway blueprints in **NIMBY Rails**.
 
-**Save edits create a new file. The original save is never overwritten.**
-Always inspect the output in the game before adopting it as your main save.
+## Quick start
 
-## Download and start
+1. Download the **portable ZIP** for Windows 10/11 x64 from [Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases/latest).
+2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
+3. Select a save in **Overview & health** and run a health check. No JSON export is needed.
 
-1. Download the Windows x64 portable ZIP from [Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases/latest).
-2. Extract the **entire** archive. Do not run the EXE inside the ZIP or copy it out alone.
-3. Run **NIMBYToolkit.exe**. Python, Node.js and desktop components are bundled; no separate installation or terminal window is needed.
-4. Choose your save in **Overview & health** and run a health check.
-5. Choose **Follow system**, **English** or **简体中文** in the header.
+**Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The toolkit supports writes to the [1.19.10 save format](docs/COMPATIBILITY_1.19.10.md). Other formats are read-only.
 
-Read [START HERE.txt](START%20HERE.txt) for first-use instructions and troubleshooting.
-Existing portable installations can use **Check for updates → Download update and restart**.
-Installation requires confirmation; stable updates never install beta releases.
-
-On first launch the toolkit follows your system display language. Chinese systems
-use Simplified Chinese. All other languages, including an unknown language, fall
-back to English. Updates preserve saved language choices.
-
-Changing language reloads the interface after confirmation. Finish active tasks and
-save/export drafts first. It does not translate or rewrite your game data.
+The interface follows your system language, with English as the fallback. The header lets you select English or 简体中文 and check for updates. If startup fails, run `Diagnostics.exe` or see [START HERE.txt](START%20HERE.txt).
 
 ## Features
 
 | Area | What you can do |
 | --- | --- |
-| Overview and health | Inspect saves, find supported issues, verify game exports and preview repairs. |
-| Line workspace | Configure operating timetables, preview per-line differences and track in-game verification. |
-| Timetables | Edit orders, days, entry/exit stops, timing points, repeats and ten offset groups; save reusable plans. |
-| Depot joins | Bind Timetable garage join to existing trains. It does not build depots or bypass signals. |
-| Automatic track laying | Follow local railway map data between endpoints and selected or discovered built/blueprint stations. |
-| Blueprint avoidance | Raise or lower new blueprint sections around water, roads and player facilities; verify in game. |
-| Route maps | Geographic, octolinear, metro, grid and strip layouts; branch grouping, interchange styles, SVG/JSON export. |
-| Real-world reference | OpenRailwayMap layers, OpenStreetMap station/route lookup and planning pins. |
-| Tile cache | Cache viewed ORM tiles locally, with optional silent launch alongside the game. No regional bulk downloads. |
-| Vehicles and scripts | Generate private mods; inspect installed definitions and validate supported script structures. |
-| Files and cleanup | Follow stable project files; protect important copies and preview recoverable cleanup. |
-| Analysis and history | Compare exports, estimate headways and fleets, inspect weekly connections and accounting statistics. |
+| Timetables | Edit and stack orders, set operating days and headways, adjust dwell times and preview batch changes. |
+| Operations | Check fleet assignments, depot joins and weekly connections. Compare exports and estimate train requirements. |
+| Track planning | Route through existing or planned stations, preview conflicts and generate track blueprints. Connect stations and place signals in game. |
+| Maps | Draw route diagrams, export SVG or JSON, compare tracks with real railways and cache map tiles. |
+| Mods | Build vehicle and NimbyScript mods or use the [MCP server](docs/MCP_SERVER.md). |
+| Files | Follow new saves, protect selected copies and preview cleanup. |
 
-Read the [User guide](docs/USER_GUIDE.md). The in-app **Tutorials** page provides nine resumable lessons.
+For tools that require a **Timetable Export**, pause the game, save and export the timetable without resuming play. Verify the matching pair in the toolkit.
 
-## Save and export workflow
+## Run from source
 
-Basic health checks and direct-save tools do **not** require JSON. For tools that do:
-
-1. Pause NIMBY Rails and save.
-2. Keep it paused and use the game's timetable export function.
-3. Wait for the file whose name includes **Timetable Export**.
-4. Select that JSON and its matching save, then verify the pair in the toolkit.
-
-The toolkit cannot trigger that export for you. Its route-map JSON, reports,
-GeoJSON and timetable plans are **not** substitutes. Save and export again after changes.
-
-## Safety and limits
-
-- Unknown save structures, changed inputs and ambiguous identities block writes.
-- File verification is not proof that dispatching, signals or depot access work in game.
-- Automatic track laying leaves station-connection gaps and does not configure signals or points.
-- Partial generation requires confirmation; failed sections remain disconnected.
-- Fleet estimates omit unknown waits, conflicts, depot moves and spare trains.
-- Automatic cleanup is off by default. JSON exports require manual selection.
-- Writes are serialized. Extra CPU workers accelerate suitable reads, not simultaneous writes.
-- Language resources are offline. Save files are not sent to a translation service.
-
-## Save directory and requirements
-
-Common Windows, macOS, Linux and Steam Proton locations are detected automatically.
-On Windows, the usual path is `Saved Games/Weird and Wry/NIMBY Rails`.
-Use **Save directory** in the overview to choose another location.
-`NIMBY_SAVE_DIR` overrides discovery and the interface setting.
-Preferences are stored in the user configuration directory, separately from releases.
-
-The portable EXE release targets **Windows 10/11 x64**. Source execution on other
-systems depends on local desktop/compression libraries and is not equivalent to
-the verified Windows bundle.
-
-## Source installation and development
-
-Python 3.10+ is required. Automatic routing also needs Node.js 22+.
+Use Python 3.10+ and Node.js 22+ for automatic routing.
 
 ```powershell
 python -m pip install -r requirements.txt
 python toolkit_webapp.py
-python -m pytest -q tests
 ```
 
-The app normally uses a desktop window. Without the desktop component, it falls
-back to a local server and browser. No administrator rights are required.
-
-See [Localization](docs/LOCALIZATION.md) for language resources. Use English for
-new public documentation, release notes and contributor-facing text; include
-Simplified Chinese translations for user-facing changes.
-
-- [Automatic updates](docs/AUTO_UPDATE.md)
-- [MCP interface](docs/MCP_SERVER.md)
-- [Documentation index](docs/INDEX.md)
+[Documentation](docs/INDEX.md) · [Automatic updates](docs/AUTO_UPDATE.md) · [Localization](docs/LOCALIZATION.md) · [About the author](README.zh-CN.md#关于作者)
 
 ## Credits and license
 
-Copyright © 2026 **adaihappyjan**. Released under the [MIT License](LICENSE).
-Retain copyright and license notices when redistributing.
+Copyright © 2026 **adaihappyjan**. The [MIT License](LICENSE) requires retaining the copyright and license notices.
 
-The author portrait (`web/assets/author-adaihappyjan.png`) is artwork by
-[PoLa](https://www.pixiv.net/users/26489227) on pixiv, from [“水着ルビー”](https://www.pixiv.net/artworks/110183004).
-It is not covered by the MIT License.
+The [author portrait](web/assets/author-adaihappyjan.png) is from [“水着ルビー”](https://www.pixiv.net/artworks/110183004) by [PoLa](https://www.pixiv.net/users/26489227) and is excluded from the MIT License. See [NOTICE](NOTICE) for map data and third-party credits.
 
-Map data and components retain their own licenses and attribution requirements.
-See [NOTICE](NOTICE) and bundled third-party notices. Sources include OpenStreetMap,
-OpenRailwayMap and CARTO; map display uses Leaflet.
-
-This unofficial community project is not affiliated with or endorsed by NIMBY Rails
-or Weird and Wry. Software is provided as-is, without warranty.
+This unofficial community project is not affiliated with or endorsed by NIMBY Rails or Weird and Wry. Software is provided as-is, without warranty.

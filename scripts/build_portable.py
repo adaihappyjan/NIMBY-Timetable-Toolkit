@@ -16,6 +16,7 @@ FIXED_FILES = (
     "launcher.bat",
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
     "START HERE.txt",
     "LICENSE",
     "NOTICE",

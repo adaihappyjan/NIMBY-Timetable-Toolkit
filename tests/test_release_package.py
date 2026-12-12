@@ -36,6 +36,8 @@ class PortableReleaseTests(unittest.TestCase):
             self.assertIn(prefix + "toolkit_tilewatch.py", names)
             self.assertIn(prefix + "web/tilecache.js", names)
             self.assertIn(prefix + "docs/ORM_CACHE.md", names)
+            self.assertIn(prefix + "CHANGELOG.md", names)
+            self.assertIn(prefix + "docs/USER_GUIDE.zh-CN.md", names)
             self.assertIn(prefix + ".toolkit-manifest.json", names)
             self.assertIn(prefix + "third_party/zstd/LICENSE", names)
             self.assertIn(prefix + "third_party/zstd/SOURCE.md", names)

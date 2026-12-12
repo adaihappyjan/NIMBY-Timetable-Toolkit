@@ -6,10 +6,9 @@
 - [Localization](LOCALIZATION.md)
 - [Automatic updates](AUTO_UPDATE.md)
 - [MCP interface](MCP_SERVER.md)
-- [1.9.2 release notes](RELEASE_1.9.2.txt)
-- [1.9.1 release notes](RELEASE_1.9.1.txt)
-- [1.9.0 release notes](RELEASE_1.9.0.txt)
+- [Changelog · 更新日志](../CHANGELOG.md)
 - [简体中文说明](../README.zh-CN.md)
+- [中文使用指南](USER_GUIDE.zh-CN.md)
 
 Earlier release notes and low-level format investigation notes are retained as
 historical reference. They describe the version and observations at the time;

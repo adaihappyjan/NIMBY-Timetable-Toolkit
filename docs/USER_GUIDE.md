@@ -1,6 +1,6 @@
 # User guide
 
-[English overview](../README.md) · [中文说明](../README.zh-CN.md)
+[English overview](../README.md) · [中文使用指南](USER_GUIDE.zh-CN.md) · [Changelog](../CHANGELOG.md)
 
 ## Start safely
 
