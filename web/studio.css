@@ -41,3 +41,25 @@ body.readable .oprule-entry { padding:16px; row-gap:14px; }
 @media(max-width:1100px) { .learn-hero { grid-template-columns:1fr; }.learn-network { display:none; }.top-actions { flex-wrap:wrap; justify-content:flex-end; } }
 @media(max-width:760px) { .learn-grid { grid-template-columns:1fr; }.learn-hero { padding:22px; }.learn-hero h2 { font-size:25px; }.learn-card { padding:18px; }.topbar h1 { font-size:22px; } }
 @media(prefers-reduced-motion:reduce) { *,*:before,*:after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+
+#ready-panel { margin-top:14px; overflow-wrap:anywhere }
+#ready-panel p { margin:5px 0; font-size:13px }
+#ready-panel .ws-tools { margin:10px 0 }
+#oprule-diff, #ws-eligible, #ws-week { padding:12px 14px; background:#101f2b; border:1px solid var(--line); border-radius:10px; margin:10px 0 }
+#oprule-diff summary, #ws-eligible summary, #ws-week summary { cursor:pointer; color:var(--aqua) }
+#ws-week select { max-width:100% }
+#ws-week .run-key, #ws-week .run-axis { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:10px 0 }
+#ws-week .run-axis { justify-content:space-between; margin:12px 0 4px 28px }
+.run-key i { display:inline-block; height:9px; width:9px; margin-right:6px; border-radius:2px }
+.run-day { display:grid; grid-template-columns:28px 1fr; margin-bottom:6px; font-size:12px; line-height:23px; }
+.run-day div { position:relative; border-radius:4px; overflow:hidden; background:repeating-linear-gradient(90deg,#283d50 0 1px,#182f41 1px 25%) }
+.run-day span { position:absolute; height:100%; min-width:1px; border-right:1px solid #101f2b88 }
+.run-service { background:#34cdb7 }.run-depot { background:#b797ff }.run-idle { background:#607791 }
+.run-turn { background:#ffc76b }.run-overlap { background:#ff615d;z-index:1 }.run-unknown { background:#d88fc0 }
+#ws-batch-result summary { cursor:pointer; padding:8px 0 }
+#ws-batch-result>.ws-scroll,#oprule-diff-body .ws-scroll,#ws-eligible .ws-scroll,#ws-week .ws-scroll { max-height:360px; overflow:auto }
+#ws-depot-list { margin: 12px 0; }
+#ws-depot-list summary { cursor: pointer; }
+#ws-depot-filter { margin: 10px 0; width: min(100%, 340px); }
+#ws-depots { max-height: 210px; overflow-y: auto; gap: 8px 16px; }
+#ws-depots label[hidden], #ws-capacities label[hidden] { display: none; }

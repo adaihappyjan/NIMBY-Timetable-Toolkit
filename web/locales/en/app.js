@@ -1,4 +1,4 @@
-const APP_BUILD = '1.9.5';
+const APP_BUILD = '2.0.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -119,6 +119,7 @@ async function loadBootstrap() {
   }, 900);
   await window.restoreWorkspaceSelection?.();
   state.bootstrapReady=true;
+  window.queueReadiness?.();
   window.startLiveFiles?.(data);
   if (location.hash.split('?')[0] === '#linestyle') switchView('linestyle');
   window.toolkitStartup?.ready();
@@ -2591,6 +2592,11 @@ function opruleRecordAt(path){
   return parts.length===1?top:top?.stacked_entries?.[parts[1]]||null;
 }
 function opruleLine(selected){ return OPR.lines.find(line=>line.id===selected)||null; }
+function opruleDeferredLine(entry){
+  if(OPR.lines.length<100)return opruleEntryLineOptions(entry.line_id);
+  const line=opruleLine(entry.line_id);
+  return `<option value="${escapeHtml(entry.line_id)}">${escapeHtml(line?.name||entry.line_id)} · ${line?.stop_count??"?"} stops</option>`;
+}
 function opruleEntryLineOptions(selected){
   const lines=[...OPR.lines]; if(selected&&!lines.some(line=>line.id===selected))lines.push({id:selected,name:selected,selectors:[]});
   return lines.map(line=>`<option value="${escapeHtml(line.id)}" ${line.id===selected?'selected':''}>${escapeHtml(line.name||line.id)} · ${line.stop_count??'?'} stops</option>`).join('');
@@ -2614,7 +2620,7 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
   const timing=Number(entry.timing_event??p.timing_event??2), isNew=entry.order_id==null;
   return `<div class="oprule-entry ${stacked?'stacked':''}" data-record-path="${path}" data-entry="${topIndex}">`
     +(stacked?`<span class="oprule-stack-glyph" title="Stacking sub-order">↳</span>`:`<label class="oprule-rowpick" title="Add to batch"><input type="checkbox" data-row-select checked></label>`)
-    +`<label class="oprule-field oprule-line">Lines / Line<select data-line>${opruleEntryLineOptions(entry.line_id)}</select><small>${stacked?"Stacking":''} Orders · Order ${isNew?"Assign automatically":escapeHtml(entry.order_id)} · ${escapeHtml(entry.line_id)}</small></label>`
+    +`<label class="oprule-field oprule-line">Lines / Line<select data-line>${opruleDeferredLine(entry)}</select><small>${stacked?"Stacking":''} Orders · Order ${isNew?"Assign automatically":escapeHtml(entry.order_id)} · ${escapeHtml(entry.line_id)}</small></label>`
     +`<label class="oprule-field">Time<input type="text" data-time value="${opruleFormatTime(entry.time_seconds)}" placeholder="HH:MM[:SS.5]"></label>`
     +`<div class="oprule-dayblock"><span class="oprule-days">${checks}</span><span class="oprule-day-presets"><button type="button" data-row-days="127">Every day</button><button type="button" data-row-days="31">Weekdays</button><button type="button" data-row-days="96">Weekend</button></span></div>`
     +`<label class="oprule-field">Offset groups<select data-offset-group>${groups}</select></label>`
@@ -2639,7 +2645,7 @@ function opruleRenderEntries(){
 function opruleRenderSummary(){
   const box=$('#oprule-summary'); if(!box||!OPR.draft) return;
   const entries=OPR.draft.entries, all=entries.flatMap(entry=>[entry,...(entry.stacked_entries||[])]), valid=all.filter(e=>e.time_seconds!=null), times=valid.map(e=>e.time_seconds);
-  const used=new Set(entries.map(e=>e.offset_group_index)).size, dayTypes=new Set(entries.map(e=>e.days_mask)).size;
+  const used=new Set(all.map(e=>e.offset_group_index)).size, dayTypes=new Set(all.map(e=>e.days_mask)).size;
   const audit=opruleAudit(all), status=audit.errors.length?`${audit.errors.length} errors`:audit.warnings.length?`${audit.warnings.length} warnings`:"All passed";
   box.innerHTML=[["Top-level / stacked",`${entries.length} / ${all.length-entries.length}`,''],["Time range",times.length?`${opruleFormatTime(Math.min(...times))}–${opruleFormatTime(Math.max(...times))}`:"Needs correction",''],["Days / offset group",`${dayTypes} / ${used}`,''],["Validation",status,'']]
     .map(([label,value,unit])=>`<div><small>${label}</small><b>${escapeHtml(value)}${unit||''}</b></div>`).join('');
@@ -2730,7 +2736,7 @@ function opruleRenderGroupEditor(){
     box.querySelector('.oprule-group-note').textContent="These offset groups are shared by several lists and are read only. You can still edit orders in this list.";
   }
 }
-function opruleRenderDerived(){ opruleRenderSummary(); opruleRenderTimeline(); opruleRenderGroupTabs(); }
+function opruleRenderDerived(){ opruleRenderSummary(); window.renderOrderDiff?.(); opruleRenderTimeline(); opruleRenderGroupTabs(); }
 function opruleRenderAll(){
   const editor=$('#oprule-editor'); if(!editor) return;
   editor.hidden=!OPR.draft;
@@ -2771,15 +2777,18 @@ function opruleApplyShift(direction){
   const amount=+$('#oprule-shift')?.value;
   if(!(amount>=0.5&&amount<=1440)) return toast("The time shift must be between 0.5 and 1440 minutes",true);
   const rows=opruleSelectedRows(); if(!rows.length) return toast("Select the orders to shift first",true);
+  const pending=[];
   for(const row of rows){
     const input=row.querySelector('[data-time]'), current=opruleParseTime(input?.value); if(current==null) return toast("Correct the selected orders' times first",true);
-    let next=current+direction*amount*60; while(next<0)next+=86400; while(next>172800)next-=86400; input.value=opruleFormatTime(next);
+    let next=current+direction*amount*60; while(next<0)next+=86400; while(next>172800)next-=86400;
+    pending.push([input,opruleFormatTime(next)]);
   }
+  for(const [input,value] of pending)input.value=value;
   opruleSyncEntries(); opruleSetDirty(); opruleRenderDerived();
 }
 function opruleNewRecord(source,timeSeconds){
   const record=opruleEntryEditable(source);
-  record.order_id=null; record.time_seconds=Math.min(172800,Math.max(0,timeSeconds)); record.stacked_entries=[];
+  record.order_id=null; record.timing_loop_bias=0; record.time_seconds=Math.min(172800,Math.max(0,timeSeconds)); record.stacked_entries=[];
   record.enter_selector=1; record.exit_selector=1; record.timing_selector=1;
   record.repeat_is_max=false; record.repeat_count=1;
   record.line_name=opruleLine(record.line_id)?.name||record.line_id;
@@ -2844,7 +2853,7 @@ function opruleSyncGroupFromEditor({target}){
   else if(target.matches('[data-group-manual]')) group.manual_duration_seconds=seconds();
   else if(target.matches('[data-group-line]')) group.duration_line_id=target.value||null;
   else return;
-  opruleSetDirty(); opruleRenderGroupTabs();
+  opruleSetDirty(); window.renderOrderDiff?.(); opruleRenderGroupTabs();
   if(target.matches('[data-group-mode]')) opruleRenderGroupEditor();
 }
 function opruleQuickInterval(event){
@@ -2853,7 +2862,7 @@ function opruleQuickInterval(event){
   if(!button||!group)return;
   group.mode='fixed';
   group.fixed_interval_seconds=Number(button.dataset.fixedMin)*60;
-  opruleSetDirty(); opruleRenderGroupTabs(); opruleRenderGroupEditor();
+  opruleSetDirty(); window.renderOrderDiff?.(); opruleRenderGroupTabs(); opruleRenderGroupEditor();
 }
 function opruleDiff(){
   const entries=opruleSyncEntries(), all=entries.flatMap(entry=>[entry,...entry.stacked_entries]);
@@ -2880,6 +2889,11 @@ async function opruleWrite(){
   let changes; try{ changes=opruleDiff(); }catch(e){ return toast(e.message,true); }
   if(!changes.entry_plan&&!changes.distributions.length) return toast("The current plan makes no changes",true);
   opruleRefreshOutput(); const output=$('#oprule-output')?.value; if(!output) return toast("Cannot generate output filename",true);
+  if(window.renderOrderDiff){
+    window.renderOrderDiff();
+    const details=$('#oprule-diff');
+    if(!details.open){details.open=true;details.scrollIntoView({block:'center'});return toast("Review the changes and click Write again");}
+  }
   const newCount=(changes.entry_plan||[]).flatMap(entry=>[entry,...entry.stacked_entries]).filter(entry=>entry.order_id==null).length;
   if(!confirm(`Will write the complete order plan ${newCount?`(Added ${newCount} items Order ID)`:''}, Edit ${changes.distributions.length} offset groups and create a new save.
 The original save will not be overwritten. Continue?`)) return;
@@ -2906,9 +2920,15 @@ async function opruleImportPlan(file){
     if(revision!==OPR.revision)throw new Error("Reload the selected save before writing");
     if(!['nimby-custom-timetable-v1','nimby-custom-timetable-v2'].includes(plan.format)||!Array.isArray(plan.entries)||!Array.isArray(plan.offset_distributions)) throw new Error("Not a timetable plan exported by this toolkit");
     if(plan.offset_distributions.length!==10) throw new Error("The plan must contain 10 offset groups");
+    const candidate=opruleClone(OPR.draft);
+    if(plan.entries.some(e=>[e,...(e.stacked_entries||[])].some(x=>
+      (x.repeat_count!=null&&(!Number.isInteger(x.repeat_count)||x.repeat_count<1||x.repeat_count>100))||
+      ['continue_into_next','repeat_is_max'].some(k=>k in x&&typeof x[k]!=='boolean'))))
+      throw new Error("Invalid order parameters in plan");
+    if(plan.selection_key&&plan.selection_key!==OPR.selected)throw new Error("Plan does not match the current order list");
     if(plan.format==='nimby-custom-timetable-v1'){
       if(plan.entries.length!==OPR.draft.entries.length)throw new Error("The older plan's order count does not match the current timetable");
-      plan.entries.forEach((entry,index)=>Object.assign(OPR.draft.entries[index],opruleEntryEditable({...OPR.draft.entries[index],...entry},index)));
+      plan.entries.forEach((entry,index)=>Object.assign(candidate.entries[index],opruleEntryEditable({...candidate.entries[index],...entry},index)));
     }else{
       const persisted=new Set(OPR.original.entries.flatMap(entry=>[entry,...(entry.stacked_entries||[])]).map(entry=>entry.order_id).filter(id=>id!=null));
       const imported=plan.entries.flatMap(entry=>[entry,...(entry.stacked_entries||[])]);
@@ -2916,11 +2936,44 @@ async function opruleImportPlan(file){
       const ids=new Set(imported.map(entry=>entry.order_id).filter(id=>id!=null));
       if([...persisted].some(id=>!ids.has(id))||[...ids].some(id=>!persisted.has(id)))throw new Error("The plan must retain all existing objects in this save Order ID");
       if(imported.some(entry=>!OPR.lines.some(line=>line.id===entry.line_id)))throw new Error("The plan references objects absent from this save Line ID");
-      OPR.draft.entries=plan.entries.map((entry,index)=>opruleEntryEditable(entry,index));
+      candidate.entries=plan.entries.map((entry,index)=>opruleEntryEditable(entry,index));
     }
-    if(OPR.original.order_list_count>1){
-      OPR.draft.offset_distributions=opruleClone(OPR.original.offset_distributions);
-    }else plan.offset_distributions.forEach((group,index)=>Object.assign(OPR.draft.offset_distributions[index],opruleDistributionEditable(group,index)));
+    const orderKeys=entries=>entries.flatMap(e=>[
+      ...(e.order_id==null?[]:[String(e.order_id)]),
+      ...(e.stacked_entries||[]).filter(c=>c.order_id!=null).map(c=>String(e.order_id)+'/'+c.order_id)
+    ]).sort();
+    if(JSON.stringify(orderKeys(candidate.entries))!==JSON.stringify(orderKeys(OPR.original.entries)))
+      throw new Error("Original orders and child assignments must remain intact");
+    const originalRows=new Map(OPR.original.entries.flatMap(e=>[e,...(e.stacked_entries||[])]).map(e=>[e.order_id,e]));
+    const finite=(n,max)=>Number.isFinite(n)&&n>=0&&n<=max&&Number.isInteger(n*2);
+    for(const entry of candidate.entries){
+      if((entry.stacked_entries||[]).length>32)throw new Error("Too many stacked orders");
+      for(const row of [entry,...(entry.stacked_entries||[])]){
+        const line=opruleLine(row.line_id),old=originalRows.get(row.order_id);
+        if(!line||!finite(row.time_seconds,172800)||!Number.isInteger(row.days_mask)||row.days_mask<1||row.days_mask>127||
+           !Number.isInteger(row.offset_group_index)||row.offset_group_index<0||row.offset_group_index>9||
+           ![0,2,4].includes(row.timing_event)||row.timing_loop_bias!==(old?.timing_loop_bias??0)||
+           (!row.repeat_is_max&&(!Number.isInteger(row.repeat_count)||row.repeat_count<1||row.repeat_count>100))||
+           (row!==entry&&row.stacked_entries?.length))throw new Error("Invalid order parameters in plan");
+        for(const field of ['enter_selector','exit_selector','timing_selector']){
+          if(row[field]!==1&&!line.selectors?.some(s=>s.selector===row[field])&&
+             !(old?.line_id===row.line_id&&old[field]===row[field]))throw new Error("Selected stop does not match line");
+        }
+        row.line_name=line.name||line.id;
+      }
+    }
+    const distributions=plan.offset_distributions.map((g,i)=>{
+      if(!g||(g.group_index!=null&&g.group_index!==i)||!['fixed','manual-duration','line-duration'].includes(g.mode)||
+         !finite(g.fixed_interval_seconds,86400)||!finite(g.manual_duration_seconds,86400)||
+         ((g.mode==='line-duration'||(!i&&OPR.original.offset_distributions[0].duration_line_id))&&!g.duration_line_id)||
+         (g.duration_line_id&&!opruleLine(g.duration_line_id)&&OPR.original.offset_distributions[i].duration_line_id!==g.duration_line_id))
+        throw new Error("Invalid offset group parameters");
+      return {...candidate.offset_distributions[i],...opruleDistributionEditable(g,i)};
+    });
+    if(OPR.original.order_list_count>1&&JSON.stringify(distributions.map(opruleDistributionEditable))!==JSON.stringify(OPR.original.offset_distributions.map(opruleDistributionEditable)))
+      throw new Error("Select and confirm the entire timetable to change shared offsets");
+    candidate.offset_distributions=distributions;
+    OPR.draft=candidate;
     opruleSetDirty(); opruleRenderAll(); toast(`Plan imported: ${plan.schedule_name||file.name}`);
   }catch(e){toast(`Import failed: ${e.message}`,true);}
   finally{const input=$('#oprule-import');if(input)input.value='';}
@@ -2949,6 +3002,12 @@ function opruleLabel(g){
 }
 $('#oprule-read')?.addEventListener('click',()=>{const save=$('#save-select')?.value;if(!save)return toast("Select a save first",true);startTask('operating-rules',{save});});
 $('#oprule-schedule')?.addEventListener('change',event=>{if(OPR.dirty&&!confirm("Switch timetable? Successfully saved drafts can be restored for the same save. If draft saving failed, export the plan first.")){event.target.value=OPR.selected;return;}opruleLoadGroup(opruleCurrent());});
+function opruleExpandLine(event){
+  const target=event.target;
+  if(target.matches('[data-line]')&&target.options.length===1&&OPR.lines.length>=100)
+    target.innerHTML=opruleEntryLineOptions(target.value);
+}
+for(const type of ['focusin','pointerdown'])$('#oprule-entry-list')?.addEventListener(type,opruleExpandLine);
 $('#oprule-entry-list')?.addEventListener('input',event=>{
   if(event.target.matches('[data-row-select]'))return; const row=event.target.closest('[data-record-path]'); if(!row)return;
   if(event.target.matches('[data-repeat-max]'))row.querySelector('[data-repeat-count]').disabled=event.target.checked;
@@ -2975,7 +3034,7 @@ $('#oprule-group-tabs')?.addEventListener('click',event=>{const tab=event.target
 $('#oprule-group-editor')?.addEventListener('input',opruleSyncGroupFromEditor);
 $('#oprule-group-editor')?.addEventListener('click',opruleQuickInterval);
 $('#oprule-copy-group')?.addEventListener('click',()=>{if(!OPR.draft)return;OPR.copiedGroup=opruleClone(OPR.draft.offset_distributions[OPR.activeGroup]);$('#oprule-paste-group').disabled=false;toast(`Offset group duplicated ${OPR.activeGroup+1}`);});
-$('#oprule-paste-group')?.addEventListener('click',()=>{if(!OPR.copiedGroup||!OPR.draft)return;const index=OPR.activeGroup,current=OPR.draft.offset_distributions[index],pasted=opruleClone(OPR.copiedGroup);if(index===0&&!pasted.duration_line_id)pasted.duration_line_id=current.duration_line_id;OPR.draft.offset_distributions[index]={...pasted,group_index:index,group_number:index+1};opruleSetDirty();opruleRenderGroupTabs();opruleRenderGroupEditor();});
+$('#oprule-paste-group')?.addEventListener('click',()=>{if(!OPR.copiedGroup||!OPR.draft)return;const index=OPR.activeGroup,current=OPR.draft.offset_distributions[index],pasted=opruleClone(OPR.copiedGroup);if(index===0&&!pasted.duration_line_id)pasted.duration_line_id=current.duration_line_id;OPR.draft.offset_distributions[index]={...pasted,group_index:index,group_number:index+1};opruleSetDirty();window.renderOrderDiff?.();opruleRenderGroupTabs();opruleRenderGroupEditor();});
 $('#oprule-reset')?.addEventListener('click',()=>{if(!OPR.original||!confirm("Discard all unsaved changes to this timetable?"))return;OPR.draft=opruleClone(OPR.original);OPR.activeGroup=0;opruleSetDirty(false);opruleRenderAll();window.workspaceDraftChanged?.();});
 $('#oprule-export')?.addEventListener('click',opruleExportPlan);
 $('#oprule-import')?.addEventListener('change',event=>opruleImportPlan(event.target.files?.[0]));

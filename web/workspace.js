@@ -7,13 +7,13 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const clock = value => {
     if(value == null) return '未知';
-    const n=Math.round(value), day=Math.floor(n/86400), sec=((n%86400)+86400)%86400;
-    return `${day?`第${day+1}天 `:''}${String(Math.floor(sec/3600)).padStart(2,'0')}:${String(Math.floor(sec%3600/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+    const n=Math.floor(value), day=Math.floor(n/86400), sec=((n%86400)+86400)%86400;
+    return `${day?`第${day+1}天 `:''}${String(Math.floor(sec/3600)).padStart(2,'0')}:${String(Math.floor(sec%3600/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}${value%1===.5?'.5':''}`;
   };
   const parseTime = id => {
     const text=$(id).value.trim(); if(!text)return null;
     if(!/^\d{1,2}:\d{2}(:\d{2})?$/.test(text))throw new Error('时间请填 HH:MM 或 HH:MM:SS');
-    const [h,m,s=0]=text.split(':').map(Number); if(h>48||m>59||s>59)throw new Error('时间范围无效'); return h*3600+m*60+s;
+    const [h,m,s=0]=text.split(':').map(Number); if(h*3600+m*60+s>172800||m>59||s>59)throw new Error('时间范围无效'); return h*3600+m*60+s;
   };
   const table = (headers,rows) => `<div class="ws-scroll"><table><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x??'未知')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const section=document.createElement('section'); section.id='view-workspace'; section.className='view';
@@ -30,13 +30,28 @@
       <label>首条客运指令时间<input id="ws-start" placeholder="05:30"></label><label>回库指令时间<input id="ws-depot-time" placeholder="00:30"></label><label>客运逐车偏移（秒）<input id="ws-interval" type="number" min="0.5" step="0.5" placeholder="保留原值"></label></div>
       <div id="ws-weekdays" hidden>${['一','二','三','四','五','六','日'].map((d,i)=>`<label><input type="checkbox" data-ws-day="${1<<i}">周${d}</label>`).join('')}</div>
       <p class="ws-notice">运营日决定指令何时开始，不会自动结束已有无限循环。若要周末停运，还需安排最后一个运营日之后的回库 / 结束接续，并检查游戏七天图。</p>
-      <p>请选择确认为车库的线路（选择后该车库指令改为 x1）：</p><div id="ws-depots" class="ws-depots"></div>
-      <p class="ws-muted">逐车偏移并非整段线路最终班距。多客运指令、堆积指令或车库共用偏移组时会阻止含糊的修改。</p>
+      <details id="ws-depot-list"><summary>确认车库线路 <span id="ws-depot-count"></span></summary>
+        <input type="search" id="ws-depot-filter" placeholder="搜索单站线路或 ID" aria-label="筛选车库候选">
+        <div id="ws-depots" class="ws-depots"></div></details>
+      <p class="ws-muted">逐车偏移并非整段线路最终班距。下方选项只适用于当前存档和本次预览。</p>
       <details><summary>高峰 / 平峰分段预设（可选）</summary><p>每个边界创建一条 Max 客运指令，分配独立偏移组，保留已有回库指令。只支持当前恰好一条客运指令的表。不会自动验证列车能否维持目标班距。</p><label><input id="ws-periods-enabled" type="checkbox">使用分时段，替代上方首班与逐车偏移输入</label><div class="ws-fields">${[['05:30','900'],['07:00','420'],['09:30','900'],['15:30','420'],['18:00','900']].map(([t,n],i)=>`<label>第 ${i+1} 段开始<input id="ws-period-time-${i}" value="${t}" aria-label="第 ${i+1} 段开始"><input id="ws-period-offset-${i}" type="number" min="0.5" step="0.5" value="${n}" aria-label="第 ${i+1} 段逐车偏移秒数"><small>第二框为逐车偏移秒数；清空开始时间则跳过</small></label>`).join('')}</div></details>
-      <div class="ws-tools"><button id="ws-preview" class="primary-button">预览勾选修改</button><button id="ws-apply" disabled>写入一个新存档</button><button id="ws-open-editor">打开所选表完整编排器</button></div><div id="ws-batch-result"></div>
+      <div class="ws-tools">
+        <label><input id="ws-once" type="checkbox">所选车库指令只执行一次</label>
+        <label><input id="ws-stacked" type="checkbox">同步子指令运营日</label>
+        <label><input id="ws-whole" type="checkbox">按整表调整共享偏移</label>
+        <label><input id="ws-split" type="checkbox">客运与车库共组时，将客运移到空闲组</label>
+        <label><input id="ws-skip" type="checkbox">跳过不适用的列表并显示原因</label>
+      </div>
+      <p class="ws-muted">整表模式要求勾选该表所有非空列表。单站及未知线路的偏移始终保留。</p>
+      <div id="ws-eligible" role="status"></div>
+      <div class="ws-tools"><button id="ws-autoselect">只选可修改项</button><button id="ws-family">补选同表列表</button><button id="ws-preview" class="primary-button">预览勾选修改</button><button id="ws-apply" disabled>写入一个新存档</button><button id="ws-open-editor">打开所选表完整编排器</button></div><div id="ws-batch-result"></div>
     </article>
     <article class="ws-panel" data-ws-panel="audit" hidden><h3>七天接续与车库计划</h3><p>核对当前所选导出后检查一周，包括周日至周一。下方容量由你确认，不从轨道数量猜测。</p>
-      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair">寻找兼容导出</button><button id="ws-audit" class="primary-button">检查全车队七天计划</button></div><div id="ws-pairs"></div><div id="ws-audit-result"></div></article>
+      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair">寻找兼容导出</button><button id="ws-audit" class="primary-button">检查全车队七天计划</button></div><div id="ws-pairs"></div>
+      <section id="ws-week" hidden><div class="ws-tools"><label>列车<select id="ws-train"></select></label>
+      <button id="ws-load-week">查看七天时间轴</button></div>
+      <div id="ws-week-body"></div></section>
+      <div id="ws-audit-result"></div></article>
     <article class="ws-panel" data-ws-panel="corridor" hidden><h3>共线入口协调器</h3><p>选择两条线路，再确认同方向相邻两站。相位基于共线入口；支线运行时间以秒填写。</p>
       <div class="ws-fields"><label>支线 A<select id="ws-line-a"></select></label><label>支线 B<select id="ws-line-b"></select></label><label>共同入口区间<select id="ws-segment"></select></label><label>A 始发至入口秒数<input id="ws-travel-a" type="number" value="0" min="0"></label><label>B 始发至入口秒数<input id="ws-travel-b" type="number" value="0" min="0"></label></div>
       <div class="ws-fields"><label>时段开始<input id="ws-window-start" value="07:00"></label><label>时段结束<input id="ws-window-end" value="09:30"></label><label>A 班距秒数<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B 班距秒数<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B 错开秒数<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
@@ -52,6 +67,40 @@
     <article class="ws-panel" data-ws-panel="tasks" hidden><h3>任务中心与分步验收</h3><p>存档写入串行保护；兼容导出检查最多使用两个进程，并对大存档降低并行数。写入期间不能强制取消。</p><button id="ws-tasks-refresh">刷新任务历史</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
   const status = (message,error=false) => {$('#ws-status').textContent=message; $('#ws-status').classList.toggle('error',error);};
+  let readinessTimer, checkRevision=0;
+  window.queueReadiness=()=>{
+    const panel=$('#ready-panel'), save=$('#save-select').value, version=++checkRevision;
+    clearTimeout(readinessTimer);
+    panel.hidden=!save;
+    if(!save)return;
+    panel.textContent='正在只读检查存档格式、轨道和排班…';
+    readinessTimer=setTimeout(async()=>{
+      try{
+        const r=await api('/api/readiness',{method:'POST',body:JSON.stringify({save}),timeoutMs:120000});
+        if(version!==checkRevision||save!==$('#save-select').value)return;
+        const t=r.timetable, v=r.game_version;
+        const ok=v.safe_to_write;
+        panel.innerHTML=`<strong>${esc(v.save_release||'未知')} · ${ok?'格式已验证':'仅限只读'}</strong>
+          <div class="ws-tools">
+          <button data-go="workspace" ${!t.count?'disabled':''}>线路工作台 · ${t.count||0} 个列表</button>
+          <button data-go="autotrack" ${!ok||r.track.error?'disabled':''}>自动铺轨 · ${r.track.count||0} 节点</button>
+          <button data-go="linestyle">图标编辑器</button>
+          <button data-go="refresh">重新检查</button></div>
+          <small>${t.error?esc(t.error):`堆积 ${t.stacked} · 共享 ${t.shared} · 异常 ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
+            ${r.track.error?esc(r.track.error):` · 蓝图节点 ${r.track.planned}${r.track.free_slots?` · 已保留轨道空槽 ${r.track.free_slots}`:''}`}</small>
+          <p>${esc(v.note)}</p>`;
+      }catch(e){if(version===checkRevision)panel.textContent=e.message;}
+    },450);
+  };
+  $('#ready-panel').onclick=e=>{
+    const view=e.target.dataset.go;if(!view)return;
+    if(view==='refresh')return window.queueReadiness();
+    document.querySelector(`[data-view="${view}"]`)?.click();
+    if(view==='workspace'&&!W.catalog)$('#ws-load').click();
+    if(view==='linestyle'&&$('#ic-studio').hidden)$('#ic-open').click();
+  };
+  $('#save-select').addEventListener('change',window.queueReadiness);
+  if(state.bootstrapReady)window.queueReadiness();
   function run(operation,payload={}) {
     if(state.taskActive) {toast('已有后台任务，请等它完成。',true);return;}
     status('正在后台处理，界面可以继续查看…');
@@ -60,10 +109,15 @@
   }
   function requireCatalog(){if(!W.catalog||W.catalog.save!==$('#save-select').value)throw new Error('存档已切换或尚未读取，请先读取所选存档。');}
   const guard = fn => async () => {try{await fn();}catch(e){status(e.message,true);toast(e.message,true);}};
-  function filtered(){const term=$('#ws-search').value.trim().toLowerCase();return (W.catalog?.groups||[]).filter(g=>($('#ws-templates').checked||g.kind==='timetable')&&JSON.stringify([g.schedule_name,g.group_name,opruleKey(g),g.entries.map(e=>e.line_name),g.trains]).toLowerCase().includes(term));}
+  function orderRows(group){
+    return group.entries.flatMap((entry,i)=>[{entry,location:String(i+1)},...(entry.stacked_entries||[]).map((child,j)=>({entry:child,location:`${i+1} ↳ ${j+1}`}))]);
+  }
+  const describeOrder=({entry:e,location})=>`${location} · ${clock(e.time_seconds)} ${e.line_name||e.line_id}`;
+  function filtered(){const term=$('#ws-search').value.trim().toLowerCase();return (W.catalog?.groups||[]).filter(g=>($('#ws-templates').checked||g.kind==='timetable')&&JSON.stringify([g.schedule_name,g.group_name,opruleKey(g),orderRows(g).map(({entry:e})=>[e.line_name,e.line_id,e.order_id]),g.trains]).toLowerCase().includes(term));}
   function renderCatalog(){
-    $('#ws-count').textContent=`已选 ${W.selected.size} 个指令列表`;
-    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?'线路模板':!g.editable?'空列表只读':g.order_list_count>1?'独立运营表 · 全表共享车辆':'独立运营表'} · ${g.trains.length} 列车 · ${g.entries.length} 条指令</small><span>${esc(g.entries.map(e=>`${clock(e.time_seconds)} ${e.line_name||e.line_id}`).join(' → '))}</span><details><summary>车辆与对象 ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||'没有分配车辆')}</p></details></div></label>`).join('')||'<p>没有匹配结果。试试线路名的一部分，或显示线路模板。</p>';
+    eligibility();
+    $('#ws-count').textContent=`已选 ${W.selected.size} / 100 个指令列表`;
+    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?'线路模板':!g.editable?'空列表只读':g.order_list_count>1?'独立运营表 · 全表共享车辆':'独立运营表'} · ${g.trains.length} 列车 · ${orderRows(g).length} 条指令</small><span>${esc(orderRows(g).map(describeOrder).join(' → '))}</span><details><summary>车辆与对象 ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||'没有分配车辆')}</p></details></div></label>`).join('')||'<p>没有匹配结果。试试线路名的一部分，或显示线路模板。</p>';
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
@@ -72,22 +126,147 @@
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`草稿保存失败：${e.message}`,true));
   },400);}
   async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
-    W.selected=new Set((value.selected||[]).filter(id=>W.catalog.groups.some(g=>opruleKey(g)===id&&g.editable&&g.kind==='timetable')));W.windows=value.windows||[];
-    for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
+    W.selected=new Set((value.selected||[]).slice(0,100).filter(id=>W.catalog.groups.some(g=>opruleKey(g)===id&&g.editable&&g.kind==='timetable')));W.windows=value.windows||[];
+    for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(['ws-once','ws-whole','ws-split','ws-stacked','ws-skip'].includes(id))continue;if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
     for(const [id,cap] of Object.entries(value.depots||{})){const check=$$('[data-ws-depot]').find(e=>e.dataset.wsDepot===id);if(check)check.checked=true;const field=$$('[data-ws-capacity]').find(e=>e.dataset.wsCapacity===id);if(field)field.value=cap;}
     $$('[data-ws-day]').forEach(e=>e.checked=(value.weekdays||[]).includes(e.dataset.wsDay));
-    updateSegments();renderWindows();renderCatalog();$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';if(value.last_output)acceptance(value.last_output);
+    showCapacities();updateSegments();renderWindows();renderCatalog();$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';if(value.last_output)acceptance(value.last_output);
   }
-  function depotValues(){const result={};$$('[data-ws-depot]:checked').forEach(e=>{const field=$$('[data-ws-capacity]').find(f=>f.dataset.wsCapacity===e.dataset.wsDepot);result[e.dataset.wsDepot]=Number(field?.value||0);});return result;}
-  function batchRequest(){requireCatalog();const day=$('#ws-days').value;return {fingerprint:W.catalog.fingerprint,selected:[...W.selected],preset:{days_mask:day==='custom'?$$('[data-ws-day]:checked').reduce((n,e)=>n+Number(e.dataset.wsDay),0):day?+day:null,service_start:parseTime('#ws-start'),depot_time:parseTime('#ws-depot-time'),interval:$('#ws-interval').value?+$('#ws-interval').value:null,depot_ids:Object.keys(depotValues()),periods:$('#ws-periods-enabled').checked?[0,1,2,3,4].filter(i=>$(`#ws-period-time-${i}`).value.trim()).map(i=>({start:parseTime(`#ws-period-time-${i}`),interval:+$(`#ws-period-offset-${i}`).value})):null}};}
+  function depotValues(){
+    const fields=new Map($$('[data-ws-capacity]').map(f=>[f.dataset.wsCapacity,Number(f.value||0)]));
+    return Object.fromEntries($$('[data-ws-depot]:checked').map(e=>[e.dataset.wsDepot,fields.get(e.dataset.wsDepot)||0]));
+  }
+  function filterDepots(){
+    const search=$('#ws-depot-filter').value.trim().toLowerCase();
+    for(const el of $$('[data-ws-depot]')){
+      el.parentNode.hidden=!`${el.parentNode.textContent} ${el.dataset.wsDepot}`.toLowerCase().includes(search);
+    }
+  }
+  function showCapacities(){
+    const selected=new Set(Object.keys(depotValues()));
+    for(const field of $$('[data-ws-capacity]'))field.parentNode.hidden=!selected.has(field.dataset.wsCapacity);
+    $('#ws-capacities').hidden=!selected.size;
+    $('#ws-depot-count').textContent=`(${selected.size} / ${$$('[data-ws-depot]').length})`;
+    filterDepots();
+  }
+  function batchRequest(){
+    requireCatalog();
+    const day=$('#ws-days').value;
+    const periods=$('#ws-periods-enabled').checked?[0,1,2,3,4]
+      .filter(i=>$(`#ws-period-time-${i}`).value.trim())
+      .map(i=>({start:parseTime(`#ws-period-time-${i}`),interval:+$(`#ws-period-offset-${i}`).value})):null;
+    if(periods){
+      if(!periods.length)throw new Error('请至少填写一个时段的开始时间');
+      if(periods.some((p,i)=>i&&p.start<=periods[i-1].start))throw new Error('时段边界必须递增且不能重复（次日时间使用 24:00–48:00）');
+    }
+    const interval=periods||!$('#ws-interval').value?null:+$('#ws-interval').value;
+    if([interval,...(periods||[]).map(p=>p.interval)].some(v=>v!=null&&!(v>=.5&&v<=86400&&Number.isInteger(v*2))))
+      throw new Error('逐车偏移须在 0.5–86400 秒之间，精确到 0.5 秒');
+    return {fingerprint:W.catalog.fingerprint,selected:[...W.selected],skip_ineligible:$('#ws-skip').checked,preset:{
+      depot_once:$('#ws-once').checked,include_stacked:$('#ws-stacked').checked,
+      whole_schedule:$('#ws-whole').checked,split_offsets:$('#ws-split').checked,
+      days_mask:day==='custom'?$$('[data-ws-day]:checked').reduce((n,e)=>n+Number(e.dataset.wsDay),0):day?+day:null,
+      service_start:periods?null:parseTime('#ws-start'),depot_time:parseTime('#ws-depot-time'),
+      interval,depot_ids:Object.keys(depotValues()),periods}};
+  }
+  function eligibility(){
+    const box=$('#ws-eligible');
+    if(!W.catalog){box.textContent='';return [];}
+    try{
+      const opt=batchRequest().preset, depots=new Set(opt.depot_ids);
+      const stops=new Map(W.catalog.lines.map(l=>[l.id,l.stop_count]));
+      const families=new Map(), reasons=new Map();
+      const eligible=W.catalog.groups.filter(g=>g.editable&&g.kind==='timetable');
+      for(const g of eligible){
+        if(!families.has(g.schedule_id))families.set(g.schedule_id,[]);
+        families.get(g.schedule_id).push(g);
+      }
+      const service=e=>!depots.has(e.line_id)&&stops.get(e.line_id)>1;
+      const allowed=[];
+      for(const family of families.values()){
+        const rows=family.flatMap(g=>orderRows(g).map(r=>r.entry));
+        const used=new Set(rows.map(e=>e.offset_group_index));
+        const protectedGroups=new Set(rows.filter(e=>!service(e)).map(e=>e.offset_group_index));
+        const conflicts=new Set(rows.filter(e=>service(e)&&protectedGroups.has(e.offset_group_index)).map(e=>e.offset_group_index));
+        const familyReasons=new Map();
+        for(const g of family){
+          const entries=orderRows(g).map(r=>r.entry);
+          const n=entries.filter(service).length, d=entries.filter(e=>depots.has(e.line_id)).length;
+          const stacked=entries.length>g.entries.length;
+          let reason='';
+          if(opt.periods&&(g.order_list_count>1||stacked||n!==1||!d||opt.periods.length>10-protectedGroups.size||entries.length+opt.periods.length-1>32))reason='不符合分时段条件';
+          else if(opt.days_mask===0)reason='请勾选至少一个运营日';
+          else if(opt.days_mask&&stacked&&!opt.include_stacked)reason='未确认子指令';
+          else if(!opt.periods&&opt.service_start!=null&&n!==1)reason='客运指令不唯一';
+          else if(opt.depot_time!=null&&d!==1)reason='回库指令不唯一';
+          else if(!opt.periods&&opt.interval!=null){
+            if(!n)reason='没有可识别的客运指令';
+            else if(g.order_list_count>1&&!opt.whole_schedule)reason='未确认整表';
+            else if(conflicts.size&&!opt.split_offsets)reason='客运与车库共组';
+            else if(conflicts.size>10-used.size)reason='没有足够的空闲偏移组';
+          }else if(!opt.periods&&!(d&&opt.depot_once)&&!opt.days_mask&&opt.service_start==null&&opt.depot_time==null)reason='未指定修改项';
+          if(reason)familyReasons.set(g,reason);
+        }
+        for(const g of family){
+          const reason=familyReasons.get(g)||(opt.interval!=null&&familyReasons.size?'同表其他列表受限':'');
+          if(reason)reasons.set(g,reason);else allowed.push(g);
+        }
+      }
+      const visible=new Set(filtered()), list=allowed.filter(g=>visible.has(g));
+      const blocked=[...reasons].filter(([g])=>visible.has(g)||W.selected.has(opruleKey(g)));
+      const incomplete=opt.interval!=null&&[...families.values()].filter(f=>f.some(g=>W.selected.has(opruleKey(g)))&&f.some(g=>!W.selected.has(opruleKey(g)))).length;
+      box.innerHTML=`<details><summary>已选 ${W.selected.size} / 100 · 筛选范围内可改 ${list.length} · 受限 ${blocked.length}${incomplete?` · 需补选 ${incomplete} 张表`:''}</summary>${blocked.length?table(['列表','原因'],blocked.map(([g,r])=>[opruleLabel(g),r])):''}</details>`;
+      return list;
+    }catch(e){box.textContent=e.message;return [];}
+  }
+  function selectGroups(groups,replace=false){
+    const next=new Set(replace?[]:W.selected);
+    let overflow=0;
+    for(const g of groups){
+      if(!g.editable||g.kind!=='timetable'||next.has(opruleKey(g)))continue;
+      if(next.size>=100){overflow++;continue;}
+      next.add(opruleKey(g));
+    }
+    W.selected=next;
+    invalidate();renderCatalog();saveProject();
+    if(overflow)status(`本批最多选择 100 项，另有 ${overflow} 项未选，请分批处理`,true);
+  }
+  $('#ws-family').onclick=guard(()=>{
+    requireCatalog();
+    const ids=new Set(W.catalog.groups.filter(g=>W.selected.has(opruleKey(g))).map(g=>g.schedule_id));
+    selectGroups(W.catalog.groups.filter(g=>ids.has(g.schedule_id)));
+  });
+  $('#ws-autoselect').onclick=guard(()=>{
+    requireCatalog();
+    const list=eligibility(), opt=batchRequest().preset;
+    if(opt.interval==null||opt.periods)return selectGroups(list,true);
+    const ids=new Set(list.map(g=>g.schedule_id)), selected=[];
+    for(const id of ids){
+      const family=W.catalog.groups.filter(g=>g.schedule_id===id&&g.kind==='timetable'&&g.editable);
+      if(selected.length+family.length<=100)selected.push(...family);
+    }
+    if(selected.some(g=>!list.includes(g))&&!confirm('共享偏移需要同时勾选筛选范围外的同表列表，继续吗？'))return;
+    selectGroups(selected,true);
+    if(selected.length<list.length)status('本批仅选择能完整容纳的表，请分批处理',true);
+  });
   function invalidate(){W.revision++;W.preview=null;W.batchPayload=null;$('#ws-apply').disabled=true;}
   function previewIsCurrent(context) {
     return !!context && context.revision===W.revision && context.save===$('#save-select').value;
   }
-  section.addEventListener('change',e=>{if(e.target.matches('[data-ws-group]')){e.target.checked?W.selected.add(e.target.dataset.wsGroup):W.selected.delete(e.target.dataset.wsGroup);renderCatalog();}invalidate();saveProject();});
-  section.addEventListener('input',e=>{if(e.target.id==='ws-search')renderCatalog(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
+  section.addEventListener('change',e=>{
+    if(e.target.id==='ws-depot-filter')return;
+    if(e.target.matches('[data-ws-depot]')){resetWeek();showCapacities();}
+    if(e.target.matches('[data-ws-capacity]'))resetWeek();
+    if(e.target.matches('[data-ws-group]')){
+      if(e.target.checked&&W.selected.size>=100){e.target.checked=false;return status('本批最多选择 100 项',true);}
+      e.target.checked?W.selected.add(e.target.dataset.wsGroup):W.selected.delete(e.target.dataset.wsGroup);
+      $('#ws-count').textContent=`已选 ${W.selected.size} / 100 个指令列表`;
+    }
+    eligibility();invalidate();saveProject();
+  });
+  section.addEventListener('input',e=>{if(e.target.id==='ws-depot-filter')return filterDepots();if(e.target.id==='ws-search')renderCatalog();else if(e.target.closest('[data-ws-panel="batch"]'))eligibility(); if(e.target.id!=='ws-log'){invalidate();saveProject();}});
   $('#ws-load').onclick=()=>run('catalog');$('#ws-templates').onchange=renderCatalog;
-  $('#ws-select-visible').onclick=()=>{filtered().filter(g=>g.kind==='timetable'&&g.editable).forEach(g=>W.selected.add(opruleKey(g)));invalidate();renderCatalog();saveProject();};
+  $('#ws-select-visible').onclick=()=>selectGroups(filtered());
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};
   $('#ws-days').onchange=()=>{$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';};
   $$('[data-ws-tab]').forEach(b=>b.onclick=()=>{$$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==b.dataset.wsTab);$$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t===b));if(b.dataset.wsTab==='tasks'||b.dataset.wsTab==='accounting')files();});
@@ -95,7 +274,44 @@
   $('#ws-apply').onclick=guard(()=>{if(!W.preview||!previewIsCurrent(W.previewContext)||JSON.stringify(batchRequest())!==JSON.stringify(W.batchPayload)){invalidate();throw new Error('参数或存档已改变，请重新预览。');}if(confirm(`将修改 ${W.preview.changes.length} 个指令列表，并生成一个新存档。继续？`))run('batch',{...W.batchPayload,apply:true,preview_hash:W.preview.preview_hash,output:outputPath('Workspace')});});
   $('#ws-open-editor').onclick=guard(()=>{requireCatalog();if(W.selected.size!==1)throw new Error('请只勾选一张表打开编排器。');renderOperatingRules({save:W.catalog.save,groups:W.catalog.groups,lines:W.catalog.lines,fingerprint:W.catalog.fingerprint});const id=[...W.selected][0];$('#oprule-schedule').value=id;opruleLoadGroup(W.catalog.groups.find(g=>opruleKey(g)===id));switchView('timetable');$('#oprule-editor').scrollIntoView({behavior:'smooth'});});
   $('#ws-pair').onclick=()=>run('pair');
-  $('#ws-audit').onclick=guard(()=>{requireCatalog();run('audit',{export:$('#export-select').value,depots:depotValues()});});
+  $('#ws-audit').onclick=guard(()=>{
+    requireCatalog();
+    const depots=depotValues();
+    if(Object.values(depots).some(n=>!Number.isInteger(n)||n<1||n>10000))throw Error('车库容量需为 1–10000');
+    run('audit',{export:$('#export-select').value,depots,summarize_issues:true});
+  });
+  function resetWeek(){
+    $('#ws-week').hidden=true;
+    $('#ws-week-body').replaceChildren();$('#ws-audit-result').replaceChildren();W.auditSource=null;
+  }
+  $('#export-select').addEventListener('change',resetWeek);
+  $('#save-select').addEventListener('change',resetWeek);
+  $('#ws-train').onchange=()=>$('#ws-week-body').replaceChildren();
+  $('#ws-load-week').onclick=guard(()=>{
+    const source=W.auditSource;
+    if(!source||source.export!==$('#export-select').value)throw new Error('文件已改变，请重新检查');
+    run('timeline',{...source,train:$('#ws-train').value});
+  });
+  function renderWeek(r){
+    if(!W.auditSource||r.train!==$('#ws-train').value)return;
+    const labels={service:'运营',depot:'回库',turn:'同站接续 / 可能折返',idle:'库内待机',unknown:'异站或未知',overlap:'重叠'};
+    const bars=Array.from({length:7},()=>[]),rows=[];
+    for(const event of r.events){
+      const {start,end,kind,name}=event, title=`${labels[kind]} · ${name} · ${clock(start)} – ${clock(end)}`;
+      rows.push([labels[kind],name,clock(start),clock(end)]);
+      for(let pos=start;pos<Math.min(end,start+604800);){
+        const day=Math.floor(pos/86400), stop=Math.min(end,(day+1)*86400);
+        bars[(day%7+7)%7].push(`<span class="run-${kind}" title="${esc(title)}" style="left:${(pos-day*86400)/864}%;width:${(stop-pos)/864}%"></span>`);
+        pos=stop;
+      }
+    }
+    $('#ws-week-body').innerHTML=`<p>按导出计划显示。同站间隙可能包含折返或等待，库内待机按已确认车库推算。</p>
+      <div class="run-key">${Object.entries(labels).map(([k,label])=>`<span><i class="run-${k}"></i>${label}</span>`).join('')}</div>
+      <div class="run-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      ${bars.map((b,i)=>`<div class="run-day"><b>${OPR_DAYS[i][0]}</b><div>${b.join('')}</div></div>`).join('')}
+      <details><summary>区间明细 · ${rows.length}</summary>${table(['状态','线路','开始','结束'],rows)}</details>`;
+    $('#ws-week').scrollIntoView({block:'center'});
+  }
   function updateSegments(){
     const a=W.catalog?.lines.find(l=>l.id===$('#ws-line-a').value),b=W.catalog?.lines.find(l=>l.id===$('#ws-line-b').value);const saved=$('#ws-segment').value;
     const edges=l=>(l?.selectors||[]).filter(s=>s.station_id).sort((a,b)=>a.route_index-b.route_index).flatMap((s,i,arr)=>i<arr.length-1?[{ids:[s.station_id,arr[i+1].station_id],name:`${s.station_name} → ${arr[i+1].station_name}`}]:[]);
@@ -125,17 +341,46 @@
   async function diag(install){const r=await send('/api/workspace/diagnostic',{install});$('#ws-diag-state').textContent=`${r.path||''} ${r.installed||r.path?'模组文件已安装':'未安装'}；游戏内启用状态未知。请按上方步骤操作。`;}
   $('#ws-diag-status').onclick=guard(()=>diag(false));$('#ws-diag-install').onclick=guard(()=>{if(confirm('安装只读诊断预览模组？不会自动启用或覆盖已有不同文件。'))return diag(true);});
   $('#ws-log-parse').onclick=guard(async()=>{if($('#ws-log').value.length>500000)throw new Error('日志过长，请粘贴最近 500 KB 以内内容。');const r=await send('/api/workspace/log',{text:$('#ws-log').value});const labels={UNASSIGNED:'未分配班次',ASSIGNED:'已分配班次',TIMED_STOP:'计时停站',SIGNAL_WAIT:'等待信号'};$('#ws-log-result').innerHTML=`<p>${esc(r.scope)} 共 ${r.total} 条。</p>`+table(['状态','列车 / 信号'],r.records.map(e=>[labels[e.event]||e.event,e.detail]));});
+  function orderDiff(before,after){
+    const lines=new Map((OPR.lines||[]).map(l=>[l.id,l.name]));
+    const original=new Map(orderRows(before).map(row=>[row.entry.order_id,row]));
+    const changes=[];
+    const describe=e=>[
+      e.line_name||lines.get(e.line_id)||e.line_id, e.line_id, clock(e.time_seconds), opruleDayText(e.days_mask),
+      e.offset_group_index+1,e.repeat_is_max?'∞':e.repeat_count,e.continue_into_next?'✓':'–',
+      e.timing_event,e.enter_selector,e.exit_selector,e.timing_selector,e.timing_loop_bias
+    ];
+    const fields=['线路','Line ID','时间','运营日','偏移组','重复','接续','校时','Enter','Exit','Timing','Loop'];
+    for(const {location,entry:e} of orderRows(after)){
+      const old=original.get(e.order_id), values=describe(e), prior=old?describe(old.entry):[];
+      const name=`${location} · ${values[0]} · #${e.order_id??'+'}`;
+      if(old&&old.location!==location)changes.push([name,'位置',old.location,location]);
+      values.forEach((v,i)=>{if(!old||prior[i]!==v)changes.push([name,fields[i],prior[i]??'–',v]);});
+    }
+    const keys=['mode','fixed_interval_seconds','manual_duration_seconds','duration_line_id'];
+    const labels=['分布方式','固定间隔（秒）','手动总时长（秒）','来源线路'];
+    after.offset_distributions.forEach((g,i)=>{
+      const old=before.offset_distributions[i];
+      const affected=orderRows(after).filter(({entry})=>entry.offset_group_index===i).map(describeOrder).join(' / ');
+      keys.forEach((key,k)=>{if(g[key]!==old[key])changes.push([`组 ${i+1} · ${affected}`,labels[k],old[key]??'–',g[key]??'–']);});
+    });
+    return changes.length?table(['指令','字段','原值','新值'],changes):'未修改';
+  }
+  window.renderOrderDiff=()=>{
+    if(!OPR.draft||!OPR.original)return;
+    $('#oprule-diff-body').innerHTML=orderDiff(OPR.original,OPR.draft);
+  };
   window.workspaceFailure=message=>status(message,true);
   window.workspaceResult=async (r,context)=>{
     W.results[r.operation]=r;status('已完成。'+(r.scope||''));
     if(r.operation==='catalog'){
-      W.catalog=r;invalidate();const c=r.counts;$('#ws-source').textContent=`${r.save} · ${r.game_version?.save_release||'未知版本'} · ${c.timetables} 张独立运营表 / ${c.templates} 个线路模板 / ${c.trains} 列车（内部对象 ${c.objects}）`;
+      W.catalog=r;resetWeek();invalidate();const c=r.counts;$('#ws-source').textContent=`${r.save} · ${r.game_version?.save_release||'未知版本'} · ${c.timetables} 张独立运营表 / ${c.templates} 个线路模板 / ${c.trains} 列车（内部对象 ${c.objects}）`;
       const depots=r.lines.filter(l=>l.stop_count===1);$('#ws-depots').innerHTML=depots.map(l=>`<label><input type="checkbox" data-ws-depot="${esc(l.id)}">${esc(l.name)} <small>单站候选，请确认</small></label>`).join('')||'没有单站车库候选。';
-      $('#ws-capacities').innerHTML=depots.map(l=>`<label>${esc(l.name)} 容量<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="请填写；需在批量页勾选此车库"></label>`).join('');
+      $('#ws-capacities').innerHTML=depots.map(l=>`<label>${esc(l.name)} 容量<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="1–10000"></label>`).join('');
       const opts=r.lines.filter(l=>l.stop_count>1).map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');$('#ws-line-a').innerHTML=opts;$('#ws-line-b').innerHTML=opts;$('#ws-line-b').selectedIndex=Math.min(1,$('#ws-line-b').options.length-1);await restoreProject();await files();
     }else if(r.operation==='pair'){
       $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} 个工作进程</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.matched?'结构兼容':esc(p.reason)} ${p.matched?`<button data-ws-use-export="${i}">选用</button>`:''}</div>`).join('');
-      $$('[data-ws-use-export]').forEach(b=>b.onclick=()=>{const p=r.pairs[+b.dataset.wsUseExport].path;const el=$('#export-select');if(![...el.options].some(o=>o.value===p))el.add(new Option(p.split(/[\\/]/).pop(),p));el.value=p;status('已选择兼容导出；执行前仍将再次核对。');});
+      $$('[data-ws-use-export]').forEach(b=>b.onclick=()=>{const p=r.pairs[+b.dataset.wsUseExport].path;const el=$('#export-select');if(![...el.options].some(o=>o.value===p))el.add(new Option(p.split(/[\\/]/).pop(),p));el.value=p;el.dispatchEvent(new Event('change'));status('已选择兼容导出；执行前仍将再次核对。');});
     }else if(r.operation==='batch'){
       if(r.preview&&!previewIsCurrent(context)){
         invalidate();status('预览期间参数或存档已改变，旧结果已作废；请重新预览。',true);
@@ -143,11 +388,21 @@
       }
       W.previewContext=context;W.batchPayload=r.preview?context.payload:null;
       W.preview=r.preview&&!r.no_changes?r:null;$('#ws-apply').disabled=!W.preview;
+      const excluded=r.skipped?.length?table(['跳过的列表','原因'],r.skipped.map(g=>[g.name,g.reason])):'';
       const skipped=r.unchanged?.length?'<p>已符合预设，跳过 '+r.unchanged.length+' 个指令列表 · '+r.unchanged.map(g=>esc(g.name)).join(' / ')+'</p>':'';
-      $('#ws-batch-result').innerHTML=`<h4>${r.preview?'修改预览 · 尚未写入':'新存档已写入并反读校验'}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+skipped+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(['指令','原时间 / 星期','新时间 / 星期','新重复'],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:'新增',`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(['偏移组','原模式 / 秒','新模式 / 秒'],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
+      $('#ws-batch-result').innerHTML=`<h4>${r.preview?'修改预览 · 尚未写入':'新存档已写入并反读校验'}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+excluded+skipped+r.changes.map(c=>`<details ${r.changes.length<5?'open':''}><summary>${esc(c.name)} · ${c.empty_sibling?'空列表共享设置 · ':''}${c.fields}</summary>${orderDiff(c.before,c.after)}</details>`).join('');
       if(!r.preview){acceptance(r);await send('/api/workspace/state',{key:`workspace:${r.input_save}`,patch:{last_output:{output_save:r.output_save,output_file_sha256:r.output_file_sha256}}});await refreshFileLists();await files();}
+    }else if(r.operation==='timeline'){
+      if(context.payload.export===$('#export-select').value&&context.payload.fingerprint===W.auditSource?.fingerprint&&context.payload.export_fingerprint===W.auditSource?.export_fingerprint)renderWeek(r);
     }else if(r.operation==='audit'){
-      $('#ws-audit-result').innerHTML=`<p>${esc(r.scope)}</p><h4>${r.coverage.length} 列车 · ${r.issues.filter(i=>i.status==='error').length} 个时间错误 · ${r.issues.filter(i=>i.status==='unknown').length} 项待确认</h4><p>没有可读计划：${r.without_plan?.length||0} 列车；未访问所选车库：${r.without_depot?.length||0} 列车（不等于一定没有其他车库）。</p>`+table(['列车','问题','时间','时间差（秒）'],r.issues.slice(0,500).map(i=>[i.train,i.problem,clock(i.time),i.seconds]))+`<p>最多展示 500 个问题。</p><details><summary>七天覆盖明细</summary>${table(['列车','出现计划的星期','计划段数'],r.coverage.map(c=>[c.train,c.days.map(d=>['一','二','三','四','五','六','日'][d]).join('、'),c.runs]))}</details>`+r.depots.map(d=>`<h4>${esc(W.catalog?.lines.find(l=>l.id===d.line)?.name||d.line)} · 计划峰值 ${d.planned_peak??'未知'} / 容量 ${d.capacity} · ${d.over_capacity==null?'缺少车库记录':d.over_capacity?'超容量':'未发现计划超容量'}</h4><p>一周占用区间（周一 → 周日，前 60 段）：</p><div class="ws-occupancy">${d.intervals.slice(0,60).map(([s,e,tid])=>`<div><small>${esc(tid)}</small><span><i style="left:${s/6048}%;width:${Math.max(.1,(e-s)/6048)}%" title="${esc(clock(s)+' → '+clock(e))}"></i></span></div>`).join('')}</div>${table(['时间','计划占用'],d.timeline.slice(0,200).map(t=>[clock(t.time),t.occupied]))}`).join('');
+      resetWeek();
+      if(context.payload.export!==$('#export-select').value||JSON.stringify(context.payload.depots)!==JSON.stringify(depotValues()))
+        return status('文件已改变，请重新检查',true);
+      W.auditSource={export:context.payload.export,depots:context.payload.depots,fingerprint:r.fingerprint,export_fingerprint:r.export_fingerprint};
+      const names=new Map(W.catalog?.groups.flatMap(g=>g.trains.map(t=>[t.id,t.name]))||[]);
+      $('#ws-train').replaceChildren(...r.coverage.map(t=>new Option(`${names.get(t.train)||''} · ${t.train}`,t.train)));
+      $('#ws-week').hidden=!r.coverage.length;
+      $('#ws-audit-result').innerHTML=`<p>${esc(r.scope)}</p><h4>${r.coverage.length} 列车 · ${r.issue_counts?.error??r.issues.filter(i=>i.status==='error').length} 个时间错误 · ${r.issue_counts?.unknown??r.issues.filter(i=>i.status==='unknown').length} 项待确认</h4><p>没有可读计划：${r.without_plan?.length||0} 列车；未访问所选车库：${r.without_depot?.length||0} 列车（不等于一定没有其他车库）。</p>`+table(['列车','问题','时间','时间差（秒）'],r.issues.slice(0,500).map(i=>[i.train,i.problem,clock(i.time),i.seconds]))+`<p>最多展示 500 个问题。</p><details><summary>七天覆盖明细</summary>${table(['列车','出现计划的星期','计划段数'],r.coverage.map(c=>[c.train,c.days.map(d=>['一','二','三','四','五','六','日'][d]).join('、'),c.runs]))}</details>`+r.depots.map(d=>`<h4>${esc(W.catalog?.lines.find(l=>l.id===d.line)?.name||d.line)} · 计划峰值 ${d.planned_peak??'未知'} / 容量 ${d.capacity} · ${d.over_capacity==null?'缺少车库记录':d.over_capacity?'超容量':'未发现计划超容量'}</h4><p>一周占用区间（周一 → 周日，前 60 段）：</p><div class="ws-occupancy">${d.intervals.slice(0,60).map(([s,e,tid])=>`<div><small>${esc(tid)}</small><span><i style="left:${s/6048}%;width:${Math.max(.1,(e-s)/6048)}%" title="${esc(clock(s)+' → '+clock(e))}"></i></span></div>`).join('')}</div>${table(['时间','计划占用'],d.timeline.slice(0,200).map(t=>[clock(t.time),t.occupied]))}`).join('');
     }else if(r.operation==='corridor'){
       $('#ws-corridor-result').innerHTML=`<p>${esc(r.scope)} 共 ${r.events.length} 班，前 300 班如下。</p>`+table(['线路','入口时间','始发时间','与前班间隔 / 秒'],r.events.slice(0,300).map(e=>[W.catalog?.lines.find(l=>l.id===e.line)?.name||e.line,clock(e.entry_time),clock(e.origin_departure),e.gap]));$('#ws-download-corridor').disabled=false;
     }else if(r.operation==='accounting'){
@@ -208,12 +463,14 @@
       $('#ws-draft-state').textContent='已恢复此存档、此表的草稿';
     }catch(e){status('草稿恢复失败：'+e.message,true);}
   };
-  function undo(redo){const source=redo?W.redo:W.undo,target=redo?W.undo:W.redo;if(!source.length)return;target.push(clone(OPR.draft));OPR.draft=source.pop();W.draft=clone(OPR.draft);W.restoring=true;opruleSetDirty(true);opruleRenderAll();W.restoring=false;persistDraft();}
+  function undo(redo){const source=redo?W.redo:W.undo,target=redo?W.undo:W.redo;if(!source.length)return;target.push(clone(OPR.draft));OPR.draft=source.pop();W.draft=clone(OPR.draft);W.restoring=true;try{opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();}finally{W.restoring=false;}persistDraft();}
   $('#ws-undo').onclick=()=>undo(false);$('#ws-redo').onclick=()=>undo(true);
   $('#save-select').addEventListener('change',()=>{
+    for(const id of ['ws-once','ws-whole','ws-split','ws-stacked','ws-skip'])document.getElementById(id).checked=false;
     clearTimeout(projectTimer);invalidate();W.catalog=null;W.selected.clear();W.results={};W.undo=[];W.redo=[];W.draft=null;
     $('#ws-download-corridor').disabled=true;
     for(const id of ['#ws-source','#ws-batch-result','#ws-pairs','#ws-depots','#ws-capacities','#ws-line-a','#ws-line-b','#ws-corridor-result','#ws-acceptance','#ws-audit-result'])$(id).textContent='';
+    $('#ws-depot-count').textContent='';$('#ws-depot-filter').value='';$('#ws-depot-list').open=false;
     renderCatalog();status('存档已切换，请重新读取线路工作台。');});
   window.restoreWorkspaceSelection=async()=>{try{const {value}=await send('/api/workspace/state',{key:'last-selection'});if(W.selectionTouched)return;for(const [id,key] of [['save-select','save'],['export-select','export']]){const el=document.getElementById(id);if(value[key]&&[...el.options].some(o=>o.value===value[key]))el.value=value[key];}refreshOutputNames();}catch(e){status(`选择状态恢复失败：${e.message}`,true);}};
   ['#save-select','#export-select'].forEach(id=>$(id).addEventListener('change',()=>{W.selectionTouched=true;send('/api/workspace/state',{key:'last-selection',patch:{save:$('#save-select').value,export:$('#export-select').value}}).catch(e=>status(e.message,true));}));

@@ -32,6 +32,10 @@ the JPG cover and copy the description. From the game’s main menu, open
 **Options → Use Mod Uploader** and select the installed local pack.
 Check Workshop icon references before sharing your save.
 
+Select icons before renaming, replacing exact colors or applying a badge style.
+Sorting and reversing apply to the whole pack. New packs share a single local
+draft. A saved pack draft can be restored on the matching pack revision.
+
 Select lines and click a local or Workshop icon or **Use default**. Repeat for
 other lines. **Pending icons** keeps the assignments across filters. You can
 remove individual assignments or undo a batch. Tag edits apply only to checked
@@ -52,6 +56,15 @@ Drafts and undo are local; they are not game writes.
 
 An operating day starts an order; it does not terminate an infinite loop. Explicitly
 plan the final return or ending connection when stopping service on weekends.
+
+Batch selection is limited to 100 lists. Include stacked orders when changing
+their operating days. Select all nonempty sibling lists before changing shared
+offsets. Confirming a depot preserves its repeat count unless you explicitly
+request a single run. Check every changed field and skipped list before writing.
+
+Run the seven-day audit with a matching export and select a train to view its
+planned runs. Same-station gaps may indicate a turnback or waiting. Idle time
+is inferred from confirmed depot lines. Review inter-station gaps in game.
 
 ## Depots
 
@@ -78,6 +91,11 @@ Set ground, bridge and tunnel track types separately. Avoidance can raise or low
 new blueprint sections around water, roads and player facilities. Station-center
 protection circles approximate the area, not its building outline. Layers are not
 terrain elevations. Check gradients and clearances in game.
+
+The map highlights crossings, reversals and occupied levels. Review any
+endpoint adjustment and overlap separately. Copy one section to edit its
+coordinates and preview it as a custom route. Recheck structures and stops
+because only the centerline coordinates are copied.
 
 Preview every section. Partial generation requires explicit confirmation and leaves
 failed sections empty. Removing a stop is different: it changes adjacency and needs
@@ -121,5 +139,4 @@ Run `Diagnostics.exe` if startup fails. Read the report and
 `%LOCALAPPDATA%/NIMBY_Timetable_Toolkit/logs/startup.log`. Redact private paths before
 sharing. A passing runtime self-test does not certify in-game operation.
 
-Stable updates exclude prereleases. 3D is not part of this version; 2.0.0 beta will
-have separate release notes and verification requirements.
+Stable updates exclude prereleases. 3D features are being developed separately.

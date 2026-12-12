@@ -7,7 +7,7 @@ Windows 10/11 x64 portable release
 2. Run NIMBYToolkit.exe. Keep the runtime and web folders beside it.
 3. No separate Python or Node.js installation is needed.
 4. The toolkit follows your system display language. Chinese uses 简体中文, with English as the fallback. Change the setting in the header.
-5. Choose your game save in Overview & health, then Run health check.
+5. Choose your save in Overview & health and wait for the automatic checks.
 
 Changes create a NEW save. Load and check it in NIMBY Rails before deciding to
 use it. Never replace your main save before checking.
@@ -34,5 +34,4 @@ Station names, line names, file paths and game data are never translated.
 Tutorials: open Tutorials in the app, or docs/USER_GUIDE.md.
 中文说明：先看这里.txt / README.zh-CN.md。
 
-3D is not included. 2.0.0 beta is coming soon; details will be announced separately.
-Nothing is installed by this announcement.
+3D features are being developed separately and are not included in this release.

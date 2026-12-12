@@ -2,6 +2,20 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.0.0](docs/RELEASE_2.0.0.txt)
+
+- 修复删除轨道后，合法空槽导致体检、自动铺轨和补写站名误报“对象表 ID 类型不匹配”的问题。新增蓝图保留旧槽位和原有编号。
+- 选择存档后自动检查版本、轨道与运营列表。工作台可搜索堆积指令，显示跳过原因，逐字段比较修改前后数据。
+- 每批最多 100 个列表。可确认整表调整共享偏移，并将客运移到空闲组，保留车库偏移。回库重复次数单独设置。
+- 新增七天列车计划时间轴，修正跨周时分倒序误报。导入失败时保留原草稿。
+- 双轨预览可定位折返、自交、设施冲突及长距离重叠。可修改坐标、撤销、重做和导出 GeoJSON。
+- 图标支持批量改名、排序、套用样式、替换颜色及恢复本地草稿。修复部分深色徽标重新打开后无法编辑的问题。
+
+- Track slots left empty after deletion are preserved. These slots no longer block the overview, station naming or automatic track laying.
+- The overview checks compatibility automatically. Batch edits support stacked orders, explicit shared-offset changes, skip reasons and field-by-field comparisons.
+- A seven-day train timeline handles Sunday rollover. Failed imports preserve the current timetable draft.
+- Inspect track conflicts, adjust the path and export GeoJSON. Edit badges in bulk and recover local drafts.
+
 ## [v1.9.5](docs/RELEASE_1.9.5.txt)
 
 - **新增** 导入图片、设计文字徽标或按线路批量制作图标，支持本地图标包安装、ZIP 下载和启用后批量分配。

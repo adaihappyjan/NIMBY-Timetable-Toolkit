@@ -8,7 +8,9 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 
 1. Download the **portable ZIP** for Windows 10/11 x64 from [Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases/latest).
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
-3. Select a save in **Overview & health** and run a health check. No JSON export is needed.
+3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
+
+See the [v2.0.0 release notes](docs/RELEASE_2.0.0.txt) for batch scheduling, weekly plans, route checks and icon editing.
 
 **Edits create a new save.** Keep a backup and check dispatch, depot access and track connections in game. The source build supports [1.20.4](docs/COMPATIBILITY_1.20.4.md) and [1.19.10](docs/COMPATIBILITY_1.19.10.md) saves. Other formats are read-only.
 

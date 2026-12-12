@@ -17,3 +17,10 @@
 #view-autotrack .at-leg p { margin:8px 0; }
 #view-autotrack .at-leg button { margin:4px 10px 4px 0; }
 @media(max-width:850px) { #view-autotrack .form-grid { grid-template-columns:1fr; } }
+
+#at-geometry { margin:18px 0; padding:14px; border:1px solid var(--line); border-radius:10px }
+#at-points { width:100%; margin-top:14px; font:14px/1.6 Consolas,monospace }
+#at-map line { cursor:crosshair }
+#at-map line:hover { stroke:#fff; stroke-width:7 }
+#at-overlap-wrap { padding:12px; color:#ffdf38 }
+#at-leg-choice { max-width:100% }

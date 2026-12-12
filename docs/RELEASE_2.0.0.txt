@@ -1,0 +1,27 @@
+NIMBY Timetable Toolkit v2.0.0
+
+### 简体中文
+
+本版修复了删除轨道后误报“对象表 ID 类型不匹配”的问题，更新了批量排班、七天计划、铺轨预览和图标编辑。3D 功能仍在独立开发。
+
+完整解压后运行 NIMBYToolkit.exe。请保留原档，在游戏中单独加载输出副本。
+
+1. 总览会检查当前存档版本、轨道节点和时刻表结构。已删除轨道留下的合法空槽会原样保留，自动铺轨和补写站名可继续使用。
+2. 在线路工作台填写要改的字段，按条件选择列表，每批最多 100 项。对堆积指令修改运营日，需要勾选同步子指令。整表共享设置也会列出受影响的空列表。
+3. 单站线路只作为车库候选。选择车库后，如需将已有回库指令改为 x1，另勾选“所选车库指令只执行一次”。客运与车库共组时，可把客运移至空闲组。
+4. 在游戏里暂停并保存，导出同一时点的 Timetable Export。检查七天计划后选择列车，查看运营、可能折返、回库和待机。异站接续需核实空驶时间。
+5. 铺轨预览可定位同层交叉、折返和玩家设施冲突。请逐项核对端点调整和长距离重叠。修改坐标后点“使用坐标并预览”。进入游戏后仍需接轨、检查坡度并布置信号。
+6. 图标包支持批量改名、排序、套用样式、替换颜色及草稿恢复。时刻表、图标分配和坐标编辑分别保留撤销记录。撤销只影响编辑内容，已生成的文件保持不变。
+
+### English
+
+This release fixes a false object ID type mismatch after deleting tracks. It also updates batch scheduling, weekly plans, track previews and icon editing. 3D features are in separate development.
+
+Extract the whole archive and run NIMBYToolkit.exe. Keep the original save and load the output separately in game.
+
+1. Overview checks the save version, track nodes and timetable structure automatically. The toolkit preserves deleted track slots when adding tracks or updating station names.
+2. Select up to 100 lists per batch. Confirm stacked operating days and shared offsets explicitly. The comparison includes affected empty lists.
+3. Selecting a depot preserves its repeat count. To run the order once, enable that option separately. When a group is shared, move passenger orders to an unused group to protect depot offsets.
+4. Pause, save and export the timetable in game. Run the weekly audit and choose a train to see planned service, potential turnbacks, depot runs and idle time. Check deadhead times separately.
+5. Inspect crossings, reversals, occupied levels, endpoint adjustments and overlaps. Recheck edited coordinates before generating tracks. Finish connections, gradients and signals in game.
+6. Batch rename, sort, style and recolor icons. Save or recover a local draft. Undo applies within the editor and leaves previously written files intact.

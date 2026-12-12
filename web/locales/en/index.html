@@ -126,6 +126,14 @@
             <label>Start distance (m)<input id="at-start" type="number" value="0" min="0" step="1"></label>
             <label>End distance (m; blank means end of route)<input id="at-end" type="number" min="0" step="1" placeholder="Entire section"></label>
           </div>
+          <details id="at-geometry">
+            <summary>Edit route coordinates · GeoJSON</summary>
+            <p>Enter longitude and latitude per line. You can copy one segment from the preview. Editing switches to a custom centerline and rechecks conflicts. Bridge, tunnel and station tags are omitted.</p>
+            <div class="button-row"><select id="at-leg-choice" aria-label="Preview segment"></select>
+            <button id="at-clone-route" disabled>Copy preview segment</button><button id="at-undo-route" disabled>Undo</button><button id="at-redo-route" disabled>Redo</button></div>
+            <textarea rows="7" id="at-points" aria-label="Route coordinates" placeholder="121.4500,31.2300"></textarea>
+            <div class="button-row"><button id="at-use-route">Use coordinates and preview</button><button id="at-export-route">Download GeoJSON</button></div>
+          </details>
           <button class="primary-button" id="at-preview">② Check conflicts and preview</button>
           <p class="repair-note">Station names come from the current save; enter coordinates for unbuilt map locations. There is no endpoint-distance or total-length cap, but endpoints must be at least 0.1 km apart. Short searches expand locally; long or detouring routes explore railway-connected tile chunks from both ends instead of rejecting bounding boxes above 4096 tiles. The background task reports tiles checked. Data, time and 16384-tile safety budgets remain; reaching a budget does not prove disconnection. Find intermediate stations, select built/blueprint stops and preview sections. Up to 40 stops and 8000 double-track nodes, with coordinate and conflict checks. No antimeridian crossings or straight-line gap filling. Only three built-in track types are supported.</p>
         </article>
@@ -135,7 +143,12 @@
           <div id="at-leg-results" aria-live="polite"></div>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="Offline route preview; cyan means ground level and orange means bridges" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>Cyan: ground level　Orange: bridges at level +1　Purple: tunnels at level -1. Red stops touch failed sections. Partial generation leaves these sections empty without connecting across them. Blueprints are written to a new test save; Export preview plan saves only a JSON report. No terrain is shown, so check gradients and clearance in game.</p>
+          <div class="button-row"><button id="at-zoom-in">Zoom in</button><button id="at-zoom-out">Zoom out</button><button id="at-fit">Full route</button>
+          <button id="at-conflict" disabled>Locate next conflict</button></div>
+          <small>Red dashes indicate conflicts. Yellow dashes indicate possible duplicates. Click a segment to see its coordinates in the editor.</small>
           <ul id="at-warnings"></ul>
+          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">I checked the adjusted endpoint positions.</label>
+          <label id="at-overlap-wrap" hidden><input id="at-overlap-accept" type="checkbox">I checked the yellow dashes and intend to build along existing tracks on a separate level.</label>
           <label id="at-partial-wrap" hidden><input id="at-partial-accept" type="checkbox">Generate only sections that passed; skip failed sections. I understand gaps must be connected manually in game.</label>
           <label><input id="at-accept" type="checkbox">I will save my game first, inspect the new copy while paused and leave the main save untouched.</label>
           <div class="button-row"><button class="primary-button" id="at-apply" disabled>Generate new test save</button><button class="secondary-button" id="at-download" disabled>Export preview plan</button></div>
@@ -254,6 +267,26 @@
                   <label>Author<input id="ic-author" maxlength="48" placeholder="Local"></label>
                 </div>
                 <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">Allow in-game recoloring</label><button id="ic-clear" disabled>Clear</button></div>
+                <div class="ls-actions">
+                  <button id="ic-undo">Undo</button><button id="ic-redo">Redo</button>
+                  <button id="ic-store">Save draft</button><button id="ic-resume">Restore draft</button>
+                  <small id="ic-state" role="status"></small>
+                </div>
+                <details class="ic-bulk">
+                  <summary>Batch editing and sorting</summary>
+                  <div class="ls-actions"><button id="ic-all">Select all</button><button id="ic-none">Deselect</button>
+                  <button id="ic-sort">Sort by name</button><button id="ic-reverse">Reverse order</button></div>
+                  <div class="ls-actions"><input id="ic-prefix" placeholder="Line" aria-label="Name prefix" maxlength="38">
+                  <input id="ic-first" type="number" value="1" min="0" max="99999" aria-label="Starting number">
+                  <button id="ic-rename">Rename sequentially</button></div>
+                  <div class="ls-actions">
+                    <button id="ic-style">Apply current badge style</button>
+                    <label>Source color<input id="ic-old" type="color" value="#ffffff"></label>
+                    <label>New color<input id="ic-new-color" type="color" value="#10191e"></label>
+                    <button id="ic-swap">Replace color</button>
+                  </div>
+                  <small>Sorting affects the entire pack. Renaming and recoloring affect selected items. Badges use their recipes and images require exact color matches. Editor order is local. The game determines display order.</small>
+                </details>
                 <div id="ic-items"></div>
                 <input type="file" id="ic-replacement" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="ls-actions">
@@ -336,6 +369,7 @@
               <div id="ls-choice">
                 <button id="ls-default">Use default</button>
                 <button id="ls-undo">Undo assignment</button>
+                <button id="ls-redo">Redo</button><button id="ls-resume" hidden>Restore draft</button>
                 <span id="ls-summary" role="status"></span>
               </div>
               <div class="ls-heading"><h3>Game tags</h3>
@@ -385,6 +419,7 @@
             <label>Input save<select id="save-select" aria-label="Input save"></select></label>
             <button class="primary-button scan-button" id="scan-button"><span>Run health check · No JSON</span><small>Read-only check · Large saves may take longer</small></button>
           </div>
+          <div class="ws-notice" id="ready-panel" role="status" aria-live="polite"></div>
           <div class="safety-strip"><span>✓</span>Health checks do not modify game saves. Reports and task records may be stored in the toolkit directory. Game-data changes create a new save copy.</div>
           <label class="checkbox-label"><input type="checkbox" id="startup-update-check" data-auto-update checked>Check for toolkit updates at startup</label>
           <label class="checkbox-label"><input type="checkbox" id="follow-latest" checked>Follow the latest game save and timetable export for the same project</label>
@@ -801,6 +836,7 @@
             <div id="oprule-editor" hidden>
               <div class="oprule-summary" id="oprule-summary"></div>
               <div class="oprule-audit" id="oprule-audit"></div>
+              <details id="oprule-diff"><summary>Compare changes</summary><div id="oprule-diff-body"></div></details>
               <div class="oprule-timeline" id="oprule-timeline"></div>
               <div class="oprule-smartbar">
                 <div class="oprule-smart-head"><b>Generate departure sequence</b><small>Append single-run orders using a start time, end time and headway. New IDs are assigned when writing; no manual IDs needed</small></div>
@@ -1157,9 +1193,9 @@
           <div><p class="eyebrow aqua">CAPABILITY LADDER</p><h2>Features and scope</h2><p>Features are grouped by purpose, not ranked by reliability. Available means implemented; it does not mean every save has passed in-game validation.</p></div>
         </div>
         <article class="panel" id="release-preview" aria-labelledby="release-preview-title">
-          <div class="panel-heading"><div><p class="step">Coming next · Not yet released</p><h3 id="release-preview-title">2.0.0 beta 3D is coming soon</h3></div><span class="phase-badge">In development</span></div>
+          <div class="panel-heading"><div><p class="step">Separate project · Not yet released</p><h3 id="release-preview-title">3D feature preview</h3></div><span class="phase-badge">In development</span></div>
               <p>3D features are developed separately. Capabilities and instructions will be described in the beta release notes. The current stable version does not include or enable 3D features, injection components or experimental projects.</p>
-          <p>Announcement only: no 3D content is downloaded or installed. Stable updates do not install prereleases.</p>
+          <p>This is a preview only. No 3D content is downloaded or installed. Stable updates do not install prereleases.</p>
         </article>
         <div class="roadmap" id="roadmap-list"></div>
       </section>

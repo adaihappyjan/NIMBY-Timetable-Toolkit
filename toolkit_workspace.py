@@ -42,13 +42,13 @@ def atomic_store(path: Path, value: dict) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def project_state(root: Path, key: str, patch: dict | None = None) -> dict:
+def project_state(root: Path, key: str, patch: dict | None = None, *, max_size=900000) -> dict:
     # Keys are opaque, paths supplied by clients never become filesystem paths.
     path = root / 'projects' / (hashlib.sha256(key.encode()).hexdigest() + '.json')
     with STORE_LOCK:
         value = json.loads(path.read_text('utf-8')) if path.exists() else {}
         if patch is not None:
-            if not isinstance(patch, dict) or len(json.dumps(patch)) > 900000:
+            if not isinstance(patch, dict) or len(json.dumps(patch)) > max_size:
                 raise ValueError('草稿过大或格式无效')
             value.update(patch)
             atomic_store(path, value)
@@ -64,11 +64,13 @@ def read_save(path: Path):
     return mark, header, raw, offset
 
 
-def catalog(path: Path, *, include_trains: bool = True) -> dict:
+def catalog(path: Path, *, include_trains: bool = True, snapshot=None) -> dict:
     import toolkit_scheduleconfig as sc
     from toolkit_savereader import read_schedule_assignments, read_trains_from_raw
     mark, header, raw, _ = read_save(path)
     groups = sc.read_operating_groups(raw)
+    if snapshot is not None:
+        snapshot.update(raw=raw, header=header, groups=groups)
     assignments = {a.schedule_id: a for a in read_schedule_assignments(raw)} if include_trains else {}
     trains = {t.id: t.name for t in read_trains_from_raw(raw)} if include_trains else {}
     lines = sc.read_operating_lines(raw, groups)
@@ -97,9 +99,15 @@ def finite(value, low=0, high=172800) -> float:
     return result
 
 
-def preset_updates(group: dict, options: dict, lines: list[dict]) -> dict:
-    """Edit existing orders; do not guess which line/depot a fleet should use."""
-    entries = group['entries']
+def orders(group):
+    for i, entry in enumerate(group['entries']):
+        yield (i, None), entry
+        for j, child in enumerate(entry.get('stacked_entries', [])):
+            yield (i, j), child
+
+
+def preset_updates(group: dict, options: dict, lines: list[dict], *, family=None) -> dict:
+    """Resolve all top-level and stacked orders before assigning any offsets."""
     line_map = {l['id']: l for l in lines}
     depot_ids = set(options.get('depot_ids') or [])
     if not depot_ids <= set(line_map):
@@ -107,38 +115,63 @@ def preset_updates(group: dict, options: dict, lines: list[dict]) -> dict:
     days = options.get('days_mask')
     if days is not None and (type(days) is not int or not 1 <= days <= 127):
         raise ValueError('请勾选至少一个运营日')
-    service = [i for i, e in enumerate(entries) if e['line_id'] not in depot_ids and line_map.get(e['line_id'], {}).get('stop_count', 0) > 1]
-    depots = [i for i, e in enumerate(entries) if e['line_id'] in depot_ids]
+    rows = dict(orders(group))
+    service = [k for k,e in rows.items() if e['line_id'] not in depot_ids
+               and line_map.get(e['line_id'], {}).get('stop_count', 0) > 1]
+    depots = [k for k,e in rows.items() if e['line_id'] in depot_ids]
     if options.get('service_start') is not None and len(service) != 1:
-        raise ValueError(f"{group['schedule_name']} 有 {len(service)} 条客运指令；请在编排器明确每段时间，不能自动猜测首班。")
+        raise ValueError(f"有 {len(service)} 条客运指令，请在编排器明确首班")
     if options.get('depot_time') is not None and len(depots) != 1:
-        raise ValueError(f"{group['schedule_name']} 未唯一匹配一条已选车库指令；请先选择正确车库。")
-    updates = {}
-    for i, e in enumerate(entries):
-        row = {}
+        raise ValueError('未唯一匹配一条已选车库指令')
+    if days is not None and any(j is not None for i,j in rows) and options.get('include_stacked') is not True:
+        raise ValueError('请确认同时修改堆积子指令的运营日')
+    updates, distributions = {}, {}
+    if options.get('interval') is not None:
+        interval = finite(options['interval'], 0.5, 86400)
+        if not service:
+            raise ValueError('没有可识别的客运指令')
+        if group.get('order_list_count', 1) > 1 and not family:
+            raise ValueError('共用偏移组需要勾选整表并确认')
+        family = family or [group]
+        all_rows = [e for sibling in family for _,e in orders(sibling)]
+        used = {e['offset_group_index'] for e in all_rows}
+        protected = {e['offset_group_index'] for e in all_rows if e['line_id'] in depot_ids
+                     or line_map.get(e['line_id'], {}).get('stop_count', 0) <= 1}
+        conflicts = sorted(protected & {e['offset_group_index'] for e in all_rows
+                            if e['line_id'] not in depot_ids and line_map.get(e['line_id'], {}).get('stop_count', 0)>1})
+        free = sorted(set(range(10)) - used)
+        if conflicts and options.get('split_offsets') is not True:
+            raise ValueError('客运与车库或未知线路共用偏移组，请确认分组')
+        if len(conflicts) > len(free):
+            raise ValueError('没有足够的空闲偏移组')
+        remap = dict(zip(conflicts, free))
+        for key in service:
+            old = rows[key]['offset_group_index']
+            index = remap.get(old, old)
+            if old != index:
+                updates[key] = {'offset_group_index': index}
+            distributions[index] = {'mode': 'fixed', 'fixed_interval_seconds': interval}
+    for key in rows:
+        row = updates.get(key, {})
         if days is not None:
-            if e.get('stacked_entries'):
-                raise ValueError('含堆积指令的星期修改请使用完整编排器，避免漏改子项。')
             row['days_mask'] = days
-        if i in service and options.get('service_start') is not None:
+        if key in service and options.get('service_start') is not None:
             row['time_seconds'] = finite(options['service_start'])
-        if i in depots:
-            row.update(repeat_count=1, repeat_is_max=False)
+        if key in depots:
+            if options.get('depot_once', options.get('depot_time') is not None) is True:
+                row.update(repeat_count=1, repeat_is_max=False)
             if options.get('depot_time') is not None:
                 row['time_seconds'] = finite(options['depot_time'])
         if row:
-            updates[i] = row
-    distributions = {}
-    if options.get('interval') is not None:
-        interval = finite(options['interval'], 0.5, 86400)
-        for i in service:
-            index = entries[i]['offset_group_index']
-            if any(entries[d]['offset_group_index'] == index for d in depots):
-                raise ValueError('客运与车库共用偏移组；请在编排器分组后再修改，避免改变入库分布。')
-            distributions[index] = {'mode': 'fixed', 'fixed_interval_seconds': interval}
-    if not updates and not distributions:
+            updates[key] = row
+    if not updates and not distributions and not options.get('periods'):
         raise ValueError('尚未选择要修改的字段')
-    return {'entry_updates': updates, 'distribution_updates': distributions}
+    result = {'entry_updates': {i:v for (i,j),v in updates.items() if j is None},
+              'distribution_updates': distributions}
+    children = {k:v for k,v in updates.items() if k[1] is not None}
+    if children:
+        result['child_updates'] = children
+    return result
 
 
 def period_preset(group: dict, options: dict, lines: list[dict]) -> dict:
@@ -175,6 +208,7 @@ def period_preset(group: dict, options: dict, lines: list[dict]) -> dict:
         entry = source if index==0 else copy.deepcopy(template)
         if index:
             entry['order_id']=None
+            entry['timing_loop_bias']=0
             plan.append(entry)
         entry.update(time_seconds=times[index], offset_group_index=available[index],
                      repeat_is_max=True, repeat_count=None, continue_into_next=True)
@@ -187,44 +221,107 @@ def batch(path: Path, request: dict) -> dict:
     import toolkit_scheduleconfig as sc
     from toolkit_backend import write_output, emit_progress
     emit_progress('workspace',5,100,'正在读取当前存档并核对预览指纹…')
-    current = catalog(path, include_trains=False)
-    if request.get('fingerprint') != current['fingerprint']:
-        raise ValueError('存档与预览指纹不一致，请重新读取和预览；未写入。')
+    snapshot = {}
+    current = catalog(path, include_trains=False, snapshot=snapshot)
+    mark = current['fingerprint']
+    if request.get('fingerprint') != mark:
+        raise ValueError('存档与预览指纹不一致，请重新读取和预览，未写入。')
     selected = request.get('selected') or []
-    if not 1 <= len(selected) <= 100 or len(selected) != len(set(selected)):
+    if not isinstance(selected, list) or not 1 <= len(selected) <= 100 or len(selected) != len(set(selected)):
         raise ValueError('请选择 1–100 个不同的指令列表')
-    mark, header, raw, offset = read_save(path)
-    if mark != current['fingerprint']:
-        raise ValueError('存档已更新，请重新预览')
-    patched = raw
-    changes, unchanged = [], []
-    for n, sid in enumerate(selected):
-        g = next((g for g in current['groups'] if g.get('selection_key', g['schedule_id']) == sid), None)
-        if not g or g['kind'] != 'timetable' or not g.get('editable', True):
+    header, raw = snapshot['header'], snapshot['raw']
+    offset = len(header)
+    from toolkit_binary import require_verified_save
+    require_verified_save(header)
+    options = request.get('preset', {})
+    periods = options.get('periods')
+    if periods is not None:
+        if not isinstance(periods, list) or not 1 <= len(periods) <= 8:
+            raise ValueError('分时段预设需包含 1–8 个时间边界')
+        options = dict(options, service_start=None, interval=None)
+    rows = {g['selection_key']: g for g in current['groups']}
+    families = defaultdict(list)
+    for g in current['groups']:
+        families[g['schedule_id']].append(g)
+    if len(rows) != len(current['groups']):
+        raise ValueError('指令列表标识重复，已停止')
+    identities, plans, skipped, errors = {}, {}, [], {}
+    for sid in selected:
+        g = rows.get(sid)
+        if not g or g['kind'] != 'timetable' or not g['editable']:
             raise ValueError('批量预设只作用于独立运营表，不修改线路模板')
-        emit_progress('workspace',15+int(n*60/len(selected)),100,f"正在校验 {n+1}/{len(selected)}：{g['schedule_name']}")
         label = g['schedule_name']
-        if g.get('order_list_count', 1) > 1:
+        if g['order_list_count'] > 1:
             label += f" · {g['group_name']} #{g['order_list_id_raw']}"
-        identity = {'schedule_id': g['schedule_id'], 'selection_key': sid, 'name': label}
-        options=request.get('preset', {})
-        if g.get('order_list_count', 1) > 1 and (options.get('periods') or options.get('interval') is not None):
-            raise ValueError(f"{label} 与其他列表共用偏移组，不能批量修改间隔")
-        updates = period_preset(g, options, current['lines']) if options.get('periods') else preset_updates(g, options, current['lines'])
-        patched, before, after, fields = sc.set_operating_group(patched, sid, allow_unchanged=True, **updates)
+        identities[sid] = dict(schedule_id=g['schedule_id'], selection_key=sid, name=label)
+        family = families[g['schedule_id']]
+        try:
+            if g['order_list_count'] > 1:
+                if options.get('periods'):
+                    raise ValueError('分时段预设不支持共用偏移组')
+                if options.get('interval') is not None and (
+                    options.get('whole_schedule') is not True or len(family) != g['order_list_count']
+                    or any(s['selection_key'] not in selected for s in family if s['entries'])
+                ):
+                    raise ValueError('共用偏移组需要勾选整表并确认')
+            plans[sid] = (period_preset(g, options, current['lines']) if options.get('periods')
+                          else preset_updates(g, options, current['lines'], family=family))
+        except ValueError as exc:
+            errors[sid] = str(exc)
+    if options.get('interval') is not None:
+        for sid in list(errors):
+            for peer in families[rows[sid]['schedule_id']]:
+                if peer['selection_key'] in identities:
+                    errors.setdefault(peer['selection_key'], '同表其他列表受限，已整表跳过')
+    for sid, reason in errors.items():
+        if request.get('skip_ineligible') is not True:
+            raise ValueError(identities[sid]['name'] + ' · ' + reason)
+        skipped.append(dict(identities[sid], reason=reason))
+        plans.pop(sid, None)
+    changes, unchanged, patched = [], [], raw
+    if options.get('periods'):
+        # Insertion changes the global Order allocator, so these are sequential.
+        results = {}
+        for n, (sid, plan) in enumerate(plans.items()):
+            emit_progress('workspace', 15+int(n*60/len(plans)), 100, identities[sid]['name'])
+            patched, *results_for_group = sc.set_operating_group(patched, sid, allow_unchanged=True, **plan)
+            results[sid] = results_for_group
+    else:
+        emit_progress('workspace', 45, 100, '正在校验全部指令和共享偏移组')
+        patched, results = sc.apply_presets(raw, snapshot['groups'], plans)
+    for sid, (before, after, fields) in results.items():
         if not fields:
-            unchanged.append(identity)
+            unchanged.append(identities[sid])
+        else:
+            changes.append({**identities[sid], 'before':sc.group_to_dict(before),
+                            'after':sc.group_to_dict(after), 'fields':fields})
+    # An empty sibling has no orders to select, but it still sees every
+    # shared distribution. Surface it in the same approval and manifest.
+    for sid in sorted({c['schedule_id'] for c in changes}):
+        family = families[sid]
+        source = next(c for c in changes if c['schedule_id']==sid)
+        old = source['before']['offset_distributions']
+        new = source['after']['offset_distributions']
+        if old == new:
             continue
-        changes.append({**identity, 'before': sc.group_to_dict(before),
-                        'after': sc.group_to_dict(after), 'fields': fields})
+        for g in family:
+            if g['entries']:
+                continue
+            key = g['selection_key']
+            after = dict(g, **{key:source['after'][key] for key in
+                         ('offset_distributions','offset_mode','offset_a_seconds','offset_b_seconds',
+                          'fixed_interval_seconds','manual_duration_seconds','duration_line_id')})
+            changes.append(dict(schedule_id=sid,selection_key=key,empty_sibling=True,
+                                name=g['schedule_name']+' · '+g['group_name']+' #'+str(g['order_list_id_raw']),
+                                before=g,after=after,fields=sum(a!=b for a,b in zip(old,new))))
     manifest = {'action': 'workspace-batch', 'changes': changes, 'source_fingerprint': mark,
-                'unchanged': unchanged, 'no_changes': not changes,
+                'unchanged': unchanged, 'skipped': skipped, 'no_changes': not changes,
                 'game_loaded': False, 'operation_verified': False,
                 'scope': '运营指令结构校验；不包含游戏寻路、轨道占用和实际调度验证'}
     if fingerprint(path) != mark:
         raise ValueError('处理期间存档发生变化，请重新预览')
     preview_hash = hashlib.sha256(json.dumps(
-        [mark, selected, request.get('preset'), changes, unchanged], sort_keys=True
+        [mark, selected, request.get('preset'), request.get('skip_ineligible'), changes, unchanged, skipped], sort_keys=True
     ).encode()).hexdigest()
     if not request.get('apply'):
         return {**manifest, 'preview': True, 'fingerprint': mark, 'preview_hash': preview_hash}
@@ -285,7 +382,12 @@ def plan_runs(objects: list[dict]) -> tuple[dict, list[dict], list[dict]]:
                         issues.append({'train': tid, 'problem': '进出站索引无法解释', 'status': 'unknown'})
                         continue
                     start, end = times[0], times[-1]
-                    if end < start:
+                    # The export wraps each arrival/departure modulo seven days.
+                    # Only a single large backwards step can be a weekly seam.
+                    backwards = [x-y for x,y in zip(times,times[1:]) if x>y]
+                    if len(backwards)==1 and backwards[0]>WEEK/2 and all(0<=t<WEEK for t in times):
+                        end += WEEK
+                    elif backwards:
                         issues.append({'train': tid, 'problem': '结束时间早于开始时间', 'status': 'error'})
                         continue
                     trains[tid].append({'start': start, 'end': end, 'from': stops[a].get('station_id'),
@@ -294,8 +396,41 @@ def plan_runs(objects: list[dict]) -> tuple[dict, list[dict], list[dict]]:
     return trains, issues, list(lines.values())
 
 
-def continuity(objects: list[dict], depots: dict | None = None) -> dict:
-    trains, issues, _ = plan_runs(objects)
+def train_timeline(objects, tid, depot_ids):
+    """Weekly planned runs only. Gaps are classified using known endpoints."""
+    return timeline_from_plan(compact_plan(objects), tid, depot_ids)
+
+
+def compact_plan(objects):
+    trains, issues, lines = plan_runs(objects)
+    names = {line['id']:line.get('name') or line['id'] for line in lines}
+    return dict(trains=trains, issues=issues, names=names)
+
+
+def timeline_from_plan(plan, tid, depot_ids):
+    names, issues = plan['names'], plan['issues']
+    runs = sorted(plan['trains'].get(tid, []), key=lambda r:r['start'])
+    if not runs:
+        raise ValueError('没有可读计划')
+    events = []
+    def add(kind, a, b, line):
+        events.append(dict(kind=kind, start=a, end=b, line=line, name=names.get(line,line)))
+    for i,r in enumerate(runs):
+        nxt = runs[(i+1) % len(runs)]
+        end = nxt['start'] + (WEEK if i+1 == len(runs) else 0)
+        depot = r['line'] in depot_ids
+        add('depot' if depot else 'service', r['start'], r['end'], r['line'])
+        if end < r['end']:
+            add('overlap', end, r['end'], r['line'])
+        elif end > r['end']:
+            kind = 'idle' if depot else ('turn' if r['to'] and r['to']==nxt['from'] else 'unknown')
+            add(kind, r['end'], end, r['line'])
+    return dict(events=events, train=tid, issues=[e for e in issues if e['train']==tid])
+
+
+def continuity(objects: list[dict], depots: dict | None = None, *, plan=None) -> dict:
+    plan = plan or compact_plan(objects)
+    trains, issues = plan['trains'], list(plan['issues'])
     depots = depots or {}
     occupancy = defaultdict(list)
     coverage = []
@@ -343,6 +478,18 @@ def continuity(objects: list[dict], depots: dict | None = None) -> dict:
     no_plan = [o['id'] for o in objects if o.get('class')=='Train' and o['id'] not in trains]
     return {'issues': issues, 'coverage': coverage, 'depots': depot_rows, 'without_depot': without_depot, 'without_plan': no_plan,
             'scope': '导出的一周计划：含周日至周一；未验证空驶最短时长、站台、轨道占用和实际回库。空白日不自动判错。'}
+
+
+def summarize_audit(report, limit=500):
+    """Preserve totals while sending only the rows displayed by the desktop UI."""
+    counts = Counter()
+    errors, other = [], []
+    for item in report['issues']:
+        counts[item['status']] += 1
+        target = errors if item['status'] == 'error' else other
+        if len(target) < limit:
+            target.append(item)
+    return {**report, 'issue_counts': dict(counts), 'issues': (errors + other)[:limit]}
 
 
 def corridor(branches: list[dict], windows: list[dict]) -> dict:
@@ -438,12 +585,76 @@ def parse_log(text: str) -> dict:
             'scope': '仅显示采集到的事件；没有日志不代表没有调度问题。最多显示最近 2000 条。'}
 
 
+def readiness(path):
+    """Small independent checks. A format match alone never grants a write."""
+    import toolkit_autotrack as at
+    import toolkit_scheduleconfig as sc
+    from toolkit_binary import save_version_info
+    mark, header, raw, _ = read_save(path)
+    version = save_version_info(header)
+    report = dict(game_version=version, fingerprint=mark, save=str(path))
+    try:
+        ids, _, _, nodes = at.layout(raw)
+        from toolkit_binary import read_uvarint
+        slots, _ = read_uvarint(raw, 0)
+        report['track'] = dict(count=len(ids), free_slots=slots-len(ids),
+                               planned=sum(n.state_code==1 for n in nodes.values()))
+    except (ValueError, RuntimeError, IndexError) as exc:
+        report['track'] = dict(error=str(exc))
+    try:
+        groups = sc.read_operating_groups(raw)
+        rows = [g for g in groups if not g.owner_line_id and g.entries]
+        keys = Counter(g.selection_key for g in groups)
+        issues = []
+        for g in rows:
+            ids = [e.order_id for e in g.all_entries]
+            if keys[g.selection_key] != 1 or len(ids)!=len(set(ids)) or not sc.roundtrip_identity(raw, g):
+                issues.append(g.selection_key)
+        report['timetable'] = dict(count=len(rows), templates=sum(bool(g.owner_line_id) for g in groups),
+                                  stacked=sum(any(e.stacked_entries for e in g.entries) for g in rows),
+                                  shared=sum(g.order_list_count>1 for g in rows), issues=issues)
+    except (ValueError, RuntimeError, IndexError) as exc:
+        report['timetable'] = dict(error=str(exc))
+    if fingerprint(path) != mark:
+        raise ValueError('文件已改变，请重新检查')
+    return report
+
+
+def plan_cache(request, mark, em):
+    root = request.get('_cache_dir')
+    if root:
+        return Path(root) / ('weekly-v1-' + hashlib.sha256((mark+em).encode()).hexdigest() + '.json')
+
+
 def dispatch(request: dict, workers=1) -> dict:
     from toolkit_backend import emit_progress
     action = request['operation']
     emit_progress('workspace',2,100,'正在准备工作台检查；复杂存档可能需要几十秒…')
     path = Path(request.get('save') or '.')
-    if action == 'catalog':
+    if action == 'timeline':
+        from toolkit_backend import load_objects, validate_save_export
+        ep = Path(request['export'])
+        mark, em = fingerprint(path), fingerprint(ep)
+        if mark != request.get('fingerprint') or em != request.get('export_fingerprint'):
+            raise ValueError('文件已改变，请重新检查')
+        # The cache contains only read-only plans from a verified audit. Never
+        # reuse a cached report or skip preflight when producing a save.
+        cache = plan_cache(request, mark, em)
+        plan = None
+        if cache and cache.is_file():
+            try:
+                plan = json.loads(cache.read_bytes())
+            except (OSError, ValueError):
+                pass
+        if not plan:
+            _, header, raw, _ = read_save(path)
+            objects = load_objects(ep)
+            validate_save_export(raw, objects, header)
+            plan = compact_plan(objects)
+        result = timeline_from_plan(plan, request.get('train'), set(request.get('depots', {})))
+        if fingerprint(path) != mark or fingerprint(ep) != em:
+            raise ValueError('文件已改变，请重新检查')
+    elif action == 'catalog':
         cache_root = request.get('_cache_dir')
         mark = fingerprint(path)
         cache = Path(cache_root) / ('catalog-v5-' + mark + '.json') if cache_root else None
@@ -467,9 +678,18 @@ def dispatch(request: dict, workers=1) -> dict:
         mark, header, raw, _ = read_save(path)
         ep = Path(request['export']); em = fingerprint(ep); objects = load_objects(ep)
         validate_save_export(raw, objects, header)
-        result = continuity(objects, request.get('depots'))
+        plan = compact_plan(objects)
+        result = continuity(objects, request.get('depots'), plan=plan)
+        if request.get('summarize_issues') is True:
+            result = summarize_audit(result)
         if fingerprint(ep) != em or fingerprint(path) != mark:
             raise ValueError('文件已改变，请重新检查')
+        cache = plan_cache(request, mark, em)
+        if cache:
+            try:
+                atomic_store(cache, plan)
+            except OSError:
+                pass  # A missing cache only makes the next timeline slower.
         result.update(fingerprint=mark, export_fingerprint=em)
     elif action == 'corridor':
         result = corridor(request['branches'], request['windows'])

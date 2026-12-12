@@ -41,7 +41,7 @@ manifests are left for manual review.
 Every accepted update must satisfy all of the following:
 
 - Metadata comes from this project's latest stable GitHub release. Drafts and
-  prereleases are rejected; a 2.0.0 beta announcement is not an update.
+  prereleases are rejected.
 - Download URLs belong to this repository's release paths. The portable ZIP and
   `SHA256SUMS.txt` asset names must match the selected tag.
 - The tag follows `vMAJOR.MINOR.PATCH` and is newer than the installed version.

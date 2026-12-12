@@ -617,14 +617,16 @@ def _select_group(groups: list[OperatingGroup], key: str) -> OperatingGroup:
 
 
 def _apply_spans(raw: bytes, edits: list[tuple[int, int, bytes]]) -> bytes:
-    out = bytearray(raw)
-    last = len(raw) + 1
-    for start, length, replacement in sorted(edits, reverse=True):
-        if start + length > last:
+    chunks = []
+    view = memoryview(raw)
+    last = 0
+    for start, length, replacement in sorted(edits):
+        if start < last or length < 0 or start + length > len(raw):
             raise ValueError("overlapping operating-rule edits")
-        out[start:start + length] = replacement
-        last = start
-    return bytes(out)
+        chunks.extend((view[last:start], replacement))
+        last = start + length
+    chunks.append(view[last:])
+    return b"".join(chunks)
 
 
 def _snapshot(group: OperatingGroup) -> tuple:
@@ -684,8 +686,14 @@ def roundtrip_identity(raw: bytes, group: OperatingGroup | str) -> bool:
                 *entry.parameter_fields,
             )
         )
-    edits = [(f.off, f.length, uvarint(f.raw)) for f in fields]
-    return _apply_spans(raw, edits) == raw
+    # Check the same canonical fields without copying an entire save for every list.
+    last = 0
+    for field in sorted(fields, key=lambda f: f.off):
+        end = field.off + field.length
+        if field.off < last or raw[field.off:end] != uvarint(field.raw):
+            return False
+        last = end
+    return True
 
 
 def _half_seconds(value: float, maximum: int, label: str) -> int:
@@ -1324,6 +1332,111 @@ def set_operating_group(
             if distribution.duration_line_id != wanted:
                 raise ValueError("duration Line write failed structural read-back")
     return new_raw, before, after, len(edits)
+
+
+
+def apply_presets(raw: bytes, groups: list[OperatingGroup], plans: dict):
+    """Apply only the bounded scalar preset fields on one immutable snapshot.
+
+    No new records or allocations here. Every affected list, including siblings
+    with shared distributions, is compared with its complete expected snapshot.
+    """
+    if not plans:
+        return raw, {}
+    offsets, edits, intended = {}, [], {}
+    by_key = {g.selection_key:g for g in groups}
+    if len(by_key) != len(groups) or not plans.keys() <= by_key.keys():
+        raise ValueError("ambiguous preset selection")
+    for key, plan in plans.items():
+        group = by_key[key]
+        if group.owner_line_id or not group.entries:
+            raise ValueError("only populated independent timetables may be changed")
+        for index, values in plan['distribution_updates'].items():
+            if (type(index) is not int or not 0 <= index < OFFSET_GROUP_COUNT or
+                    set(values) != {'mode', 'fixed_interval_seconds'} or values['mode'] != 'fixed'):
+                raise ValueError("invalid preset distribution")
+            seconds = values['fixed_interval_seconds']
+            half = _half_seconds(seconds, MAX_INTERVAL_SECONDS, "interval")
+            shared = (group.schedule_id, index)
+            if not half or offsets.setdefault(shared, half) != half:
+                raise ValueError("inconsistent shared offset")
+
+    def queue(field, value):
+        if field.raw != value:
+            edits.append((field.off, field.length, uvarint(value)))
+
+    def change(entry, patch):
+        if not patch:
+            return entry
+        if set(patch) - {'time_seconds','days_mask','repeat_count','repeat_is_max','offset_group_index'}:
+            raise ValueError("invalid preset field")
+        if 'time_seconds' in patch:
+            seconds = patch['time_seconds']
+            queue(entry.time_field, _half_seconds(seconds, MAX_TIME_SECONDS, "time"))
+            entry = replace(entry, time_seconds=seconds)
+        if 'days_mask' in patch:
+            mask = patch['days_mask']
+            if type(mask) is not int or not 1 <= mask <= 127:
+                raise ValueError("invalid mask")
+            queue(entry.days_field, mask*2)
+            entry = replace(entry, days_mask=mask)
+        if 'repeat_count' in patch or 'repeat_is_max' in patch:
+            if patch.get('repeat_count') != 1 or patch.get('repeat_is_max') is not False:
+                raise ValueError("invalid preset repeat")
+            queue(entry.parameter_fields[0], 2)
+            entry = replace(entry, parameters=(2, *entry.parameters[1:]))
+        if 'offset_group_index' in patch:
+            index = patch['offset_group_index']
+            if type(index) is not int or not 0 <= index < OFFSET_GROUP_COUNT:
+                raise ValueError("invalid offset index")
+            queue(entry.offset_group_field, index*2)
+            entry = replace(entry, offset_group_field=replace(entry.offset_group_field, raw=index*2))
+        return entry
+
+    queued = set()
+    for group in groups:
+        sid, key = group.schedule_id, group.selection_key
+        if key not in plans and not any(s==sid for s,_ in offsets):
+            intended[key] = _snapshot(group)
+            continue
+        if group.entries and key not in plans:
+            raise ValueError("shared offsets require all non-empty siblings")
+        if not roundtrip_identity(raw, group):
+            raise ValueError("preset round-trip identity failed")
+        plan = plans.get(key, {})
+        top = dict(plan.get('entry_updates', {}))
+        child = dict(plan.get('child_updates', {}))
+        entries = []
+        for i, entry in enumerate(group.entries):
+            new = change(entry, top.pop(i, None))
+            children = tuple(change(e, child.pop((i,j), None)) for j,e in enumerate(entry.stacked_entries))
+            entries.append(replace(new, stacked_entries=children))
+        if top or child:
+            raise ValueError("unknown preset order")
+        distributions = list(group.distributions)
+        for i, dist in enumerate(distributions):
+            if (sid, i) not in offsets:
+                continue
+            half = offsets[sid, i]
+            if (sid, i) not in queued:
+                queue(dist.mode_field, OFFSET_FIXED)
+                queue(dist.fixed_interval_field, half)
+                queued.add((sid, i))
+            distributions[i] = replace(dist, mode=OFFSET_FIXED, fixed_interval_seconds=half/2)
+        expected = replace(group, entries=tuple(entries), distributions=tuple(distributions),
+                           offset_mode=distributions[0].mode, offset_a_seconds=distributions[0].fixed_interval_seconds)
+        intended[key] = _snapshot(expected)
+    patched = _apply_spans(raw, edits) if edits else raw
+    after = read_operating_groups(patched) if edits else groups
+    if [g.selection_key for g in after] != list(by_key) or any(
+            _snapshot(g) != intended[g.selection_key] for g in after):
+        raise ValueError("batch timetable read-back mismatch")
+    updated = {g.selection_key:g for g in after}
+    def values(g):
+        return [v for e in g.all_entries for v in (e.time_seconds,e.days_mask,e.parameters[0],e.offset_group_index)] + [
+            v for d in g.distributions for v in (d.mode,d.fixed_interval_seconds)]
+    return patched, {key:(by_key[key], updated[key],
+                     sum(a!=b for a,b in zip(values(by_key[key]),values(updated[key])))) for key in plans}
 
 
 def group_to_dict(group: OperatingGroup) -> dict:

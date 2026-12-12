@@ -8,7 +8,9 @@
 
 1. 在 [Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases/latest) 下载文件名含 `portable` 的 ZIP，适用于 Windows 10/11 x64。
 2. 完整解压，双击 **NIMBYToolkit.exe**。包内已含 Python 和 Node.js。
-3. 在“总览与体检”选择存档，点击“开始体检”。基础体检无需导出 JSON。
+3. 在“总览与体检”选择存档，等待自动检查完成。基础体检无需导出 JSON。
+
+[v2.0.0 发布说明](docs/RELEASE_2.0.0.txt)涵盖批量排班、七天计划、铺轨冲突和图标编辑。
 
 **修改会生成新存档，原档保留。** 请先备份，再到游戏里检查发车、回库和接轨。源码版支持写入 [1.20.4](docs/COMPATIBILITY_1.20.4.md) 和 [1.19.10](docs/COMPATIBILITY_1.19.10.md) 存档，其他格式只读。
 

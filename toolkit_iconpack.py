@@ -48,6 +48,10 @@ def _chunk(tag, data):
 def _badge(value):
     if not isinstance(value, dict):
         return None
+    value = dict(value)
+    for key in ('bg','fg'):
+        if re.fullmatch(r'#[0-9a-fA-F]{3}', str(value.get(key))):
+            value[key] = '#' + ''.join(c*2 for c in value[key][1:])
     text = value.get('text')
     if (not isinstance(text, str) or not 1 <= len(text) <= 8 or not text.isprintable()
             or value.get('shape') not in ('round','circle','pill','plain')

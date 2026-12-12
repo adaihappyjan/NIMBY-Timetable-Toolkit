@@ -16,7 +16,7 @@ from pathlib import Path
 
 from toolkit_binary import Zstd, split_save, split_save_bytes, read_uvarint, uvarint, require_verified_save, publish_save
 from toolkit_coordedit import lonlat_to_mercator, mercator_to_lonlat
-from toolkit_savereader import read_track_nodes
+from toolkit_savereader import _try_uv, read_track_nodes
 
 ROOT = Path(__file__).resolve().parent
 MAX_POINTS = 4000
@@ -87,11 +87,13 @@ def route_data(request):
     features = data.get('features', []) if data.get('type') == 'FeatureCollection' else [
         data if data.get('type') == 'Feature' else {'type': 'Feature', 'geometry': data, 'properties': {}}]
     check(isinstance(features, list) and len(features) <= 1000, 'GeoJSON 要素过多')
-    lines = [f for f in features if f.get('geometry', {}).get('type') == 'LineString'
-             and f.get('properties', {}).get('kind') not in ('structure', 'existing_save_track_chord')]
+    check(all(isinstance(f,dict) and isinstance(f.get('geometry') or {},dict)
+              and isinstance(f.get('properties') or {},dict) for f in features), '桥梁坐标无效')
+    lines = [f for f in features if (f.get('geometry') or {}).get('type') == 'LineString'
+             and (f.get('properties') or {}).get('kind') not in ('structure', 'existing_save_track_chord')]
     check(len(lines) == 1, '需要且只能有一条连续 LineString 中心线；不接受未排序的多段线网')
     points = lines[0]['geometry'].get('coordinates', [])
-    check(2 <= len(points) <= MAX_POINTS, f'路线须有 2–{MAX_POINTS} 个节点')
+    check(isinstance(points, (list,tuple)) and 2 <= len(points) <= MAX_POINTS, f'路线须有 2–{MAX_POINTS} 个节点')
     coords = []
     for point in points:
         check(isinstance(point, (list, tuple)) and len(point) == 2, '坐标须为 [经度, 纬度]，不支持高度维度')
@@ -108,17 +110,17 @@ def route_data(request):
         chain.append(chain[-1]+length)
     bridges = []
     for feature in features:
-        prop = feature.get('properties', {})
+        prop = feature.get('properties') or {}
         if prop.get('kind') != 'structure':
             continue
         check(prop.get('brunnel') in ('bridge', 'viaduct', 'movable', 'tunnel'), '不支持的结构标记')
-        geometry = feature.get('geometry', {})
+        geometry = feature.get('geometry') or {}
         check(geometry.get('type') == 'LineString', '桥梁须为 LineString')
         anchors = geometry.get('coordinates', [])
-        check(len(anchors) >= 2, '桥梁缺少端点')
+        check(isinstance(anchors,(list,tuple)) and len(anchors) >= 2, '桥梁缺少端点')
         indices = []
         for point in (anchors[0], anchors[-1]):
-            check(len(point) == 2 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in point), '桥梁坐标无效')
+            check(isinstance(point,(list,tuple)) and len(point) == 2 and all(isinstance(v,(int,float)) and math.isfinite(v) for v in point), '桥梁坐标无效')
             distances = [math.dist(p, point) for p in coords]
             index = min(range(len(coords)), key=distances.__getitem__)
             check(distances[index] < 1e-7, '桥梁两端必须已有对应中心线节点')
@@ -130,27 +132,44 @@ def route_data(request):
     return xy, chain, scale, bridges
 
 
+MAX_REGISTRY_SLOTS = 300_000
+
+
+def _registry_uint(raw, offset):
+    pair = _try_uv(raw, offset)
+    if pair is None:
+        raise ValueError('对象表数据不完整')
+    value, end = pair
+    if value >= 1 << 64 or end-offset != max(1, (value.bit_length()+6)//7):
+        raise ValueError('对象表整数编码无效')
+    return value, end
+
+
 def registry(raw, offset, kind):
-    count, cursor = read_uvarint(raw, offset)
-    check(0 < count <= 300_000, '对象表数量无效')
+    """Return live IDs in slot order and the beginning of their records.
+
+    Both registries retain a signed type-FFFF marker at a deleted slot.
+    The leading count includes holes, the record count excludes them.
+    """
+    count, cursor = _registry_uint(raw, offset)
+    check(0 < count <= MAX_REGISTRY_SLOTS, '对象表数量无效')
     ids = []
     for slot in range(count):
-        value, cursor = read_uvarint(raw, cursor)
-        # Station registries keep deleted slots as signed, type-FFFF IDs.
-        # Do not extend this to Track: appending to a sparse Track allocator
-        # needs a separately verified allocation policy.
-        if kind == 2:
-            check(value < 1 << 64, '车站索引超出 64 位范围')
-            ident = ((value >> 1) ^ -(value & 1)) & ((1 << 64) - 1)
-            check((ident >> 16 & 0xffffffff) == slot, '车站槽位顺序异常')
-            check(ident & 0xffff, '车站槽位代数无效')
-            if value & 1:
-                check(ident >> 48 == 0xffff, '车站空槽标记无效')
-                continue
-        check(value % 2 == 0 and value//2 >> 48 == kind, '对象表 ID 类型不匹配')
-        ids.append(value//2)
-    objects, start = read_uvarint(raw, cursor)
-    check(objects == len(ids) and len(set(ids)) == len(ids), '对象表有效索引、数量不一致')
+        value, cursor = _registry_uint(raw, cursor)
+        ident = ((value >> 1) ^ -(value & 1)) & ((1 << 64) - 1)
+        if (ident >> 16 & 0xffffffff) != slot:
+            raise ValueError(f'对象表槽位顺序异常，位置 {slot}')
+        if not ident & 0xffff:
+            raise ValueError(f'对象表槽位代数无效，位置 {slot}')
+        if value & 1:
+            if ident >> 48 != 0xffff:
+                raise ValueError(f'对象表空槽标记无效，位置 {slot}')
+            continue
+        if ident >> 48 != kind:
+            raise ValueError(f'对象表 ID 类型不匹配，位置 {slot}，预期 {kind}，实际 {ident >> 48}')
+        ids.append(ident)
+    objects, start = _registry_uint(raw, cursor)
+    check(objects == len(ids), '对象表有效索引、数量不一致')
     check(ids, '对象表没有有效对象')
     return ids, start
 
@@ -160,8 +179,6 @@ def layout(raw):
     if 'layout' in cache:
         return cache['layout']
     ids, start = registry(raw, 0, 1)
-    check([x>>16 & 0xffffffff for x in ids] == list(range(len(ids))),
-          '轨道槽位不连续，当前写入器不能安全扩展此存档')
     nodes = _track_nodes(raw)
     registered = set(ids)
     if nodes.keys() != registered:
@@ -250,6 +267,61 @@ def safe_structure_crop(low,high,start,end,structures,margin):
     return start,end,{'start_extra_m':round(start-original_start,1),'end_extra_m':round(original_end-end,1)}
 
 
+class RouteConflict(ValueError):
+    def __init__(self, message, coords, levels, segments):
+        super().__init__(message)
+        self.detail = dict(coordinates=coords, levels=levels, conflicts=sorted(set(segments)),
+                           warnings=[message], nodes=0, length_m=0, can_apply=False,
+                           bridge_nodes=0, tunnel_nodes=0, avoided_intervals=0)
+
+
+def rail_pair(points, coords, levels):
+    """Derive the same two working polylines for preflight and serialization."""
+    rails = [[], []]
+    for i,p in enumerate(points):
+        lo, hi = points[max(0,i-1)], points[min(len(points)-1,i+1)]
+        dx, dy = hi[0]-lo[0], hi[1]-lo[1]
+        length = math.hypot(dx,dy)
+        if 0<i<len(points)-1:
+            cosine = ((p[0]-lo[0])*(hi[0]-p[0])+(p[1]-lo[1])*(hi[1]-p[1])) / (math.dist(lo,p)*math.dist(p,hi))
+            if length<1e-6 or cosine < -0.999999:
+                raise RouteConflict(f'第 {i+1} 点发生折返，请调整路线', coords, levels, [i-1,i])
+        for rail,sign in zip(rails,(1,-1)):
+            rail.append((p[0]-dy/length*2.5*sign,p[1]+dx/length*2.5*sign))
+    return rails
+
+
+def check_rails(rails, coords, levels, existing):
+    from toolkit_player_obstacles import Index, halves
+    from toolkit_obstacles import segment_distance
+    index = Index()
+    for side,rail in enumerate(rails):
+        for i,(a,b) in enumerate(zip(rail,rail[1:])):
+            if math.dist(a,b)<0.05:
+                raise RouteConflict('偏移轨道出现重复节点',coords,levels,[i])
+            for p,q,level in halves(a,b,levels[i],levels[i+1]):
+                for row in index.query(p,q):
+                    j = row['segment']
+                    if side==row['side'] and abs(i-j)<=1:
+                        continue
+                    if level==row['level'] and segment_distance(p,q,row['a'],row['b'])<0.01:
+                        if i==j:
+                            raise RouteConflict(f'第 {i+1} 段双轨发生交叉，请检查急弯',coords,levels,[i])
+                        raise RouteConflict(f'第 {j+1}、{i+1} 段双轨同层自交，请调整路线',coords,levels,[j,i])
+                for row in existing.query(p,q):
+                    if (level==row['level'] or row['level'] not in (0,1,2)) and segment_distance(
+                            p,q,row['a'],row['b'])<2.5:
+                        raise RouteConflict(f'第 {i+1} 段靠近同层既有轨道或蓝图',coords,levels,[i])
+                index.add(dict(a=p,b=q,padding=0.01,segment=i,side=side,level=level))
+
+
+def report_snap(detail, info):
+    if info.get('trimmed_terminals'):
+        detail['requires_snap_confirmation']=True
+        a,b=info['snap_m']
+        detail['warnings'].append(f'为避开折返，沿原路径重新吸附端点。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对接轨位置')
+
+
 def prepare(raw, request, *, stations=None):
     xy,chain,scale,bridges = route_data(request)
     ids,start,end,nodes = layout(raw)
@@ -272,38 +344,71 @@ def prepare(raw, request, *, stations=None):
     # Existing built AND planned tracks, including edges whose endpoints are outside.
     projected = {ident:tuple(v*scale for v in lonlat_to_mercator(n.lon,n.lat)) for ident,n in nodes.items()}
     box=(min(p[0] for p in xy)-20,min(p[1] for p in xy)-20,max(p[0] for p in xy)+20,max(p[1] for p in xy)+20)
-    hits=[]; seen=set()
+    from toolkit_player_obstacles import Index, halves
+    existing, route = Index(), Index()
+    for i,(p,q) in enumerate(zip(xy,xy[1:])):
+        route.add(dict(a=p,b=q,padding=15,index=i))
+    hits=[]; seen=set(); parallel=[]; connected=set()
     for ident,node in nodes.items():
         for other in node.connections:
             if other not in nodes: continue
             key=tuple(sorted((ident,other)))
             if key in seen: continue
-            seen.add(key)
+            seen.add(key); connected.update(key)
             a,b=projected[ident],projected[other]
             if max(a[0],b[0])<box[0] or min(a[0],b[0])>box[2] or max(a[1],b[1])<box[1] or min(a[1],b[1])>box[3]: continue
-            for i,(p,q) in enumerate(zip(xy,xy[1:])):
+            for v,w,lvl in halves(a,b,node.level_code,nodes[other].level_code):
+                existing.add(dict(a=v,b=w,padding=2.5,level=lvl))
+            for row in route.query(a,b):
+                i,p,q=row['index'],row['a'],row['b']
                 hit=clip_interval(a,b,p,q)
                 if hit and chain[i]+hit[1]>=low and chain[i]+hit[0]<=high:
                     hits.append((max(low,chain[i]+hit[0]),min(high,chain[i]+hit[1])))
+                    cosine=abs((b[0]-a[0])*(q[0]-p[0])+(b[1]-a[1])*(q[1]-p[1])) / max(1e-8,math.dist(a,b)*math.dist(p,q))
+                    if cosine>.985 and clip_interval(a,b,p,q,width=6):
+                        parallel.append(hits[-1])
+    for ident in nodes.keys()-connected:
+        a=projected[ident]
+        existing.add(dict(a=a,b=a,padding=2.5,level=nodes[ident].level_code))
+    def planned_level(s):
+        if mode != 'auto':
+            return {'ground':0, 'bridge':2, 'tunnel':1}[mode]
+        return next((level for a,b,level in bridges if a-0.01<=s<=b+0.01), 0)
     zone=min(1500,(high-low)*0.25)
     for a,b in hits:
-        check(player_mode!='off' or b<=low+zone or a>=high-zone,
-              '区间中部已有轨道或待建蓝图；可能重复铺设或存在交叉。请缩小区间，不会强行覆盖。')
+        if player_mode=='off' and b>low+zone and a<high-zone:
+            raise RouteConflict('区间中部已有轨道或待建蓝图；可能重复铺设或存在交叉。请缩小区间，不会强行覆盖。',
+                  [mercator_to_lonlat(x/scale,y/scale) for x,y in xy], [planned_level(s) for s in chain],
+                  [i for i,s in enumerate(chain[:-1]) if s<=b and chain[i+1]>=a])
     trim_low=max([low]+[b+margin for a,b in hits if b<=low+zone])
     trim_high=min([high]+[a-margin for a,b in hits if a>=high-zone])
     check(trim_high-trim_low>=100, '避让既有轨道后区间不足 100 米')
     trim_low,trim_high,structure_trim=safe_structure_crop(low,high,trim_low,trim_high,bridges,margin)
     selected=crop(xy,chain,trim_low,trim_high)
-    levels=[next((level for a,b,level in bridges if a-0.01<=s<=b+0.01),0) if mode=='auto' else {'ground':0,'bridge':2,'tunnel':1}[mode] for s,p in selected]
+    levels=[planned_level(s) for s,p in selected]
     from toolkit_obstacles import avoid
     coords=[mercator_to_lonlat(p[0]/scale,p[1]/scale) for s,p in selected]
     base_levels=list(levels)
     levels,obstacle_report=avoid(coords,levels,request)
     player_report=None
     if player_mode!='off':
-        from toolkit_player_obstacles import avoid as avoid_players
-        levels,player_report=avoid_players(selected,levels,base_levels,nodes,projected,
-            station_catalog(raw) if stations is None else stations,scale,request,xy)
+        from toolkit_player_obstacles import PlayerConflict, avoid as avoid_players
+        try:
+            levels,player_report=avoid_players(selected,levels,base_levels,nodes,projected,
+                station_catalog(raw) if stations is None else stations,scale,request,xy)
+        except PlayerConflict as exc:
+            raise RouteConflict(str(exc), coords, exc.levels, [exc.segment]) from exc
+    rails=rail_pair([p for _,p in selected],coords,levels)
+    check_rails(rails,coords,levels,existing)
+    merged=[]
+    for a,b in sorted(parallel):
+        a,b=max(a,trim_low),min(b,trim_high)
+        if a>=b: continue
+        if merged and a<=merged[-1][1]+.05:
+            merged[-1][1]=max(b,merged[-1][1])
+        else:
+            merged.append([a,b])
+    long_runs=[(a,b) for a,b in merged if b-a>=100]
     node_variants=[variants[level] for level in levels]
     warnings=list(WARNINGS)
     if any(structure_trim.values()):
@@ -325,6 +430,12 @@ def prepare(raw, request, *, stations=None):
              'bridge_nodes':sum(level==2 for level in levels)*2,'tunnel_nodes':sum(level==1 for level in levels)*2,'warnings':warnings,
              'coordinates':coords,
              'levels':levels,'variants':node_variants,'variant':variant,'spacing_m':5}
+    if long_runs:
+        preview['requires_overlap_confirmation']=True
+        preview['overlap_m']=round(sum(b-a for a,b in long_runs),1)
+        preview['overlap_segments']=[i for i,(s,_) in enumerate(selected[:-1])
+             if any(s<b and selected[i+1][0]>a for a,b in long_runs)]
+        warnings.append(f"与既有轨道或蓝图长距离平行重叠约 {preview['overlap_m']} 米，请核对是否重复铺设")
     if obstacle_report:preview['obstacle_avoidance']=obstacle_report
     if player_report:preview['player_obstacle_avoidance']=player_report
     if any(structure_trim.values()):preview['structure_trim']=structure_trim
@@ -347,32 +458,42 @@ def record(ident, neighbors, point, level, pair, secondary, variant=6):
 def patch(raw, prepared):
     preview,(ids,start,end,nodes),selected,scale=prepared
     count=len(selected)*2
-    new_ids=[(1<<48)+((len(ids)+i)<<16)+1 for i in range(count)]
+    # Never reuse a deleted slot or change its generation. Both counts were
+    # validated as canonical varints by layout(), so the old ID block can be
+    # copied byte-for-byte, including trailing holes and signed markers.
+    slots, first = _registry_uint(raw, 0)
+    check(slots + count <= MAX_REGISTRY_SLOTS, '新增轨道后对象表槽位数量超过上限')
+    objects_at = start - len(uvarint(len(ids)))
+    check(raw[objects_at:start] == uvarint(len(ids)), '对象表有效索引、数量不一致')
+    old_slots = raw[first:objects_at]
+    new_ids=[(1<<48)+((slots+i)<<16)+1 for i in range(count)]
     a_ids,b_ids=new_ids[::2],new_ids[1::2]
     xy=[p for s,p in selected]
     output=[]; expected={}
-    for i,p in enumerate(xy):
-        lo,hi=xy[max(0,i-1)],xy[min(len(xy)-1,i+1)]
-        dx,dy=hi[0]-lo[0],hi[1]-lo[1]; length=math.hypot(dx,dy)
-        check(length>0,'路线折返导致轨道偏移无定义')
-        for secondary,own,other,sign in ((False,a_ids,b_ids,1),(True,b_ids,a_ids,-1)):
-            point=mercator_to_lonlat((p[0]-dy/length*2.5*sign)/scale,(p[1]+dx/length*2.5*sign)/scale)
+    rails=rail_pair(xy,preview['coordinates'],preview['levels'])
+    for i in range(len(xy)):
+        for secondary,own,other in ((False,a_ids,b_ids),(True,b_ids,a_ids)):
+            x,y=rails[int(secondary)][i]
+            point=mercator_to_lonlat(x/scale,y/scale)
             neighbors=[own[i-1] if i else None,own[i+1] if i+1<len(xy) else None]
             if secondary: neighbors.reverse()
             output.append(record(own[i],neighbors,point,preview['levels'][i],other[i],secondary,preview['variants'][i]))
             expected[own[i]]=(neighbors,point,preview['levels'][i],preview['variants'][i])
     registry_ids=ids+new_ids
-    prefix=uvarint(len(registry_ids))+b''.join(map(ident_bytes,registry_ids))+uvarint(len(registry_ids))
+    prefix=(uvarint(slots+count) + old_slots + b''.join(map(ident_bytes,new_ids))
+            + uvarint(len(registry_ids)))
     result=prefix+raw[start:end]+b''.join(output)+raw[end:]
-    found=layout(result)[3]
-    check(set(found)==set(registry_ids),'写后回读节点不一致')
+    read_ids, new_start, new_end, found = layout(result)
+    new_slots, offset = _registry_uint(result, 0)
+    check(new_slots==slots+count and result[offset:offset+len(old_slots)]==old_slots
+          and read_ids==registry_ids and new_start==len(prefix), '写后回读节点不一致')
     for ident,(neighbors,point,level,variant) in expected.items():
         node=found[ident]
         check(list(node.connections)==neighbors and node.state_code==1 and node.variant==variant
               and node.level_code==level and math.dist((node.lon,node.lat),point)<1e-6,'生成轨道回读不一致')
         check(all(n is None or ident in found[n].connections for n in neighbors),'邻接关系不对称')
     check(result[len(prefix):len(prefix)+end-start]==raw[start:end],'旧轨道数据发生变化')
-    check(result[len(prefix)+end-start+sum(map(len,output)):] == raw[end:],'非轨道数据发生变化')
+    check(new_end==new_start+end-start+sum(map(len,output)) and result[new_end:]==raw[end:],'非轨道数据发生变化')
     return result
 
 
@@ -479,6 +600,7 @@ def waypoint_plan(raw, request, stations, progress=None):
             single['geojson'] = geojson
             prepared = prepare(candidate, single, stations=stations)
             detail = dict(prepared[0]); detail['routing'] = info
+            report_snap(detail,info)
             obstacle_info=detail.get('obstacle_avoidance')
             if obstacle_info and tuple(obstacle_info.get(k) for k in ('map_path','map_size','map_mtime_ns'))!=signature:
                 raise RuntimeError('寻路与障碍检查使用的底图不同或已变化，请重新预览全部区间')
@@ -494,6 +616,8 @@ def waypoint_plan(raw, request, stations, progress=None):
                 detail['warnings'].append(f"本区间沿铁路分块搜索，实际检查 {info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。")
             leg.update(status='ok', preview=detail)
         except (ValueError, OSError) as exc:
+            if isinstance(exc,RouteConflict):
+                leg['conflict'] = exc.detail
             leg['error'] = str(exc)
             for point in (a, b):
                 if point['status'] != 'invalid': point['status'] = 'warning'
@@ -514,6 +638,10 @@ def waypoint_plan(raw, request, stations, progress=None):
               'nodes': total_nodes, 'warnings': warnings, 'coordinates': [], 'levels': [], 'routing': {}}
     for key in ('bridge_nodes', 'tunnel_nodes', 'avoided_intervals', 'full_length_m'):
         result[key] = sum(detail[key] for detail in good)
+    if any(p.get('requires_snap_confirmation') for p in good):
+        result['requires_snap_confirmation']=True
+    if any(p.get('requires_overlap_confirmation') for p in good):
+        result['requires_overlap_confirmation']=True
     return result, candidate
 
 
@@ -604,9 +732,16 @@ def _dispatch(request, progress=None):
         resolved['geojson']=json.loads(data)
         route_info={'route_path':str(selected),'route_sha256':digest(data)}
     if not batch:
-        prepared=prepare(raw,resolved)
-        result=dict(prepared[0])
+        try:
+            prepared=prepare(raw,resolved)
+            result=dict(prepared[0])
+            batch_raw=patch(raw,prepared)
+        except RouteConflict as exc:
+            if request.get('map_conflicts') is not True or request.get('apply'):
+                raise
+            result=exc.detail
         result['routing']=route_info
+        report_snap(result,route_info)
         obstacle_info=result.get('obstacle_avoidance')
         if obstacle_info and request.get('preset')=='auto' and any(obstacle_info.get(k)!=route_info.get(k) for k in ('map_path','map_size','map_mtime_ns')):
             raise RuntimeError('寻路与障碍检查使用的底图不同或已变化，请重新预览')
@@ -618,7 +753,7 @@ def _dispatch(request, progress=None):
         result['warnings']=result['warnings']+[f"沿铁路分块搜索，实际检查 {route_info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。"]
     # Approval is not a geometry setting: it is given after inspecting the
     # fingerprinted success/skip list and is rechecked on every write.
-    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial')}
+    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial','allow_overlap','allow_snap')}
     token=digest(json.dumps({'save':source_hash,'settings':settings,'preview':result},sort_keys=True,allow_nan=False).encode())
     result.update(action='autotrack',fingerprint=token,source_sha256=source_hash)
     if not request.get('apply'): return result
@@ -626,12 +761,16 @@ def _dispatch(request, progress=None):
     check(result.get('can_apply', True), '没有通过检查的区间，未写入任何存档。请调整站点或路线后重新预览')
     check(not result.get('requires_partial_confirmation') or request.get('allow_partial') is True,
           '仍有失败区间，未写入任何存档。请确认“仅生成通过区间，保留缺口”后再生成')
+    check(not result.get('requires_snap_confirmation') or request.get('allow_snap') is True,
+          '请先确认折返处的端点调整')
+    check(not result.get('requires_overlap_confirmation') or request.get('allow_overlap') is True,
+          '请先确认长距离重叠区间')
     output=Path(request['output']).resolve()
     check(output!=source and output.suffix.lower()=='.nimbyrails5','输出须为不同的新存档')
     manifest=output.with_suffix('.manifest.json')
     partial=output.with_name(output.name+'.partial')
     check(not any(p.exists() for p in (output,manifest,partial)), '输出或清单已存在，请换一个名称')
-    patched=batch_raw if batch else patch(raw,prepared)
+    patched=batch_raw
     packed=Zstd().compress(patched)
     check(Zstd().decompress(packed)==patched,'压缩回读失败')
     check(digest(source.read_bytes())==source_hash,'生成期间原存档改变，请重新预览')

@@ -425,9 +425,10 @@ def validate_save_export(raw: bytes, objects: list[dict], header: bytes | None =
     train_positions: list[int] = []
     train_errors: list[str] = []
     emit_progress("preflight", 5, 100, "正在执行写入前全量校验…")
+    markers = core.index_train_markers(raw, trains)
     for train_index, train in enumerate(trains, 1):
         try:
-            train_positions.append(locate_train_record(raw, train))
+            train_positions.append(locate_train_record(raw, train, marker_index=markers))
         except Exception as exc:
             train_errors.append(f"{train.get('name', train['id'])}: {exc}")
         if train_index % 50 == 0:

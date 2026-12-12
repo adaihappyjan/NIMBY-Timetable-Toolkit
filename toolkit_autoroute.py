@@ -357,6 +357,47 @@ def route_graph(features,start,end,rail_type='auto'):
     while order[-1]!=source:
         before,props=previous[order[-1]];order.append(before);properties.append(props)
     order.reverse();properties.reverse()
+    # A terminal on the far side of a paired alignment can make the
+    # shortest graph path fold back on itself. Only trim to a projection on
+    # this very path, before the fold and within 12 m of the requested stop.
+    # Never stitch new graph edges. The caller requires separate acceptance.
+    trimmed = []
+    for reverse, endpoint in ((False,end),(True,start)):
+        if reverse:
+            order.reverse()
+            properties.reverse()
+        points=[nodes[i][0] for i in order]
+        target_pos=tile_point(endpoint)
+        for i,(a,b,c) in enumerate(zip(points,points[1:],points[2:])):
+            denom=math.dist(a,b)*math.dist(b,c)
+            if denom<1e-9 or sum((b[j]-a[j])*(c[j]-b[j]) for j in (0,1)) > -0.99*denom:
+                continue
+            choices=[]
+            for j in range(i+1):
+                if properties[j].get('subclass')!=properties[-1].get('subclass'):continue
+                t,q=projection(target_pos,points[j],points[j+1])
+                distance=math.dist(q,target_pos)*scale
+                if distance>12 or math.dist(q,points[0])*scale<100:continue
+                if math.dist(q,points[j])*scale<.05:q=points[j]
+                choices.append((distance,j,q))
+            if not choices:continue
+            _,j,q=min(choices)
+            new_length=sum(math.dist(x,y) for x,y in zip(points[:j],points[1:j+1]))+math.dist(points[j],q)
+            if (cost[target]-new_length)*scale<100:continue
+            order=order[:j+1]
+            properties=properties[:j+1]
+            if q==points[j]:
+                properties.pop()
+            else:
+                order.append(len(nodes));nodes.append((q,(),True))
+            cost[target]=new_length
+            index=0 if reverse else 1
+            snap[index]=round(math.dist(q,target_pos)*scale,1)
+            trimmed.append(index)
+            break
+        if reverse:
+            order.reverse()
+            properties.reverse()
     # Collapse zero-length virtual splits; retain every structural transition.
     coords=[lonlat(nodes[order[0]][0])];structures=[];classes=set()
     for a,b,props in zip(order,order[1:],properties):
@@ -373,7 +414,7 @@ def route_graph(features,start,end,rail_type='auto'):
     coords=compact_alignment(coords,structures,scale)
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
-                'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins}
+                'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins,**({'trimmed_terminals':trimmed} if trimmed else {})}
 
 
 def choose_route(features,start,end,rail_type='auto'):

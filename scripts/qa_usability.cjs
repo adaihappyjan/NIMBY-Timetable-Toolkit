@@ -393,7 +393,9 @@ const server=http.createServer(async(req,res)=>{
     assert.ok(await page.locator('#at-player-radius').isEnabled());
     // Stable 1.8.7 theme: navigation SVGs, command search and beta notice.
     await page.evaluate(()=>{switchView('dashboard');document.querySelector('#toast').hidden=true;});
-    assert.equal(await page.locator('#main-nav .nav-item svg').count(),17);
+    const navItems = page.locator('#main-nav .nav-item');
+    assert.equal(await navItems.count(),18);
+    assert.ok(await navItems.evaluateAll(items=>items.every(item=>item.querySelectorAll('svg').length===1)));
     for(const width of [1500,1000,720]){
       await page.setViewportSize({width,height:1100});
       const icon=await page.locator('#main-nav [data-view="dashboard"] svg').boundingBox();
@@ -407,8 +409,8 @@ const server=http.createServer(async(req,res)=>{
     assert.equal(await page.locator('#cmdk-list .cmdk-item svg').count(),1);
     await page.keyboard.press('Enter');
     assert.ok(await page.locator('#release-preview').isVisible());
-    assert.match(await page.locator('#release-preview').innerText(),english?/2\.0\.0 beta 3D is coming soon/:/2\.0\.0 beta 3D 版本即将释出/);
-    assert.match(await page.locator('#release-preview').innerText(),english?/no 3D content is downloaded or installed/:/不会下载安装任何 3D 内容/);
+    assert.match(await page.locator('#release-preview').innerText(),english?/3D feature preview/:/3D 功能预告/);
+    assert.match(await page.locator('#release-preview').innerText(),english?/No 3D content is downloaded or installed/:/不会下载安装任何 3D 内容/);
     await page.screenshot({path:path.join(output,'theme-release-preview.png'),animations:'disabled'});
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({page_errors:errors,exports:exportsSeen,screenshots:output,tutorial_lessons:9},null,2));

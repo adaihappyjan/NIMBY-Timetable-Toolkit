@@ -126,6 +126,14 @@
             <label>起点里程（米）<input id="at-start" type="number" value="0" min="0" step="1"></label>
             <label>终点里程（米；留空至路线末端）<input id="at-end" type="number" min="0" step="1" placeholder="整段"></label>
           </div>
+          <details id="at-geometry">
+            <summary>编辑路线坐标 · GeoJSON</summary>
+            <p>每行一个经度、纬度。可从预览复制单个区间。修改后会切换到自定义中心线，重新检查全部冲突。桥隧标记和站点信息不会复制。</p>
+            <div class="button-row"><select id="at-leg-choice" aria-label="预览区间"></select>
+            <button id="at-clone-route" disabled>复制预览区间</button><button id="at-undo-route" disabled>撤销</button><button id="at-redo-route" disabled>重做</button></div>
+            <textarea rows="7" id="at-points" aria-label="路线坐标" placeholder="121.4500,31.2300"></textarea>
+            <div class="button-row"><button id="at-use-route">使用坐标并预览</button><button id="at-export-route">下载 GeoJSON</button></div>
+          </details>
           <button class="primary-button" id="at-preview">② 检查冲突并预览</button>
           <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个双轨节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。仅支持游戏三种内置轨道。</p>
         </article>
@@ -135,7 +143,12 @@
           <div id="at-leg-results" aria-live="polite"></div>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="离线路线预览；青色为地面，橙色为桥梁" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>青色：地面　橙色：桥梁 +1 层　紫色：隧道 -1 层。红色站点关联未通过的区间；确认部分生成后，这些失败区间仍留空、不补连。蓝图生成到新测试存档；“导出预览方案”仅保存 JSON 报告。此图无地形底图，不能代替游戏内净空和坡度检查。</p>
+          <div class="button-row"><button id="at-zoom-in">放大</button><button id="at-zoom-out">缩小</button><button id="at-fit">全线</button>
+          <button id="at-conflict" disabled>定位下一处冲突</button></div>
+          <small>红色虚线为冲突，黄色虚线为疑似重复铺设。点击任意线段查看坐标并定位到编辑框。</small>
           <ul id="at-warnings"></ul>
+          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">已核对为避开折返而调整的端点位置。</label>
+          <label id="at-overlap-wrap" hidden><input id="at-overlap-accept" type="checkbox">已核对黄色虚线，我确认要沿既有轨道分层铺设。</label>
           <label id="at-partial-wrap" hidden><input id="at-partial-accept" type="checkbox">仅生成通过区间，跳过未通过区间；我知道缺口需要在游戏内手动处理，不会自动补连。</label>
           <label><input id="at-accept" type="checkbox">我会先保存游戏进度，在新副本内暂停检查，不覆盖正式存档。</label>
           <div class="button-row"><button class="primary-button" id="at-apply" disabled>生成新的测试存档</button><button class="secondary-button" id="at-download" disabled>导出预览方案</button></div>
@@ -254,6 +267,26 @@
                   <label>作者<input id="ic-author" maxlength="48" placeholder="Local"></label>
                 </div>
                 <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">允许游戏重新着色</label><button id="ic-clear" disabled>清空</button></div>
+                <div class="ls-actions">
+                  <button id="ic-undo">撤销</button><button id="ic-redo">重做</button>
+                  <button id="ic-store">保存草稿</button><button id="ic-resume">恢复草稿</button>
+                  <small id="ic-state" role="status"></small>
+                </div>
+                <details class="ic-bulk">
+                  <summary>批量编辑与排序</summary>
+                  <div class="ls-actions"><button id="ic-all">全选</button><button id="ic-none">取消选择</button>
+                  <button id="ic-sort">按名称排序</button><button id="ic-reverse">反向排序</button></div>
+                  <div class="ls-actions"><input id="ic-prefix" placeholder="Line" aria-label="名称前缀" maxlength="38">
+                  <input id="ic-first" type="number" value="1" min="0" max="99999" aria-label="起始编号">
+                  <button id="ic-rename">按顺序改名</button></div>
+                  <div class="ls-actions">
+                    <button id="ic-style">套用当前徽标样式</button>
+                    <label>原色<input id="ic-old" type="color" value="#ffffff"></label>
+                    <label>新色<input id="ic-new-color" type="color" value="#10191e"></label>
+                    <button id="ic-swap">替换颜色</button>
+                  </div>
+                  <small>排序作用于整包，改名和换色仅作用于勾选项。徽标按配方重绘，图片仅匹配相同颜色。编辑顺序保存在本机，游戏内显示顺序由游戏决定。</small>
+                </details>
                 <div id="ic-items"></div>
                 <input type="file" id="ic-replacement" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="ls-actions">
@@ -336,6 +369,7 @@
               <div id="ls-choice">
                 <button id="ls-default">恢复默认</button>
                 <button id="ls-undo">撤销上次分配</button>
+                <button id="ls-redo">重做</button><button id="ls-resume" hidden>恢复草稿</button>
                 <span id="ls-summary" role="status"></span>
               </div>
               <div class="ls-heading"><h3>游戏标签</h3>
@@ -385,6 +419,7 @@
             <label>输入存档<select id="save-select" aria-label="输入存档"></select></label>
             <button class="primary-button scan-button" id="scan-button"><span>开始体检 · 免 JSON</span><small>只读检查 · 大存档可能需要较久</small></button>
           </div>
+          <div class="ws-notice" id="ready-panel" role="status" aria-live="polite"></div>
           <div class="safety-strip"><span>✓</span>体检不修改游戏存档；检查结果与任务记录可能保存到工具箱目录。修改游戏数据时创建新存档副本。</div>
           <label class="checkbox-label"><input type="checkbox" id="startup-update-check" data-auto-update checked>启动时自动检查工具箱更新</label>
           <label class="checkbox-label"><input type="checkbox" id="follow-latest" checked>自动跟进同一项目的最新游戏存档与时刻表导出</label>
@@ -801,6 +836,7 @@
             <div id="oprule-editor" hidden>
               <div class="oprule-summary" id="oprule-summary"></div>
               <div class="oprule-audit" id="oprule-audit"></div>
+              <details id="oprule-diff"><summary>查看修改前后差异</summary><div id="oprule-diff-body"></div></details>
               <div class="oprule-timeline" id="oprule-timeline"></div>
               <div class="oprule-smartbar">
                 <div class="oprule-smart-head"><b>智能生成发车序列</b><small>按起止时间和班距追加单次指令；新指令编号在写入时自动分配，无需手填</small></div>
@@ -1157,7 +1193,7 @@
           <div><p class="eyebrow aqua">CAPABILITY LADDER</p><h2>功能一览与使用范围</h2><p>以下按功能分类列出，不代表可靠性排名。“可用”表示已有实现，不等于每份存档均已通过游戏验收。</p></div>
         </div>
         <article class="panel" id="release-preview" aria-labelledby="release-preview-title">
-          <div class="panel-heading"><div><p class="step">下一版本预告 · 尚未发布</p><h3 id="release-preview-title">2.0.0 beta 3D 版本即将释出</h3></div><span class="phase-badge">开发中</span></div>
+          <div class="panel-heading"><div><p class="step">独立项目 · 尚未发布</p><h3 id="release-preview-title">3D 功能预告</h3></div><span class="phase-badge">开发中</span></div>
               <p>3D 功能正在独立开发，具体能力与使用方式以 beta 发布说明为准。当前稳定版不包含或启用 3D 功能、注入组件及实验项目。</p>
           <p>此处仅作预告，不会下载安装任何 3D 内容。稳定版自动更新不会安装预发布版。</p>
         </article>

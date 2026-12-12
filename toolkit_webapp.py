@@ -543,7 +543,7 @@ class TaskManager:
 
     def _build_args(self, action: str, payload: dict) -> list[str]:
         if action == 'autotrack':
-            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'discovery_source_sha256') if k in payload}
+            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256') if k in payload}
             request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             request['apply'] = payload.get('apply') is True
             if request['apply']:
@@ -558,13 +558,13 @@ class TaskManager:
             return ['autotrack', '--request-file', str(request_path)]
         if action == 'workspace':
             operation = payload.get('operation')
-            if operation not in {'catalog', 'pair', 'batch', 'audit', 'corridor', 'accounting', 'line-style'}:
+            if operation not in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'corridor', 'accounting', 'line-style'}:
                 raise RuntimeError('工作台操作无效')
             request = dict(payload)
             request['_cache_dir'] = str(TASK_DIR)
-            if operation in {'catalog', 'pair', 'batch', 'audit', 'line-style'}:
+            if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style'}:
                 request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
-            if operation == 'audit':
+            if operation in {'audit','timeline'}:
                 request['export'] = str(validate_input_path(payload.get('export', ''), '.json'))
             if operation == 'pair':
                 request['exports'] = [str(p) for p in sorted(SAVE_DIR.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -1203,6 +1203,9 @@ def _terminate_for_update() -> None:
     os._exit(0)
 
 
+READINESS_LOCK = threading.Lock()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "NIMBYToolkit/2"
 
@@ -1356,7 +1359,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({'ok': True, 'meta': meta, 'package': filename,
                                 'download_url': f'/downloads/{filename}'})
                 return
+            if route == '/api/icons/draft':
+                request = self.read_json(3_200_000)
+                ref = request.get('ref', '')
+                if not isinstance(ref, str) or not re.fullmatch(r'new|tkt_icons_[0-9a-f]{12}', ref):
+                    raise ValueError('项目键无效')
+                key = 'icons:' + str(SAVE_DIR) + ':' + ref
+                patch = {'content':request['content']} if 'content' in request else None
+                data = project_state(SETTINGS_DIR, key, patch, max_size=3_300_000)
+                self.send_json({'ok':True,'content':data.get('content') if patch is None else None})
+                return
             payload = self.read_json()
+            if route == '/api/readiness':
+                from toolkit_workspace import readiness
+                path = validate_input_path(payload.get('save',''), '.nimbyrails5')
+                with READINESS_LOCK:
+                    report = readiness(Path(path))
+                self.send_json({'ok':True, **report})
+                return
             if route == '/api/tilecache/action':
                 action = str(payload.get('action') or '')
                 if action == 'game-start':

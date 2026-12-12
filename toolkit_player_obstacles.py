@@ -12,6 +12,14 @@ from toolkit_coordedit import lonlat_to_mercator
 from toolkit_obstacles import segment_distance
 
 
+class PlayerConflict(ValueError):
+    """Identify the affected segment and tentative levels for read-only map previews."""
+    def __init__(self, segment, levels, message):
+        super().__init__(message)
+        self.segment = segment
+        self.levels = list(levels)
+
+
 def halves(a,b,la,lb):
     if la==lb:return [(a,b,la)]
     mid=((a[0]+b[0])/2,(a[1]+b[1])/2)
@@ -101,20 +109,20 @@ def avoid(selected,levels,base_levels,nodes,projected,stations,scale,request,ori
         rows=[r for r in index.query(a,b) if segment_distance(a,b,r['a'],r['b'])<=r['padding']]
         if not rows:continue
         if any(r['level'] not in (0,1,2) for r in rows):
-            raise ValueError(f'第 {i+1} 段附近玩家轨道含未验证的高度层级，不能自动保证避让；请手动分段处理')
+            raise PlayerConflict(i, result, f'第 {i+1} 段附近玩家轨道含未验证的高度层级，不能自动保证避让；请手动分段处理')
         hits.append((i,rows))
         if not any(collides(a,b,result[i],result[i+1],r) for r in rows):continue
         for j in (i,i+1):
             if result[j]==target:continue
-            if base_levels[j]!=0:raise ValueError('玩家设施与底图原有桥隧冲突；不会覆盖既定桥隧高度，请换方向或分段')
-            if result[j]!=0:raise ValueError('水域/道路与玩家设施避让方向冲突；请统一方向或分段设置')
+            if base_levels[j]!=0:raise PlayerConflict(i, result, '玩家设施与底图原有桥隧冲突；不会覆盖既定桥隧高度，请换方向或分段')
+            if result[j]!=0:raise PlayerConflict(i, result, '水域/道路与玩家设施避让方向冲突；请统一方向或分段设置')
             result[j]=target
     # A raised/lowered endpoint also changes its neighbouring half-segment.
     # Recheck EVERY geometric contact, including initially separated tracks.
     for i,rows in hits:
         if time.monotonic()>deadline:raise ValueError('玩家设施检查超过 120 秒，请分段')
         if any(collides(points[i],points[i+1],result[i],result[i+1],r) for r in rows):
-            raise ValueError(f'第 {i+1} 段的目标高度仍被玩家设施占用；请切换向上/向下或分段，未强行生成')
+            raise PlayerConflict(i, result, f'第 {i+1} 段的目标高度仍被玩家设施占用；请切换向上/向下或分段，未强行生成')
     segments=[{'segment':i,'reasons':sorted({r['reason'] for r in rows}),
                'object_ids':sorted({ident for r in rows for ident in r['ids']})[:12],
                'adjusted':any(result[j]!=levels[j] for j in (i,i+1))} for i,rows in hits]

@@ -12,6 +12,69 @@
     el('status').textContent = text;
     el('status').classList.toggle('ls-error', failed);
   };
+  const undo=[], redo=[];
+  let last, restoring=false, timer, journal=Promise.resolve(), epoch=0;
+  const ref=()=>current?.mod_id||'new';
+  const draftCall=(id,content)=>api('/api/icons/draft',{method:'POST',body:JSON.stringify({ref:id,content})});
+  function snapshot(){
+    // Canvases are replaced, never mutated. Undo shares unchanged pixel data.
+    return {name:el('name').value,author:el('author').value,recolor:el('recolor').checked,
+      icons:items.map(item=>({...item,badge:item.badge&&{...item.badge}}))};
+  }
+  function resetHistory(){
+    clearTimeout(timer);epoch++;last=snapshot();undo.length=redo.length=0;
+    el('state').textContent='';
+  }
+  function installState(data){
+    editing=replacing=null;
+    items.splice(0,items.length,...data.icons.map(item=>({...item})));
+    el('name').value=data.name;el('author').value=data.author;el('recolor').checked=data.recolor;
+  }
+  function remember(){
+    if(!restoring&&last){
+      undo.push(last);
+      if(undo.length>20)undo.shift();
+      redo.length=0;
+    }
+    last=snapshot();
+    clearTimeout(timer);
+    el('state').textContent='正在保存草稿…';
+    const stamp=++epoch;
+    timer=setTimeout(()=>{if(epoch===stamp)storeDraft();},450);
+  }
+  function storeDraft(){
+    clearTimeout(timer);
+    const id=ref(), stamp=epoch;
+    const data=draft();
+    data.name=el('name').value;data.author=el('author').value;
+    data.icons.forEach((icon,i)=>icon.name=items[i].name);
+    journal=journal.catch(()=>{}).then(()=>draftCall(id,data));
+    return journal.then(()=>{if(epoch===stamp)el('state').textContent='草稿已保存到本机';})
+      .catch(e=>{if(epoch===stamp)el('state').textContent=e.message;});
+  }
+  function history(from,to){
+    if(!from.length||editing||busy)return;
+    to.push(snapshot());restoring=true;
+    try{installState(from.pop());render();}finally{restoring=false;}
+  }
+  function decodeDraft(data){
+    if(!data||data.mod_id!==current?.mod_id||data.revision!==current?.revision||
+       !Array.isArray(data.icons)||data.icons.length>limit)throw Error('找不到与此版本匹配的草稿');
+    const icons=data.icons.map(icon=>{
+      if(icon.original){
+        const item=current?.icons.find(x=>x.original===icon.original);
+        if(!item)throw Error('原图标不可用，请重新打开本地包。');
+        return {...icon,badge:item.badge,canvas:originalImages.get(item.original)};
+      }
+      const buf=Uint8ClampedArray.from(atob(icon.rgba),x=>x.charCodeAt(0));
+      if(buf.length!==16384)throw Error('草稿图像无效');
+      const c=canvas();c.getContext('2d').putImageData(new ImageData(buf,64,64),0,0);
+      return {...icon,canvas:c};
+    });
+    if(icons.some(x=>!x.canvas))throw Error('草稿图像无效');
+    return {...data,icons};
+  }
+  const originalImages=new Map();
   function controls() {
     el('build').disabled = busy || !items.length || !!editing;
     el('clear').disabled = busy || !items.length;
@@ -34,12 +97,15 @@
     el('restore').hidden = !current?.can_restore;
     el('cancel').hidden = !editing;
     el('add').textContent = editing ? '应用徽标' : '添加徽标';
-    el('count').textContent = items.length + ' / ' + limit;
+    el('count').textContent = items.length + ' / ' + limit + ' · ' + items.filter(i=>i.picked).length + ' 已选';
+    el('undo').disabled=busy||!!editing||!undo.length;
+    el('redo').disabled=busy||!!editing||!redo.length;
+    for(const id of ['store','resume','all','none','style','swap','sort','rename','reverse'])el(id).disabled=busy||!!editing;
     for (const field of el('studio').querySelectorAll('input, select, #ic-items button')) field.disabled = busy;
   }
   window.iconStudioSelection = selected => { lines = selected; controls(); };
   function invalidate(changed=true) {
-    if (changed) dirty = true;
+    if (changed) {dirty=true;remember();}
     bundle = null;
     el('install').hidden = el('download').hidden = true;
     el('download').removeAttribute('href');
@@ -67,9 +133,8 @@
     c.width = c.height = 64;
     return c;
   }
-  function badge(c, text, bg, fg) {
+  function badge(c, text, bg, fg, shape=el('shape').value) {
     const ctx = c.getContext('2d');
-    const shape = el('shape').value;
     ctx.clearRect(0,0,64,64);
     ctx.fillStyle = bg;
     ctx.beginPath();
@@ -118,7 +183,7 @@
       const n = parseInt(x,16)/255;
       return n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4;
     });
-    return .2126*r + .7152*g + .0722*b > .18 ? '#10191e' : '#fff';
+    return .2126*r + .7152*g + .0722*b > .18 ? '#10191e' : '#ffffff';
   }
   function add(c, name, badge=null) {
     const stem = name.replace(/[\x00-\x1f\\/:*?"<>|#;=\[\]]/g,'_').trim().replace(/\.+$/,'').slice(0,40) || 'Icon';
@@ -157,7 +222,20 @@
       revise.textContent = item.badge ? '编辑徽标' : '改为徽标';
       revise.onclick = () => editBadge(item);
       actions.append(replace,revise);
-      row.append(item.canvas,input,actions,remove);
+      const pick=document.createElement('input');
+      pick.type='checkbox';pick.checked=!!item.picked;
+      pick.setAttribute('aria-label','选择图标 '+item.name);
+      pick.onchange=()=>{item.picked=pick.checked;controls();};
+      const sample=document.createElement('button');
+      sample.textContent='取样';sample.title='复制徽标样式';sample.hidden=!item.badge;
+      sample.onclick=()=>{
+        if(!item.badge)return;
+        mode(false);
+        for(const k of ['shape','bg','fg'])el(k).value=item.badge[k];
+        draw();
+      };
+      actions.append(sample);
+      row.append(pick,item.canvas,input,actions,remove);
       el('items').append(row);
     }
     controls();
@@ -201,6 +279,69 @@
       if (failed.length) status('跳过无效、透明或过大的图片' + ' · ' + failed.join(', '),true);
     });
   }
+  el('store').onclick=()=>run(storeDraft);
+  el('resume').onclick=()=>run(async()=>{
+    if(dirty&&!confirm('用草稿替换当前编辑内容？'))return;
+    const {content}=await draftCall(ref());
+    const data=decodeDraft(content);
+    installState(data);render();
+  });
+  el('undo').onclick=()=>history(undo,redo);
+  el('redo').onclick=()=>history(redo,undo);
+  for(const [id,value] of [['all',true],['none',false]])el(id).onclick=()=>{
+    for(const item of items)item.picked=value;
+    render(false);
+  };
+  el('sort').onclick=()=>{items.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));render();};
+  el('reverse').onclick=()=>{items.reverse();render();};
+  function bulk(fn){
+    if(!items.some(i=>i.picked))return status('请勾选图标',true);
+    try{
+      let n=0;
+      const next=items.map(item=>item.picked?fn({...item},n++):item);
+      const names=next.map(item=>item.name.trim().normalize('NFC').toLowerCase());
+      if(new Set(names).size!==names.length||names.some(name=>!name||name.length>48))throw Error('请检查名称长度及重复项');
+      items.splice(0,items.length,...next);render();
+    }catch(e){status(e.message,true);}
+  }
+  el('rename').onclick=()=>{
+    const first=el('first').valueAsNumber;
+    if(!Number.isInteger(first)||first<0||first>99999)return status('起始编号无效',true);
+    bulk((item,n)=>({...item,name:(el('prefix').value||'Line ')+(first+n)}));
+  };
+  function styled(item,style){
+    const c=badge(canvas(),style.text,style.bg,style.fg,style.shape);
+    delete item.original;
+    return {...item,badge:style,canvas:c};
+  }
+  el('style').onclick=()=>bulk(item=>{
+    if(!item.badge)throw Error('套用样式仅适用于徽标');
+    return styled(item,recipe(item.badge.text,el('bg').value,el('fg').value));
+  });
+  el('swap').onclick=()=>{
+    const old=el('old').value.toLowerCase(),color=el('new-color').value;
+    const rgb=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16));
+    const a=rgb(old),b=rgb(color);
+    bulk(item=>{
+      if(item.badge){
+        const style={...item.badge};
+        if(!['bg','fg'].some(k=>style[k].toLowerCase()===old))return item;
+        for(const k of ['bg','fg'])if(style[k].toLowerCase()===old)style[k]=color;
+        return styled(item,style);
+      }
+      const pixels=item.canvas.getContext('2d').getImageData(0,0,64,64), data=pixels.data;
+      let changed=false;
+      for(let i=0;i<data.length;i+=4){
+        if(!data[i+3]||a.some((v,j)=>v!==data[i+j]))continue;
+        data.set(b,i);changed=true;
+      }
+      if(changed){
+        item.canvas=canvas();item.canvas.getContext('2d').putImageData(pixels,0,0);
+        delete item.original;
+      }
+      return item;
+    });
+  };
   el('open').onclick = () => open(el('studio').hidden);
   el('close').onclick = () => open(false);
   el('image').onclick = () => { if (!editing) mode(true); else el('label').focus(); };
@@ -342,6 +483,13 @@
       c.getContext('2d').drawImage(image,0,0,64,64);
       return {name:icon.name,original:icon.original,canvas:c,badge:icon.badge};
     }));
+    let order=[];
+    if(pack){
+      const result=await api('/api/workspace/state',{method:'POST',body:JSON.stringify({key:'icon-order:'+pack.revision})}).catch(()=>null);
+      order=result?.value?.order||[];
+    }
+    if(Array.isArray(order)&&order.length)loaded.sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name));
+    originalImages.clear();for(const i of loaded)originalImages.set(i.original,i.canvas);
     items.splice(0,items.length,...loaded);
     current = pack;
     editing = replacing = null;
@@ -352,12 +500,14 @@
     el('local').value = pack?.mod_id || '';
     if (pack) workshop(pack);
     else el('workshop').open = false;
+    resetHistory();
     render(false);
   }
   function switchPack(id) {
     el('local').value = current?.mod_id || '';
     if ((dirty || editing) && !confirm('放弃当前未保存的图标包修改？')) return;
     run(async () => {
+      if(dirty)await storeDraft();
       await refreshPacks();
       await loadPack(id ? await local('open',{mod_id:id}) : null);
     });
@@ -365,6 +515,11 @@
   el('local').onchange = () => switchPack(el('local').value);
   el('new').onclick = () => switchPack('');
   el('reload').onclick = () => switchPack(current?.mod_id || '');
+  async function rememberOrder(pack){
+    const order=items.map(i=>i.name.trim());
+    await api('/api/workspace/state',{method:'POST',body:JSON.stringify({key:'icon-order:'+pack.revision,patch:{order}})})
+      .catch(e=>toast(e.message,true));
+  }
   async function saved(result, message) {
     await loadPack(result);
     const packs = await refreshPacks();
@@ -405,7 +560,9 @@
       '\n' + removed.map(i=>i.name).join(', ') : '';
     if (!confirm('保存到原图标包并备份当前版本？' + '\n' + current.name + warning)) return;
     payload.confirm_remove = !!removed.length;
-    await saved(await local('save',payload),'本地图标包已保存。请在游戏中重新加载模组。');
+    const result=await local('save',payload);
+    await rememberOrder(result);
+    await saved(result,'本地图标包已保存。请在游戏中重新加载模组。');
   });
   el('restore').onclick = () => run(async () => {
     if (!current || !confirm('恢复上次备份？当前已安装版本将自动备份，未保存的修改将丢失。')) return;
@@ -427,7 +584,9 @@
     const installed = bundle.meta;
     await api('/api/workspace/install-mod',{method:'POST',body:JSON.stringify({package:bundle.package})});
     const download = el('download').href;
-    await loadPack(await local('open',{mod_id:installed.mod_id}));
+    const pack=await local('open',{mod_id:installed.mod_id});
+    await rememberOrder(pack);
+    await loadPack(pack);
     const packs = await refreshPacks();
     window.lineStylePackChanged?.(current,packs);
     el('download').href = download;
@@ -436,6 +595,7 @@
     status('已安装，请在游戏中启用并另存。' + ' ' + installed.name);
   });
   draw();
+  resetHistory();
   render(false);
   if (new URLSearchParams(location.hash.split('?')[1]).get('studio') === '1') open(true);
 })();

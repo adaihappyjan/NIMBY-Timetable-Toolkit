@@ -362,3 +362,59 @@ test('sibling order lists stay distinct after a write and when reopening drafts'
   assert.equal(c.OPR.groups[1],updated);
   assert.equal(c.draftKey(),'draft:hash:A/14');
 });
+
+function planEditor() {
+  const c=harness();
+  c.OPR={
+    original:{entries:[{order_id:22, line_id:'L', time_seconds:300, days_mask:31,
+      offset_group_index:0,repeat_count:1,repeat_is_max:false,stacked_entries:[],timing_loop_bias:0}],
+      offset_distributions:Array.from({length:10},(_,group_index)=>({group_index,mode:'fixed',
+        fixed_interval_seconds:60,manual_duration_seconds:0,duration_line_id:null}))},
+    lines:[{id:'L', name:'Metro',selectors:[]}],selected:'S',revision:1
+  };
+  c.OPR.draft=structuredClone(c.OPR.original);
+  c.opruleRenderAll=()=>{};c.opruleSetDirty=()=>c.OPR.revision++;
+  vm.runInContext(between(app,'function opruleClone(', 'function opruleRefreshOutput(')+
+    between(app,'function opruleEntryEditable(', 'function opruleSyncEntries(')+
+    between(app,'function opruleLine(selected)', 'function opruleDeferredLine(')+
+    between(app,'async function opruleImportPlan(', 'function onOperatingRuleWriteDone('),c);
+  return c;
+}
+for(const version of ['v1','v2'])test('atomic timetable import including a late invalid offset ('+version+')',async()=>{
+  const c=planEditor(), initial=JSON.stringify(c.OPR.draft);
+  const plan=JSON.parse(initial);plan.format='nimby-custom-timetable-'+version;
+  plan.entries[0].time_seconds=800;
+  plan.offset_distributions[9].fixed_interval_seconds=-1;
+  const file={text:async()=>JSON.stringify(plan)};
+  await c.opruleImportPlan(file);
+  assert.equal(JSON.stringify(c.OPR.draft), initial);
+  assert.equal(c.OPR.revision,1);
+  plan.offset_distributions[9].fixed_interval_seconds=60;
+  await c.opruleImportPlan(file);
+  assert.equal(c.OPR.draft.entries[0].time_seconds,800,c.messages.join());
+  assert.equal(c.OPR.revision,2);
+});
+test('shift does not move an earlier row if a later time is invalid',()=>{
+  const c=planEditor(), rows=[{value:'05:10'},{value:'bad'}];
+  c.$('#oprule-shift').value='5';
+  c.opruleSelectedRows=()=>rows.map(x=>({querySelector:()=>x}));
+  vm.runInContext(between(app,'function opruleApplyShift(', 'function opruleNewRecord('),c);
+  c.opruleApplyShift(1);
+  assert.equal(rows[0].value,'05:10');
+});
+test('nested orders participate in workspace filtering and select-visible caps at 100',()=>{
+  const c=harness();
+  c.opruleKey=g=>g.selection_key;
+  c.W={catalog:{groups:Array.from({length:108},(_,i)=>({
+    kind:'timetable',editable:true,selection_key:String(i),entries:[{line_name:'A',stacked_entries:[
+      {line_name:'Garage '+i,line_id:'D',order_id:i}]}]
+  }))},selected:new Set()};
+  c.invalidate=c.renderCatalog=c.saveProject=c.status=()=>{};
+  vm.runInContext(between(ws,'  function orderRows(', '  function renderCatalog(')+
+    between(ws,'  function selectGroups(', "  $('#ws-family').onclick"),c);
+  c.$('#ws-search').value='garage 105';
+  assert.equal(c.filtered().length,1);
+  c.$('#ws-search').value='garage';
+  c.selectGroups(c.filtered());
+  assert.equal(c.W.selected.size,100);
+});

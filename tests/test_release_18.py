@@ -52,7 +52,7 @@ def test_station_free_slot_count_and_unknown_markers_fail_closed():
         at.registry(at.uvarint(1)+at.uvarint(3)+at.uvarint(0),0,2)
     with pytest.raises(ValueError):
         at.registry(station_table((0,1,2)),0,2)
-    # Sparse Track allocation is intentionally NOT enabled.
+    # A station table with a leading hole must never pass as a track table.
     with pytest.raises(ValueError):
         at.registry(station_table((0,)),0,1)
 

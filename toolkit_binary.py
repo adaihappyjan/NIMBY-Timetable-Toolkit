@@ -505,15 +505,50 @@ def repeat_field_position(
     return candidates[0]
 
 
-def locate_train_record(raw: bytes, train: dict) -> int:
+def index_train_markers(raw: bytes, trains: list[dict]):
+    """Locate all occurrences of same-width IDs by their shared varint suffix.
+
+    Values end in a byte below 128, so two occurrences of the suffix cannot
+    overlap. Fall back to individual searches on unusual exports or saves.
+    """
+    if len(trains) < 32:
+        return None
+    try:
+        markers = {encoded_id(t["id"]): [] for t in trains}
+    except (ValueError, KeyError, TypeError):
+        return None
+    first = next(iter(markers))
+    size, suffix = len(first), first[-3:]
+    if size<4 or any(len(m)!=size or m[-3:]!=suffix for m in markers):
+        return None
+    cursor = 0
+    for _ in range(250_000):
+        pos = raw.find(suffix, cursor)
+        if pos<0:
+            return markers
+        cursor = pos+len(suffix)
+        start = cursor-size
+        if start>=0:
+            hits = markers.get(raw[start:cursor])
+            if hits is not None:
+                hits.append(start)
+    return None
+
+
+def locate_train_record(raw: bytes, train: dict, *, marker_index=None) -> int:
     marker = encoded_id(train["id"])
     name = train["name"].encode("utf-8")
     candidates: list[int] = []
-    cursor = 0
-    while True:
-        found = raw.find(marker, cursor)
-        if found < 0:
-            break
+    def scan():
+        cursor = 0
+        while True:
+            found = raw.find(marker, cursor)
+            if found < 0:
+                return
+            yield found
+            cursor = found + 1
+
+    for found in (marker_index[marker] if marker_index is not None else scan()):
         probe = found + len(marker)
         try:
             _, probe = read_uvarint(raw, probe)
@@ -522,7 +557,6 @@ def locate_train_record(raw: bytes, train: dict) -> int:
             break
         if name_len == len(name) and raw[probe : probe + name_len] == name:
             candidates.append(found)
-        cursor = found + 1
     if len(candidates) != 1:
         raise RuntimeError(
             f"expected one train record for {train['name']}, found {len(candidates)}"

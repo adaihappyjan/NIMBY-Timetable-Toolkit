@@ -2,7 +2,8 @@
   'use strict';
   const field = name => document.getElementById('ls-' + name);
   const source = $('#save-select'), escape = escapeHtml;
-  const selected = new Set(), assigned = new Map(), history = [];
+  const selected = new Set(), assigned = new Map(), history = [], redo = [];
+  let assignmentJournal=Promise.resolve(), priorDraft;
   let data, icons, tags, groups, lines, preview, initialQuery = '', revision = 0, opened = false;
   const basename = path => path.split(/[\\/]/).pop();
   const option = (key, name) => '<option value="' + escape(key) + '">' + escape(name) + '</option>';
@@ -120,6 +121,7 @@
     const mode = field('mode').value;
     field('default').disabled = !n;
     field('undo').disabled = !history.length;
+    field('redo').disabled = !redo.length;
     field('instruction').textContent = mode === 'keep'
       ? "Select lines and click an icon. The selection clears after each assignment. Repeat and export all changes together."
       : "Tags apply only to the checked lines. Assigning an icon keeps them selected.";
@@ -171,6 +173,11 @@
     }).join('');
     list();
     if (assigned.size) window.holdLiveInputs?.();
+    const snapshot=data, patch={assignments:[...assigned]};
+    const key='line-draft:'+data.fingerprint;
+    assignmentJournal=assignmentJournal.catch(()=>{}).then(()=>api('/api/workspace/state',{
+      method:'POST',body:JSON.stringify({key,patch})
+    })).catch(error=>{if(data===snapshot)status(error.message,true);});
     status(assigned.size ? "Pending icons " + assigned.size + ' · ' + "Only a new copy will be written. The original is preserved." : "No changes to write.");
   }
   function assign(ids, key, targetsById=null) {
@@ -191,6 +198,7 @@
       else assigned.set(id, next);
     }
     if (previous.size) {
+      redo.length=0;
       history.push(previous);
       if (history.length > 50) history.shift();
     }
@@ -225,7 +233,7 @@
     selected.clear();
     window.iconStudioSelection?.([]);
     assigned.clear();
-    history.length = 0;
+    history.length = redo.length = 0;
     field('content').hidden = true;
     status("Checking lines and icons…");
     return startTask('workspace', {operation:'line-style', save:source.value}, {lineStyle:true,revision});
@@ -277,7 +285,7 @@
     icons = new Map(data.icons.map(i => [i.key,i]));
     const missing = key => key?.startsWith(id + '/') && !icons.has(key);
     for (const [line,key] of assigned) if (missing(key)) assigned.delete(line);
-    for (const previous of history) {
+    for (const previous of [...history,...redo]) {
       for (const [line,key] of previous) if (missing(key)) previous.set(line,undefined);
     }
     updatePacks();
@@ -304,7 +312,12 @@
     }
     if (result.save !== source.value) return;
     let local;
-    try { local = (await prefs(result.save)).value; }
+    let draft;
+    try {
+      await assignmentJournal;
+      local = (await prefs(result.save)).value;
+      draft = (await api('/api/workspace/state',{method:'POST',body:JSON.stringify({key:'line-draft:'+result.fingerprint})})).value;
+    }
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
@@ -330,6 +343,8 @@
     field('assignments').replaceChildren();
     list();
     gallery();
+    priorDraft=Array.isArray(draft?.assignments)?draft.assignments:[];
+    field('resume').hidden=!priorDraft.length;
     field('content').hidden = false;
     status([data.lines.length + " lines", data.tags.length + " tags",
       data.icons.length + " icons", ...new Set(data.icons.map(i => i.pack))].join('   ·   '));
@@ -344,7 +359,7 @@
     window.iconStudioSelection?.([]);
     data = null;
     assigned.clear();
-    history.length = 0;
+    history.length = redo.length = 0;
     field('content').hidden = true;
     updateSources();
     status("Save changed. Reload the data");
@@ -404,13 +419,29 @@
     if (button) assign([button.dataset.remove], null);
   };
   field('reset').onclick = () => assign([...assigned.keys()], null);
-  field('undo').onclick = () => {
-    if (!data || state.taskActive || !history.length) return;
-    for (const [id, key] of history.pop()) {
+  function moveAssignment(from, to) {
+    if (!data || state.taskActive || !from.length) return;
+    const inverse = new Map();
+    for (const [id, key] of from.pop()) {
+      inverse.set(id,assigned.get(id));
       if (key === undefined) assigned.delete(id);
       else assigned.set(id, key);
     }
+    to.push(inverse);
     renderAssignments();
+  }
+  field('undo').onclick = () => moveAssignment(history,redo);
+  field('redo').onclick = () => moveAssignment(redo,history);
+  field('resume').onclick = () => {
+    if(!data||state.taskActive||!priorDraft.length)return;
+    const draft=new Map(priorDraft);
+    for(const [id,key] of draft){
+      const line=lines.get(id);
+      if(!line?.paired||(key&&(!icons.has(key)||(line.depot&&!icons.get(key).station))))
+        return status("No matching draft for this revision",true);
+    }
+    if(assigned.size&&!confirm("Replace current edits with the draft?"))return;
+    assign([...new Set([...assigned.keys(),...draft.keys()])],null,draft);
   };
   field('mode').onchange = () => {
     field('tags').hidden = ['keep','clear'].includes(field('mode').value);
