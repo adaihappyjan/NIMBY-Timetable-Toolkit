@@ -78,7 +78,7 @@
           <small id="update-detail">Download and install safely from the toolkit.</small>
           <details id="update-notes-box" hidden><summary>Release notes</summary><pre id="update-notes"></pre></details>
         </div>
-        <label class="update-auto"><input id="update-auto-check" type="checkbox" checked> Check automatically on startup</label>
+        <label class="update-auto"><input id="update-auto-check" data-auto-update type="checkbox" checked> Check automatically on startup</label>
         <button class="text-button" id="update-dismiss" type="button">Later</button>
         <button class="primary-button" id="update-install" type="button">Download update and restart</button>
       </aside>
@@ -217,6 +217,7 @@
             <button class="primary-button scan-button" id="scan-button"><span>Run health check · No JSON</span><small>Read-only check · Large saves may take longer</small></button>
           </div>
           <div class="safety-strip"><span>✓</span>Health checks do not modify game saves. Reports and task records may be stored in the toolkit directory. Game-data changes create a new save copy.</div>
+          <label class="checkbox-label"><input type="checkbox" id="startup-update-check" data-auto-update checked>Check for toolkit updates at startup</label>
           <label class="checkbox-label"><input type="checkbox" id="follow-latest" checked>Follow the latest game save and timetable export for the same project</label>
           <p id="live-files-status" class="save-dir-hint" role="status">Checks every 5 seconds and waits for stable files. Does not export from the game or assume the newest files match.</p>
           <button id="live-files-apply" class="secondary-button" hidden>Use latest files and reload</button>
@@ -1001,7 +1002,7 @@
         <article class="author-card">
           <figure class="author-portrait">
             <img src="/assets/author-adaihappyjan.png" alt="Portrait of adaihappyjan" width="640" height="640">
-            <figcaption><strong>adaihappyjan</strong><span>You can call me Adai!</span></figcaption>
+            <figcaption><strong>adaihappyjan</strong><span>You can call me Adai!</span><small class="author-credit">Portrait art: <a href="https://www.pixiv.net/users/26489227" target="_blank" rel="noopener noreferrer">PoLa</a> (pixiv) · <a href="https://www.pixiv.net/artworks/110183004" target="_blank" rel="noopener noreferrer">「水着ルビー」</a></small></figcaption>
           </figure>
           <div class="author-story">
             <span class="author-handle">AUTHOR · @adaihappyjan</span>

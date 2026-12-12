@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import re
 import threading
 from urllib.error import HTTPError
@@ -62,3 +63,16 @@ def test_dependency_change_versions_entrypoint(tmp_path, monkeypatch):
     first = web.version_static_html(html)
     (tmp_path/'metro.js').write_text('// changed', encoding='utf-8')
     assert first != web.version_static_html(html)
+
+
+def test_startup_can_load_all_scripts_and_styles_concurrently(assets_server):
+    with urlopen(assets_server + "/", timeout=10) as response:
+        paths = re.findall(r'(?:src|href)="(/[^"?]+\.(?:js|css)\?[^"]+)"', response.read().decode())
+    assert len(paths) > 5
+
+    def fetch(asset):
+        with urlopen(assets_server + asset, timeout=10) as response:
+            return response.status == 200 and bool(response.read())
+
+    with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+        assert all(pool.map(fetch, paths))

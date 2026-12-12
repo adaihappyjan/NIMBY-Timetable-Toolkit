@@ -67,10 +67,11 @@
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
+    if(W.catalog?.save!==key)return;
     const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`草稿保存失败：${e.message}`,true));
   },400);}
-  async function restoreProject(){const key=W.catalog.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(key!==W.catalog?.save)return;
+  async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
     W.selected=new Set((value.selected||[]).filter(id=>W.catalog.groups.some(g=>g.schedule_id===id&&g.kind==='timetable')));W.windows=value.windows||[];
     for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
     for(const [id,cap] of Object.entries(value.depots||{})){const check=$$('[data-ws-depot]').find(e=>e.dataset.wsDepot===id);if(check)check.checked=true;const field=$$('[data-ws-capacity]').find(e=>e.dataset.wsCapacity===id);if(field)field.value=cap;}
@@ -141,8 +142,9 @@
         $('#ws-batch-result').textContent='旧预览已作废，未写入存档。';return;
       }
       W.previewContext=context;W.batchPayload=r.preview?context.payload:null;
-      W.preview=r.preview?r:null;$('#ws-apply').disabled=!r.preview;
-      $('#ws-batch-result').innerHTML=`<h4>${r.preview?'修改预览 · 尚未写入':'新存档已写入并反读校验'}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(['指令','原时间 / 星期','新时间 / 星期','新重复'],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:'新增',`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(['偏移组','原模式 / 秒','新模式 / 秒'],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
+      W.preview=r.preview&&!r.no_changes?r:null;$('#ws-apply').disabled=!W.preview;
+      const skipped=r.unchanged?.length?'<p>已符合预设，跳过 '+r.unchanged.length+' 张表 · '+r.unchanged.map(g=>esc(g.name)).join(' / ')+'</p>':'';
+      $('#ws-batch-result').innerHTML=`<h4>${r.preview?'修改预览 · 尚未写入':'新存档已写入并反读校验'}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+skipped+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(['指令','原时间 / 星期','新时间 / 星期','新重复'],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:'新增',`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(['偏移组','原模式 / 秒','新模式 / 秒'],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
       if(!r.preview){acceptance(r);await send('/api/workspace/state',{key:`workspace:${r.input_save}`,patch:{last_output:{output_save:r.output_save,output_file_sha256:r.output_file_sha256}}});await refreshFileLists();await files();}
     }else if(r.operation==='audit'){
       $('#ws-audit-result').innerHTML=`<p>${esc(r.scope)}</p><h4>${r.coverage.length} 列车 · ${r.issues.filter(i=>i.status==='error').length} 个时间错误 · ${r.issues.filter(i=>i.status==='unknown').length} 项待确认</h4><p>没有可读计划：${r.without_plan?.length||0} 列车；未访问所选车库：${r.without_depot?.length||0} 列车（不等于一定没有其他车库）。</p>`+table(['列车','问题','时间','时间差（秒）'],r.issues.slice(0,500).map(i=>[i.train,i.problem,clock(i.time),i.seconds]))+`<p>最多展示 500 个问题。</p><details><summary>七天覆盖明细</summary>${table(['列车','出现计划的星期','计划段数'],r.coverage.map(c=>[c.train,c.days.map(d=>['一','二','三','四','五','六','日'][d]).join('、'),c.runs]))}</details>`+r.depots.map(d=>`<h4>${esc(W.catalog?.lines.find(l=>l.id===d.line)?.name||d.line)} · 计划峰值 ${d.planned_peak??'未知'} / 容量 ${d.capacity} · ${d.over_capacity==null?'缺少车库记录':d.over_capacity?'超容量':'未发现计划超容量'}</h4><p>一周占用区间（周一 → 周日，前 60 段）：</p><div class="ws-occupancy">${d.intervals.slice(0,60).map(([s,e,tid])=>`<div><small>${esc(tid)}</small><span><i style="left:${s/6048}%;width:${Math.max(.1,(e-s)/6048)}%" title="${esc(clock(s)+' → '+clock(e))}"></i></span></div>`).join('')}</div>${table(['时间','计划占用'],d.timeline.slice(0,200).map(t=>[clock(t.time),t.occupied]))}`).join('');
@@ -154,21 +156,64 @@
     }
   };
   async function acceptance(r){
+    const revision=state.saveRevision;
     const key=`acceptance:${r.output_file_sha256}`,saved=(await send('/api/workspace/state',{key})).value;
+    if(revision!==state.saveRevision)return;
     $('#ws-acceptance').innerHTML=`<h4>当前输出验收</h4><p>${esc(r.output_save)}</p><p>✓ 压缩反读校验完成 · 原存档保留</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>我已在游戏加载此输出存档</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>我已检查出库、班距与回库</label><p>这两项是用户确认，不是工具自动判定。</p><button id="ws-accept-export">选择此输出并核对新导出</button>`;
     ['#ws-accept-load','#ws-accept-run'].forEach(id=>$(id).onchange=()=>send('/api/workspace/state',{key,patch:{loaded:$('#ws-accept-load').checked,running:$('#ws-accept-run').checked}}).catch(e=>status(e.message,true)));
-    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;run('pair');};
+    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');};
   }
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
   const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML='<button id="ws-undo">撤销一步</button><button id="ws-redo">重做</button><span id="ws-draft-state">草稿保存在本机，不写入存档</span>';$('#oprule-editor')?.prepend(draftBar);
   let journal=Promise.resolve();
-  function draftKey(){return OPR.fingerprint&&OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
-  function persistDraft(){const key=draftKey();if(!key)return;const patch={draft:clone(OPR.draft),undo:clone(W.undo.slice(-20)),redo:clone(W.redo.slice(-20))};journal=journal.catch(()=>{}).then(()=>send('/api/workspace/state',{key,patch})).then(()=>{$('#ws-draft-state').textContent='草稿已自动保存（未写入游戏）';}).catch(e=>{$('#ws-draft-state').textContent=`草稿保存失败：${e.message}`;});}
+  function draftKey(){return OPR.fingerprint&&OPR.selected&&OPR.draft?.schedule_id===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
+  function persistDraft(){
+    const key=draftKey();
+    if(!key)return;
+    const revision=OPR.revision;
+    const patch={draft:clone(OPR.draft),undo:clone(W.undo.slice(-20)),redo:clone(W.redo.slice(-20))};
+    // A 128-order draft fits on its own. Trim oldest undo history before
+    // sending, allowing for the backend's escaped Unicode JSON size check.
+    const size=item=>JSON.stringify(item).replace(/[^\x00-\x7f]/g,'xxxxxx').length;
+    let bytes=size(patch);
+    while((patch.undo.length||patch.redo.length)&&bytes>720000){
+      const oldest=(patch.undo.length>=patch.redo.length?patch.undo:patch.redo).shift();
+      bytes-=size(oldest);
+    }
+    const report=message=>{
+      if(key===draftKey()&&revision===OPR.revision)$('#ws-draft-state').textContent=message;
+    };
+    journal=journal.catch(()=>{}).then(()=>send('/api/workspace/state',{key,patch}))
+      .then(()=>report('草稿已自动保存（未写入游戏）'))
+      .catch(e=>report('草稿保存失败：'+e.message));
+  }
   window.workspaceDraftChanged=()=>{if(W.restoring||!OPR.draft)return;const next=clone(OPR.draft);if(W.draft&&JSON.stringify(next)!==JSON.stringify(W.draft)){W.undo.push(clone(W.draft));W.undo=W.undo.slice(-20);W.redo=[];}W.draft=next;persistDraft();};
-  window.workspaceDraftLoad=async()=>{const key=draftKey();W.undo=[];W.redo=[];W.draft=clone(OPR.draft);if(!key)return;try{await journal;const {value}=await send('/api/workspace/state',{key});if(key!==draftKey()||OPR.dirty)return;if(value.draft){OPR.draft=value.draft;W.draft=clone(value.draft);W.undo=value.undo||[];W.redo=value.redo||[];W.restoring=true;opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();W.restoring=false;$('#ws-draft-state').textContent='已恢复此存档、此表的草稿';}}catch(e){status(`草稿恢复失败：${e.message}`,true);}};
+  window.workspaceDraftLoad=async()=>{
+    const key=draftKey(), revision=OPR.revision;
+    W.undo=[];W.redo=[];W.draft=clone(OPR.draft);
+    $('#ws-draft-state').textContent='草稿保存在本机，不写入存档';
+    if(!key)return;
+    try{
+      await journal;
+      const {value}=await send('/api/workspace/state',{key});
+      if(key!==draftKey()||revision!==OPR.revision||OPR.dirty)return;
+      if(value.draft?.schedule_id!==OPR.selected)return;
+      OPR.draft=value.draft;W.draft=clone(value.draft);
+      W.undo=(value.undo||[]).filter(d=>d?.schedule_id===OPR.selected);
+      W.redo=(value.redo||[]).filter(d=>d?.schedule_id===OPR.selected);
+      W.restoring=true;
+      try{opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();}
+      finally{W.restoring=false;}
+      $('#ws-draft-state').textContent='已恢复此存档、此表的草稿';
+    }catch(e){status('草稿恢复失败：'+e.message,true);}
+  };
   function undo(redo){const source=redo?W.redo:W.undo,target=redo?W.undo:W.redo;if(!source.length)return;target.push(clone(OPR.draft));OPR.draft=source.pop();W.draft=clone(OPR.draft);W.restoring=true;opruleSetDirty(true);opruleRenderAll();W.restoring=false;persistDraft();}
   $('#ws-undo').onclick=()=>undo(false);$('#ws-redo').onclick=()=>undo(true);
-  $('#save-select').addEventListener('change',()=>{invalidate();status('存档已切换，请重新读取线路工作台。');});
+  $('#save-select').addEventListener('change',()=>{
+    clearTimeout(projectTimer);invalidate();W.catalog=null;W.selected.clear();W.results={};W.undo=[];W.redo=[];W.draft=null;
+    $('#ws-download-corridor').disabled=true;
+    for(const id of ['#ws-source','#ws-batch-result','#ws-pairs','#ws-depots','#ws-capacities','#ws-line-a','#ws-line-b','#ws-corridor-result','#ws-acceptance','#ws-audit-result'])$(id).textContent='';
+    renderCatalog();status('存档已切换，请重新读取线路工作台。');});
   window.restoreWorkspaceSelection=async()=>{try{const {value}=await send('/api/workspace/state',{key:'last-selection'});if(W.selectionTouched)return;for(const [id,key] of [['save-select','save'],['export-select','export']]){const el=document.getElementById(id);if(value[key]&&[...el.options].some(o=>o.value===value[key]))el.value=value[key];}refreshOutputNames();}catch(e){status(`选择状态恢复失败：${e.message}`,true);}};
   ['#save-select','#export-select'].forEach(id=>$(id).addEventListener('change',()=>{W.selectionTouched=true;send('/api/workspace/state',{key:'last-selection',patch:{save:$('#save-select').value,export:$('#export-select').value}}).catch(e=>status(e.message,true));}));
   // Persistent map pins survive random server ports; legacy browser data is imported once.

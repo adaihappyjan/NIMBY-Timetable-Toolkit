@@ -56,22 +56,21 @@ def project_state(root: Path, key: str, patch: dict | None = None) -> dict:
 
 
 def read_save(path: Path):
-    from toolkit_binary import split_save, Zstd
-    mark = fingerprint(path)
-    header, frame, offset = split_save(path)
+    from toolkit_binary import save_snapshot, Zstd
+    mark, header, frame, offset = save_snapshot(path)
     raw = Zstd().decompress(frame)
     if fingerprint(path) != mark:
         raise ValueError('读取期间存档已更新，请重新读取。')
     return mark, header, raw, offset
 
 
-def catalog(path: Path) -> dict:
+def catalog(path: Path, *, include_trains: bool = True) -> dict:
     import toolkit_scheduleconfig as sc
     from toolkit_savereader import read_schedule_assignments, read_trains_from_raw
     mark, header, raw, _ = read_save(path)
     groups = sc.read_operating_groups(raw)
-    assignments = {a.schedule_id: a for a in read_schedule_assignments(raw)}
-    trains = {t.id: t.name for t in read_trains_from_raw(raw)}
+    assignments = {a.schedule_id: a for a in read_schedule_assignments(raw)} if include_trains else {}
+    trains = {t.id: t.name for t in read_trains_from_raw(raw)} if include_trains else {}
     lines = sc.read_operating_lines(raw, groups)
     rows = []
     for g in groups:
@@ -187,7 +186,7 @@ def batch(path: Path, request: dict) -> dict:
     import toolkit_scheduleconfig as sc
     from toolkit_backend import write_output, emit_progress
     emit_progress('workspace',5,100,'正在读取当前存档并核对预览指纹…')
-    current = catalog(path)
+    current = catalog(path, include_trains=False)
     if request.get('fingerprint') != current['fingerprint']:
         raise ValueError('存档与预览指纹不一致，请重新读取和预览；未写入。')
     selected = request.get('selected') or []
@@ -197,7 +196,7 @@ def batch(path: Path, request: dict) -> dict:
     if mark != current['fingerprint']:
         raise ValueError('存档已更新，请重新预览')
     patched = raw
-    changes = []
+    changes, unchanged = [], []
     for n, sid in enumerate(selected):
         g = next((g for g in current['groups'] if g['schedule_id'] == sid), None)
         if not g or g['kind'] != 'timetable':
@@ -205,17 +204,25 @@ def batch(path: Path, request: dict) -> dict:
         emit_progress('workspace',15+int(n*60/len(selected)),100,f"正在校验 {n+1}/{len(selected)}：{g['schedule_name']}")
         options=request.get('preset', {})
         updates = period_preset(g, options, current['lines']) if options.get('periods') else preset_updates(g, options, current['lines'])
-        patched, before, after, fields = sc.set_operating_group(patched, sid, **updates)
+        patched, before, after, fields = sc.set_operating_group(patched, sid, allow_unchanged=True, **updates)
+        if not fields:
+            unchanged.append({'schedule_id': sid, 'name': g['schedule_name']})
+            continue
         changes.append({'schedule_id': sid, 'name': g['schedule_name'], 'before': sc.group_to_dict(before),
                         'after': sc.group_to_dict(after), 'fields': fields})
     manifest = {'action': 'workspace-batch', 'changes': changes, 'source_fingerprint': mark,
+                'unchanged': unchanged, 'no_changes': not changes,
                 'game_loaded': False, 'operation_verified': False,
                 'scope': '运营指令结构校验；不包含游戏寻路、轨道占用和实际调度验证'}
     if fingerprint(path) != mark:
         raise ValueError('处理期间存档发生变化，请重新预览')
+    preview_hash = hashlib.sha256(json.dumps(
+        [mark, selected, request.get('preset'), changes, unchanged], sort_keys=True
+    ).encode()).hexdigest()
     if not request.get('apply'):
-        return {**manifest, 'preview': True, 'fingerprint': mark}
-    preview_hash = hashlib.sha256(json.dumps(changes, sort_keys=True).encode()).hexdigest()
+        return {**manifest, 'preview': True, 'fingerprint': mark, 'preview_hash': preview_hash}
+    if not changes:
+        raise ValueError('所选运营表均已符合预设，无需写入新存档')
     if request.get('preview_hash') != preview_hash:
         raise ValueError('方案已经改变或没有预览，请先重新预览')
     return write_output(path, Path(request['output']), header, raw, patched, manifest, offset, 3)
@@ -445,8 +452,6 @@ def dispatch(request: dict, workers=1) -> dict:
         result = pair_exports(path, request['exports'], workers)
     elif action == 'batch':
         result = batch(path, request)
-        if result.get('preview'):
-            result['preview_hash'] = hashlib.sha256(json.dumps(result['changes'], sort_keys=True).encode()).hexdigest()
     elif action == 'audit':
         from toolkit_backend import load_objects, validate_save_export
         mark, _, raw, _ = read_save(path)

@@ -119,6 +119,9 @@ main { grid-column: 2; padding: 26px 38px 70px; max-width: 1500px; width: 100%; 
 .author-portrait figcaption { display:grid; gap:4px; margin-top:20px; text-align:center; }
 .author-portrait strong { color:var(--ink); font-size:21px; letter-spacing:.02em; }
 .author-portrait span { color:var(--muted); font-size:12px; }
+.author-credit { color:var(--muted); font-size:11px; line-height:1.5; }
+.author-credit a { color:var(--aqua); text-decoration:none; font-weight:700; }
+.author-credit a:hover { text-decoration:underline; }
 .author-story { position:relative; padding:42px 46px 44px; }
 .author-handle { display:inline-flex; padding:7px 11px; border:1px solid rgba(50,198,186,.35); border-radius:999px; background:rgba(50,198,186,.08); color:var(--aqua); font-size:10px; font-weight:900; letter-spacing:.12em; }
 .author-story h3 { margin:20px 0 12px; color:var(--ink); font-size:27px; }

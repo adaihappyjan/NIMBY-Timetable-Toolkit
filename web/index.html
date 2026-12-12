@@ -78,7 +78,7 @@
           <small id="update-detail">可直接在软件内安全下载并安装。</small>
           <details id="update-notes-box" hidden><summary>查看版本说明</summary><pre id="update-notes"></pre></details>
         </div>
-        <label class="update-auto"><input id="update-auto-check" type="checkbox" checked> 启动时自动检查</label>
+        <label class="update-auto"><input id="update-auto-check" data-auto-update type="checkbox" checked> 启动时自动检查</label>
         <button class="text-button" id="update-dismiss" type="button">稍后</button>
         <button class="primary-button" id="update-install" type="button">下载并重启更新</button>
       </aside>
@@ -217,6 +217,7 @@
             <button class="primary-button scan-button" id="scan-button"><span>开始体检 · 免 JSON</span><small>只读检查 · 大存档可能需要较久</small></button>
           </div>
           <div class="safety-strip"><span>✓</span>体检不修改游戏存档；检查结果与任务记录可能保存到工具箱目录。修改游戏数据时创建新存档副本。</div>
+          <label class="checkbox-label"><input type="checkbox" id="startup-update-check" data-auto-update checked>启动时自动检查工具箱更新</label>
           <label class="checkbox-label"><input type="checkbox" id="follow-latest" checked>自动跟进同一项目的最新游戏存档与时刻表导出</label>
           <p id="live-files-status" class="save-dir-hint" role="status">每 5 秒检查文件；等待写入稳定，不自动生成游戏导出，也不把最新文件当成已匹配。</p>
           <button id="live-files-apply" class="secondary-button" hidden>应用最新文件并重新读取</button>
@@ -1001,7 +1002,7 @@
         <article class="author-card">
           <figure class="author-portrait">
             <img src="/assets/author-adaihappyjan.png" alt="adaihappyjan 的头像" width="640" height="640">
-            <figcaption><strong>adaihappyjan</strong><span>叫我阿达就好啦！</span></figcaption>
+            <figcaption><strong>adaihappyjan</strong><span>叫我阿达就好啦！</span><small class="author-credit">头像绘制：<a href="https://www.pixiv.net/users/26489227" target="_blank" rel="noopener noreferrer">PoLa</a> (pixiv) · <a href="https://www.pixiv.net/artworks/110183004" target="_blank" rel="noopener noreferrer">「水着ルビー」</a></small></figcaption>
           </figure>
           <div class="author-story">
             <span class="author-handle">AUTHOR · @adaihappyjan</span>

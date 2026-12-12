@@ -67,10 +67,11 @@
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
+    if(W.catalog?.save!==key)return;
     const fields={};$$('#view-workspace input[id],#view-workspace select[id]').forEach(e=>{fields[e.id]=e.type==='checkbox'?e.checked:e.value;});
     send('/api/workspace/state',{key:`workspace:${key}`,patch:{fields,selected:[...W.selected],windows:W.windows||[],depots:depotValues(),weekdays:$$('[data-ws-day]:checked').map(e=>e.dataset.wsDay)}}).catch(e=>status(`Could not save draft: ${e.message}`,true));
   },400);}
-  async function restoreProject(){const key=W.catalog.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(key!==W.catalog?.save)return;
+  async function restoreProject(){const source=W.catalog,key=source.save;const {value}=await send('/api/workspace/state',{key:`workspace:${key}`});if(source!==W.catalog)return;
     W.selected=new Set((value.selected||[]).filter(id=>W.catalog.groups.some(g=>g.schedule_id===id&&g.kind==='timetable')));W.windows=value.windows||[];
     for(const [id,val] of Object.entries(value.fields||{})){const e=document.getElementById(id);if(e&&e.closest('#view-workspace')){if(e.type==='checkbox')e.checked=!!val;else e.value=val;}}
     for(const [id,cap] of Object.entries(value.depots||{})){const check=$$('[data-ws-depot]').find(e=>e.dataset.wsDepot===id);if(check)check.checked=true;const field=$$('[data-ws-capacity]').find(e=>e.dataset.wsCapacity===id);if(field)field.value=cap;}
@@ -141,8 +142,9 @@
         $('#ws-batch-result').textContent="Previous preview invalidated; no save written.";return;
       }
       W.previewContext=context;W.batchPayload=r.preview?context.payload:null;
-      W.preview=r.preview?r:null;$('#ws-apply').disabled=!r.preview;
-      $('#ws-batch-result').innerHTML=`<h4>${r.preview?"Change preview · Not written yet":"New save written and readback verified"}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(["Orders","Original time / day","New time / day","New repetition"],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:"Added",`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(["Offset groups","Original mode / seconds","New mode / seconds"],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
+      W.preview=r.preview&&!r.no_changes?r:null;$('#ws-apply').disabled=!W.preview;
+      const skipped=r.unchanged?.length?"<p>Already matches the preset. Skipped "+r.unchanged.length+" timetables · "+r.unchanged.map(g=>esc(g.name)).join(' / ')+'</p>':'';
+      $('#ws-batch-result').innerHTML=`<h4>${r.preview?"Change preview · Not written yet":"New save written and readback verified"}</h4>${r.output_save?`<p>${esc(r.output_save)}</p>`:''}`+skipped+r.changes.map(c=>`<details open><summary>${esc(c.name)}</summary>${table(["Orders","Original time / day","New time / day","New repetition"],c.after.entries.map(e=>{const old=c.before.entries.find(o=>o.order_id===e.order_id);return [e.line_name,old?`${clock(old.time_seconds)} / ${opruleDayText(old.days_mask)}`:"Added",`${clock(e.time_seconds)} / ${opruleDayText(e.days_mask)}`,e.repeat_is_max?'Max':`x${e.repeat_count}`];}))}${table(["Offset groups","Original mode / seconds","New mode / seconds"],c.after.offset_distributions.flatMap((g,i)=>JSON.stringify(g)!==JSON.stringify(c.before.offset_distributions[i])?[[i+1,`${c.before.offset_distributions[i].mode} / ${c.before.offset_distributions[i].fixed_interval_seconds}`,`${g.mode} / ${g.fixed_interval_seconds}`]]:[]))}</details>`).join('');
       if(!r.preview){acceptance(r);await send('/api/workspace/state',{key:`workspace:${r.input_save}`,patch:{last_output:{output_save:r.output_save,output_file_sha256:r.output_file_sha256}}});await refreshFileLists();await files();}
     }else if(r.operation==='audit'){
       $('#ws-audit-result').innerHTML=`<p>${esc(r.scope)}</p><h4>${r.coverage.length} Trains · ${r.issues.filter(i=>i.status==='error').length} timing errors · ${r.issues.filter(i=>i.status==='unknown').length} items to confirm</h4><p>No readable plan: ${r.without_plan?.length||0} trains; selected depot not visited: ${r.without_depot?.length||0} trains (other depots may still exist).</p>`+table(["Trains","Issues","Time","Time difference (s)"],r.issues.slice(0,500).map(i=>[i.train,i.problem,clock(i.time),i.seconds]))+`<p>Showing up to 500 issues.</p><details><summary>Coverage by day</summary>${table(["Trains","Days included in the plan","Planned segments"],r.coverage.map(c=>[c.train,c.days.map(d=>["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][d]).join('、'),c.runs]))}</details>`+r.depots.map(d=>`<h4>${esc(W.catalog?.lines.find(l=>l.id===d.line)?.name||d.line)} · Planned peak ${d.planned_peak??"Unknown"} / Capacity ${d.capacity} · ${d.over_capacity==null?"Missing depot records":d.over_capacity?"Over capacity":"No planned capacity overruns found"}</h4><p>Weekly occupancy (Monday → Sunday; first 60 intervals): </p><div class="ws-occupancy">${d.intervals.slice(0,60).map(([s,e,tid])=>`<div><small>${esc(tid)}</small><span><i style="left:${s/6048}%;width:${Math.max(.1,(e-s)/6048)}%" title="${esc(clock(s)+' → '+clock(e))}"></i></span></div>`).join('')}</div>${table(["Time","Planned occupancy"],d.timeline.slice(0,200).map(t=>[clock(t.time),t.occupied]))}`).join('');
@@ -154,21 +156,64 @@
     }
   };
   async function acceptance(r){
+    const revision=state.saveRevision;
     const key=`acceptance:${r.output_file_sha256}`,saved=(await send('/api/workspace/state',{key})).value;
+    if(revision!==state.saveRevision)return;
     $('#ws-acceptance').innerHTML=`<h4>Verify current output</h4><p>${esc(r.output_save)}</p><p>✓ Compression round-trip verified · Original save retained</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>I loaded this output save in the game</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>I checked depot departures, headways and returns</label><p>These are your confirmations, not automatic verification.</p><button id="ws-accept-export">Use this output and verify a fresh export</button>`;
     ['#ws-accept-load','#ws-accept-run'].forEach(id=>$(id).onchange=()=>send('/api/workspace/state',{key,patch:{loaded:$('#ws-accept-load').checked,running:$('#ws-accept-run').checked}}).catch(e=>status(e.message,true)));
-    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;run('pair');};
+    $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');};
   }
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
   const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML="<button id=\"ws-undo\">Undo</button><button id=\"ws-redo\">Redo</button><span id=\"ws-draft-state\">Drafts stay on this computer; no save writes</span>";$('#oprule-editor')?.prepend(draftBar);
   let journal=Promise.resolve();
-  function draftKey(){return OPR.fingerprint&&OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
-  function persistDraft(){const key=draftKey();if(!key)return;const patch={draft:clone(OPR.draft),undo:clone(W.undo.slice(-20)),redo:clone(W.redo.slice(-20))};journal=journal.catch(()=>{}).then(()=>send('/api/workspace/state',{key,patch})).then(()=>{$('#ws-draft-state').textContent="Draft saved locally (not written to the game)";}).catch(e=>{$('#ws-draft-state').textContent=`Could not save draft: ${e.message}`;});}
+  function draftKey(){return OPR.fingerprint&&OPR.selected&&OPR.draft?.schedule_id===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}
+  function persistDraft(){
+    const key=draftKey();
+    if(!key)return;
+    const revision=OPR.revision;
+    const patch={draft:clone(OPR.draft),undo:clone(W.undo.slice(-20)),redo:clone(W.redo.slice(-20))};
+    // A 128-order draft fits on its own. Trim oldest undo history before
+    // sending, allowing for the backend's escaped Unicode JSON size check.
+    const size=item=>JSON.stringify(item).replace(/[^\x00-\x7f]/g,'xxxxxx').length;
+    let bytes=size(patch);
+    while((patch.undo.length||patch.redo.length)&&bytes>720000){
+      const oldest=(patch.undo.length>=patch.redo.length?patch.undo:patch.redo).shift();
+      bytes-=size(oldest);
+    }
+    const report=message=>{
+      if(key===draftKey()&&revision===OPR.revision)$('#ws-draft-state').textContent=message;
+    };
+    journal=journal.catch(()=>{}).then(()=>send('/api/workspace/state',{key,patch}))
+      .then(()=>report("Draft saved locally (not written to the game)"))
+      .catch(e=>report("Could not save draft: "+e.message));
+  }
   window.workspaceDraftChanged=()=>{if(W.restoring||!OPR.draft)return;const next=clone(OPR.draft);if(W.draft&&JSON.stringify(next)!==JSON.stringify(W.draft)){W.undo.push(clone(W.draft));W.undo=W.undo.slice(-20);W.redo=[];}W.draft=next;persistDraft();};
-  window.workspaceDraftLoad=async()=>{const key=draftKey();W.undo=[];W.redo=[];W.draft=clone(OPR.draft);if(!key)return;try{await journal;const {value}=await send('/api/workspace/state',{key});if(key!==draftKey()||OPR.dirty)return;if(value.draft){OPR.draft=value.draft;W.draft=clone(value.draft);W.undo=value.undo||[];W.redo=value.redo||[];W.restoring=true;opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();W.restoring=false;$('#ws-draft-state').textContent="Draft restored for this save and timetable";}}catch(e){status(`Could not restore draft: ${e.message}`,true);}};
+  window.workspaceDraftLoad=async()=>{
+    const key=draftKey(), revision=OPR.revision;
+    W.undo=[];W.redo=[];W.draft=clone(OPR.draft);
+    $('#ws-draft-state').textContent="Drafts stay on this computer; no save writes";
+    if(!key)return;
+    try{
+      await journal;
+      const {value}=await send('/api/workspace/state',{key});
+      if(key!==draftKey()||revision!==OPR.revision||OPR.dirty)return;
+      if(value.draft?.schedule_id!==OPR.selected)return;
+      OPR.draft=value.draft;W.draft=clone(value.draft);
+      W.undo=(value.undo||[]).filter(d=>d?.schedule_id===OPR.selected);
+      W.redo=(value.redo||[]).filter(d=>d?.schedule_id===OPR.selected);
+      W.restoring=true;
+      try{opruleSetDirty(JSON.stringify(OPR.draft)!==JSON.stringify(OPR.original));opruleRenderAll();}
+      finally{W.restoring=false;}
+      $('#ws-draft-state').textContent="Draft restored for this save and timetable";
+    }catch(e){status("Could not restore draft: "+e.message,true);}
+  };
   function undo(redo){const source=redo?W.redo:W.undo,target=redo?W.undo:W.redo;if(!source.length)return;target.push(clone(OPR.draft));OPR.draft=source.pop();W.draft=clone(OPR.draft);W.restoring=true;opruleSetDirty(true);opruleRenderAll();W.restoring=false;persistDraft();}
   $('#ws-undo').onclick=()=>undo(false);$('#ws-redo').onclick=()=>undo(true);
-  $('#save-select').addEventListener('change',()=>{invalidate();status("Save changed; reload the line workspace.");});
+  $('#save-select').addEventListener('change',()=>{
+    clearTimeout(projectTimer);invalidate();W.catalog=null;W.selected.clear();W.results={};W.undo=[];W.redo=[];W.draft=null;
+    $('#ws-download-corridor').disabled=true;
+    for(const id of ['#ws-source','#ws-batch-result','#ws-pairs','#ws-depots','#ws-capacities','#ws-line-a','#ws-line-b','#ws-corridor-result','#ws-acceptance','#ws-audit-result'])$(id).textContent='';
+    renderCatalog();status("Save changed; reload the line workspace.");});
   window.restoreWorkspaceSelection=async()=>{try{const {value}=await send('/api/workspace/state',{key:'last-selection'});if(W.selectionTouched)return;for(const [id,key] of [['save-select','save'],['export-select','export']]){const el=document.getElementById(id);if(value[key]&&[...el.options].some(o=>o.value===value[key]))el.value=value[key];}refreshOutputNames();}catch(e){status(`Could not restore selection: ${e.message}`,true);}};
   ['#save-select','#export-select'].forEach(id=>$(id).addEventListener('change',()=>{W.selectionTouched=true;send('/api/workspace/state',{key:'last-selection',patch:{save:$('#save-select').value,export:$('#export-select').value}}).catch(e=>status(e.message,true));}));
   // Persistent map pins survive random server ports; legacy browser data is imported once.

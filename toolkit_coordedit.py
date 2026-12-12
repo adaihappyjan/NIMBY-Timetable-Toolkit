@@ -18,7 +18,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-from toolkit_binary import Zstd, split_save, read_uvarint, uvarint
+from toolkit_binary import Zstd, split_save, read_uvarint, uvarint, save_snapshot, publish_save
 
 WGS84_R = 6378137.0
 TYPE_STATION = 0x2
@@ -144,6 +144,7 @@ def set_station_coordinates(
     output_save: Path,
     updates: dict[str, tuple[float, float]],
     level: int = 3,
+    expected_fingerprint: str | None = None,
 ) -> dict:
     """Overwrite coordinates for the given stations (keyed by id hex or exact name).
 
@@ -157,7 +158,7 @@ def set_station_coordinates(
     if output_save.exists():
         raise RuntimeError(f"output already exists: {output_save}")
 
-    header, frame, frame_offset = split_save(input_save)
+    mark, header, frame, frame_offset = save_snapshot(input_save, expected_fingerprint)
     raw = bytearray(Zstd().decompress(frame))
     stations = read_stations_from_raw(bytes(raw))
 
@@ -220,12 +221,10 @@ def set_station_coordinates(
     if readback != raw_after:
         raise RuntimeError("压缩输出未通过反向解压校验")
 
-    output_save.parent.mkdir(parents=True, exist_ok=True)
-    partial = output_save.with_name(output_save.name + ".partial")
-    if partial.exists():
-        raise RuntimeError(f"发现残留临时文件: {partial}")
-    partial.write_bytes(output)
-    partial.replace(output_save)
+    from toolkit_workspace import fingerprint
+    if fingerprint(input_save) != mark:
+        raise RuntimeError("存档已变化，请重新读取后再写入")
+    publish_save(output_save, output)
 
     return {
         "input_save": str(input_save),
@@ -298,6 +297,7 @@ def set_station_names(
     level: int = 3,
     preview: bool = False,
     expected_fingerprint: str | None = None,
+    name_diagnostics: dict[str, str] | None = None,
 ) -> dict:
     """Write real station names into a NEW save (JSON-free binary edit).
 
@@ -314,12 +314,10 @@ def set_station_names(
 
     import hashlib
     import json
-    import os
-    source_hash = hashlib.sha256(input_save.read_bytes()).hexdigest()
+    source_hash, header, frame, frame_offset = save_snapshot(input_save)
     fingerprint = hashlib.sha256(json.dumps([source_hash, names, only_unnamed], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     if expected_fingerprint and expected_fingerprint != fingerprint:
         raise RuntimeError('存档或站名来源已变化，请重新预览站名')
-    header, frame, frame_offset = split_save(input_save)
     raw = Zstd().decompress(frame)
     stations = verified_name_stations(raw)
     by_id = {s.id: s for s in stations}
@@ -387,6 +385,9 @@ def set_station_names(
     changed_ids = {c['id'] for c in changes}
     unresolved = [{'id':s.id,'name':s.name,'reason':'所选导出没有可用名称；请从当前游戏重新导出，或手动填写 ID=站名'}
                   for s in stations if s.id not in changed_ids and not valid_station_name(s.name)]
+    if name_diagnostics:
+        for row in unresolved:
+            row["reason"] = name_diagnostics.get(row["id"], row["reason"])
     report = {'input_save':str(input_save),'changed_count':len(changes),'skipped_count':len(skipped),
               'changes':changes,'skipped':skipped,'unresolved':unresolved,'unresolved_count':len(unresolved),
               'station_count':len(stations),'fingerprint':fingerprint,'source_sha256':source_hash,'preview':preview}
@@ -413,20 +414,9 @@ def set_station_names(
     if Zstd().decompress(output[frame_offset:]) != raw_after:
         raise RuntimeError("压缩输出未通过反向解压校验")
 
-    output_save.parent.mkdir(parents=True, exist_ok=True)
-    partial = output_save.with_name(output_save.name + ".partial")
-    if partial.exists():
-        raise RuntimeError(f"发现残留临时文件: {partial}")
     if hashlib.sha256(input_save.read_bytes()).hexdigest()!=source_hash:
         raise RuntimeError('存档在校验期间变化，请重新预览')
-    with partial.open('xb') as stream:
-        stream.write(output)
-    try:
-        os.link(partial, output_save)  # Exclusive publication: never replace a racing output.
-    finally:
-        partial.unlink()
-
-    return {
+    result = {
         **report,
         "input_save": str(input_save),
         "output_save": str(output_save),
@@ -439,6 +429,9 @@ def set_station_names(
         "reverse_decompress_verified": True,
         "output_file_sha256": hashlib.sha256(output).hexdigest(),
     }
+    publish_save(output_save, output, manifest=json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"))
+    result["manifest_path"] = str(output_save.with_suffix(".manifest.json"))
+    return result
 
 
 _STATION_RE = re.compile(

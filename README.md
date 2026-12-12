@@ -113,6 +113,10 @@ Simplified Chinese translations for user-facing changes.
 Copyright © 2026 **adaihappyjan**. Released under the [MIT License](LICENSE).
 Retain copyright and license notices when redistributing.
 
+The author portrait (`web/assets/author-adaihappyjan.png`) is artwork by
+[PoLa](https://www.pixiv.net/users/26489227) on pixiv, from [“水着ルビー”](https://www.pixiv.net/artworks/110183004).
+It is not covered by the MIT License.
+
 Map data and components retain their own licenses and attribution requirements.
 See [NOTICE](NOTICE) and bundled third-party notices. Sources include OpenStreetMap,
 OpenRailwayMap and CARTO; map display uses Leaflet.

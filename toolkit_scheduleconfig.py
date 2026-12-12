@@ -231,10 +231,14 @@ def _all_schedule_names(raw: bytes) -> list[tuple[int, int, str, int]]:
     out: list[tuple[int, int, str, int]] = []
     i = 0
     end = len(raw) - 12
+    marker = bytes([sr.TYPE_SCHEDULE])
     while i < end:
-        if raw[i + 7] != sr.TYPE_SCHEDULE:
-            i += 1
-            continue
+        # Skip non-candidates in native code. Keep every occurrence, including
+        # the second record containing the operating group for a route.
+        pos = raw.find(marker, i + 7, end + 7)
+        if pos == -1:
+            break
+        i = pos - 7
         record = sr._is_id(raw, i, {sr.TYPE_SCHEDULE})
         if record:
             ident, after_id = record
@@ -576,8 +580,12 @@ def read_operating_lines(
 
 
 def get_operating_group(raw: bytes, key: str) -> OperatingGroup:
+    return _select_group(read_operating_groups(raw), key)
+
+
+def _select_group(groups: list[OperatingGroup], key: str) -> OperatingGroup:
     matches = [
-        group for group in read_operating_groups(raw)
+        group for group in groups
         if group.schedule_id == key or group.schedule_name == key
     ]
     if not matches:
@@ -976,6 +984,7 @@ def set_operating_group(
     offset_mode: str | None = None,
     fixed_interval_seconds: float | None = None,
     manual_duration_seconds: float | None = None,
+    *, allow_unchanged: bool = False,
 ) -> tuple[bytes, OperatingGroup, OperatingGroup, int]:
     """Edit one timetable group and return ``(raw, before, after, fields)``.
 
@@ -996,7 +1005,7 @@ def set_operating_group(
     CLI callers created before all ten distributions were decoded.
     """
     before_groups = read_operating_groups(raw)
-    before = get_operating_group(raw, key)
+    before = _select_group(before_groups, key)
     if not roundtrip_identity(raw, before):
         raise ValueError(f"round-trip identity failed for {before.schedule_name}")
     if entry_updates and entry_plan is not None:
@@ -1013,7 +1022,12 @@ def set_operating_group(
         "repeat_is_max", "continue_into_next", "line_id", "timing_event",
         "enter_selector", "exit_selector", "timing_selector",
     }
-    line_catalog = {line.line_id: line for line in read_operating_lines(raw, before_groups)}
+    # Day/time/offset presets preserve existing selectors byte-for-byte.
+    needs_lines = entry_plan is not None or any(
+        {"line_id", "enter_selector", "exit_selector", "timing_selector"}.intersection(values)
+        for values in (entry_updates or {}).values()
+    )
+    line_catalog = {line.line_id: line for line in read_operating_lines(raw, before_groups)} if needs_lines else {}
     expected_entry_plan: list[tuple] | None = None
     if entry_plan is not None:
         replacement, expected_entry_plan, allocator_field, final_counter = _build_entry_plan(
@@ -1079,6 +1093,8 @@ def set_operating_group(
             if timing_event not in TIMING_EVENTS:
                 raise ValueError("Timing event must be 0, 2, or 4")
             queue(entry.parameter_fields[2], timing_event)
+        if not needs_lines:
+            continue
         target_line = line_catalog.get(target_line_id)
         for field_name, parameter_index, label in (
             ("enter_selector", 3, "Enter"),
@@ -1181,12 +1197,16 @@ def set_operating_group(
         queue(distribution.fixed_interval_field, fixed_raw)
         queue(distribution.manual_duration_field, manual_raw)
         queue(distribution.duration_line_field, line_raw)
+    if allow_unchanged:
+        edits = [(off, length, value) for off, length, value in edits if raw[off:off + length] != value]
+        if not edits:
+            return raw, before, before, 0
     if not edits:
         raise ValueError("no operating-rule changes requested")
 
     new_raw = _apply_spans(raw, edits)
     after_groups = read_operating_groups(new_raw)
-    after = get_operating_group(new_raw, before.schedule_id)
+    after = _select_group(after_groups, before.schedule_id)
 
     before_other = {
         (g.schedule_id, g.schedule_name, g.group_start): _snapshot(g)

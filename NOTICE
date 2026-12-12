@@ -22,6 +22,11 @@ and attribution requirements, including:
   (BSD-3-Clause), @mapbox/point-geometry (ISC), fflate (MIT).
   Complete notices: third_party/autotrack/LICENSES.txt.
 
+- Author portrait (web/assets/author-adaihappyjan.png) — artwork by PoLa
+  (https://www.pixiv.net/users/26489227), from "水着ルビー"
+  (https://www.pixiv.net/artworks/110183004); the character belongs to its
+  rights holders. Not covered by this project's MIT License.
+
 Please comply with each service's usage terms and attribution requirements.
 
 The optional novice Windows bundle also redistributes official CPython and Node.js

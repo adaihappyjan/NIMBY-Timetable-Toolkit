@@ -169,3 +169,174 @@ test('binder guides basic-health users to deep check and rejects another source'
   c.$('#export-select').value='export-A'; c.$('#save-select').value='save-B';
   assert.equal(c.binderAnalysisCurrent(),false);
 });
+
+test('unchanged batch is explained without enabling a redundant write',async()=>{
+  const c=workspaceHarness();
+  await c.$('#ws-preview').onclick();
+  await c.window.workspaceResult({...result,no_changes:true,unchanged:[{name:'OT Line 1 Daily'}]},c.started[0].context);
+  assert.match(c.$('#ws-batch-result').innerHTML,/OT Line 1 Daily/);
+  assert.equal(c.$('#ws-apply').disabled,true);
+  await c.$('#ws-apply').onclick();
+  assert.equal(c.started.length,1);
+});
+
+function saveHarness(){
+  const c=harness();
+  c.Event=Event;
+  c.state.saveRevision=1;
+  c.state.sourceFingerprint='abc';
+  c.state.trackSegments=[1,2];
+  c.state.alignList=[{id:'001',name:'A',lon:1,lat:2}];
+  c.state.networkSource={save:'save-A',fingerprint:'abc'};
+  c.state.lineTimetable={save:'save-A',fingerprint:'abc'};
+  c.TTD={routes:[{id:'001',name:'Line'}],plan:{name:'previous'}};
+  c.REALNET={trackLayer:{clearLayers(){c.cleared=true;}}};
+  c.timestamp=()=>1;
+  c.outputPath=()=> 'output';
+  c.$('#ttd-w-line').value='0';c.$('#ttd-w-stop').value='30';
+  c.$('#save-select').dispatchEvent=()=>c.resetSaveViews();
+  c.renderBinderLines=c.populateAlignStations=c.renderAlignList=()=>{};
+  c.ttdPopulateLines=routes=>c.TTD.routes=routes;
+  c.started=[];
+  c.startTask=(action,payload)=>{c.started.push({action,payload});return true;};
+  vm.runInContext(between(app,'function resetSaveViews()', 'function onNetworkRead(')+
+    between(app,'function alignGenerate()', 'async function onAlignDone')+
+    between(app,'function ttdWriteRoute()', '// De-duplicate')+
+    between(app,'async function ttdWrite()', '/* ===== Custom persisted')+
+    between(app,'function renderLineTimetable(', 'function renderOpsAnalyze('),c);
+  return c;
+}
+test('map and stop writes require the same save and forward the read fingerprint',async()=>{
+  const c=saveHarness();
+  c.$('#save-select').value='save-B';
+  c.alignGenerate();await c.ttdWrite();
+  assert.equal(c.started.length,0);
+  c.$('#save-select').value='save-A';
+  c.alignGenerate();await c.ttdWrite();
+  assert.deepEqual(c.started.map(t=>t.payload.fingerprint),['abc','abc']);
+  c.renderLineTimetable({routes:[]});
+  assert.equal(c.TTD.routes.length,0);
+});
+test('replacement under the same filename clears old layers and edits, not a re-read of identical data',()=>{
+  const c=saveHarness();
+  c.bindReadSnapshot({fingerprint:'abc'});
+  assert.equal(c.state.alignList.length,1);
+  c.bindReadSnapshot({fingerprint:'new'});
+  assert.equal(c.cleared,true);
+  assert.equal(c.state.trackSegments.length,0);
+  assert.equal(c.state.alignList.length,0);
+  assert.equal(c.state.lineTimetable,null);
+  assert.equal(c.TTD.plan,null);
+  assert.equal(c.state.sourceFingerprint,'new');
+});
+test('late save response cannot populate views even after a switch back to the first path',async()=>{
+  const c=saveHarness();
+  c.state.taskSource={save:'save-A',revision:1};c.state.taskActive=true;
+  c.resetSaveViews();
+  c.finishTask=()=>{c.state.taskActive=false;};
+  c.api=async()=>({state:'complete',action:'network-read',result:{save:'save-A',fingerprint:'old'}});
+  c.onNetworkRead=()=>c.stale=true;
+  vm.runInContext(between(app,'async function pollOnce()', '// Snap the dock'),c);
+  await c.pollOnce();
+  assert.equal(c.stale,undefined);assert.equal(c.state.sourceFingerprint,null);
+  assert.equal(c.state.taskActive,false);
+});
+test('editor keeps the selected table and any edits made after starting a write',()=>{
+  const c=harness();
+  const ctx={revision:1,schedule:'A',fingerprint:'old',save:'source'};
+  const done={output_save:'new',output_file_sha256:'verified',after:{schedule_id:'A',entries:[]}};
+  c.opruleClone=structuredClone;c.opruleRenderEntries=c.opruleRenderDerived=c.opruleRenderGroupEditor=c.opruleRefreshOutput=()=>{};
+  c.opruleSetDirty=v=>c.OPR.dirty=v;c.window.workspaceDraftLoad=()=>c.loads++;
+  c.loads=0;c.escapeHtml=String;
+  vm.runInContext(between(app,'function onOperatingRuleWriteDone(', "$('#oprule-read')?.addEventListener"),c);
+  for(const [selected,revision] of [['B',2],['A',2],['B',1]]){
+    c.OPR={groups:[],selected,revision,baseSave:'source',fingerprint:'old',draft:{schedule_id:selected,edited:true},dirty:true};
+    c.onOperatingRuleWriteDone(done,ctx);
+    assert.equal(c.OPR.draft.edited,true);
+    assert.equal(c.OPR.dirty,true);
+    assert.equal(c.OPR.baseSave,'source');
+    assert.equal(c.loads,0);
+  }
+  c.OPR={groups:[],selected:'A',revision:1,baseSave:'source',fingerprint:'old',dirty:true};
+  c.onOperatingRuleWriteDone(done,ctx);
+  assert.equal(c.OPR.dirty,false);assert.equal(c.OPR.baseSave,'new');
+  assert.equal(c.OPR.fingerprint,'verified');assert.equal(c.loads,1);
+});
+test('updater and save worker are mutually exclusive in the interface',async()=>{
+  const c=harness();
+  c.state.update={available:true,install_supported:true,latest_version:'1.9.1'};
+  let release;
+  c.api=()=>new Promise(resolve=>release=resolve);
+  vm.runInContext(between(app,'async function installToolkitUpdate()', 'function renderSaveDir(')+
+    between(app,'async function startTask(', 'async function pollOnce()'),c);
+  c.state.taskActive=true;
+  await c.installToolkitUpdate();
+  assert.equal(release,undefined);
+  c.state.taskActive=false;
+  const pending=c.installToolkitUpdate();
+  assert.equal(c.state.updating,true);
+  assert.equal(await c.startTask('align-coords',{}),false);
+  release({update:{file_count:100}});await pending;
+  assert.equal(c.state.updating,true);
+  c.state.updating=false;c.api=async()=>{throw Error('offline');};
+  await c.installToolkitUpdate();assert.equal(c.state.updating,false);
+});
+
+test('late autosave restore and drafts for a different schedule cannot replace the current edit',async()=>{
+  const c=harness();
+  c.OPR={revision:3,fingerprint:'file',selected:'A',draft:{schedule_id:'A',local:true}};
+  c.W={};c.clone=structuredClone;c.status=()=>{};
+  let complete;
+  c.send=()=>new Promise(r=>complete=r);
+  vm.runInContext(between(ws,'  let journal=Promise.resolve();','  function undo(redo)'),c);
+  const load=c.window.workspaceDraftLoad();await new Promise(setImmediate);
+  c.OPR.revision++;
+  complete({value:{draft:{schedule_id:'A'}}});await load;
+  assert.equal(c.OPR.draft.local,true);
+  c.send=async()=>({value:{draft:{schedule_id:'B'}}});
+  await c.window.workspaceDraftLoad();
+  assert.equal(c.OPR.draft.schedule_id,'A');
+});
+test('oversized undo history is trimmed without dropping current draft or local undo',async()=>{
+  const c=harness();
+  const draft={schedule_id:'A',text:'车辆'.repeat(8500)};
+  c.OPR={revision:1,fingerprint:'file',selected:'A',draft};
+  c.W={undo:Array(20).fill(draft),redo:[]};c.clone=structuredClone;
+  c.send=async(_,body)=>{c.stored=body;};
+  vm.runInContext(between(ws,'  let journal=Promise.resolve();','  function undo(redo)'),c);
+  c.persistDraft();await new Promise(setImmediate);
+  assert.equal(c.stored.patch.draft.text,draft.text);
+  assert.equal(c.stored.key,'draft:file:A');
+  assert.ok(c.stored.patch.undo.length>0&&c.stored.patch.undo.length<20);
+  assert.equal(c.W.undo.length,20);
+});
+test('a second window taking the task slot cannot deliver its result to the first editor',async()=>{
+  const c=saveHarness();c.state.taskActive=true;
+  c.state.taskSource={save:'save-A',revision:1,taskId:'first'};
+  c.finishTask=()=>c.state.taskActive=false;
+  c.onNetworkRead=()=>c.stale=true;
+  c.api=async()=>({action:'network-read',task_id:'other',state:'complete',result:{save:'save-A',fingerprint:'abc'}});
+  vm.runInContext(between(app,'async function pollOnce()', '// Snap the dock'),c);
+  await c.pollOnce();
+  assert.equal(c.stale,undefined);assert.equal(c.state.taskActive,false);
+  assert.match(c.messages.at(-1),/任务记录/);
+});
+
+test('quick intervals switch to fixed mode in one edit and preserve inactive half-seconds',()=>{
+  const c=harness(), group={mode:'line-duration',fixed_interval_seconds:6.5,manual_duration_seconds:353.5,duration_line_id:'L1'};
+  const other={mode:'manual-duration'};
+  c.OPR={activeGroup:1,draft:{offset_distributions:[other,group]}};
+  let edits=0;
+  c.opruleSetDirty=()=>edits++;
+  c.opruleRenderGroupTabs=c.opruleRenderGroupEditor=()=>{};
+  vm.runInContext(between(app,'function opruleSyncGroupFromEditor(', 'function opruleDiff('),c);
+  c.opruleQuickInterval({target:{closest:()=>({dataset:{fixedMin:'7'}})}});
+  assert.equal(edits,1);
+  assert.deepEqual(group,{mode:'fixed',fixed_interval_seconds:420,manual_duration_seconds:353.5,duration_line_id:'L1'});
+  assert.deepEqual(other,{mode:'manual-duration'});
+  const edit=(sel,value)=>c.opruleSyncGroupFromEditor({target:{matches:s=>s===sel,value}});
+  edit('[data-group-fixed]','7.008333');
+  edit('[data-group-mode]','manual-duration');
+  edit('[data-group-line]','L2');
+  assert.deepEqual(group,{mode:'manual-duration',fixed_interval_seconds:420.5,manual_duration_seconds:353.5,duration_line_id:'L2'});
+});

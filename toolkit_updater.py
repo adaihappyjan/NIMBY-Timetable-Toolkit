@@ -277,8 +277,8 @@ def _manifest_from_bytes(data: bytes, expected_version: str) -> dict:
         if rel == MANIFEST_NAME or not isinstance(info, dict):
             raise RuntimeError("更新包文件清单包含无效项目")
         digest = str(info.get("sha256") or "").lower()
-        size = int(info.get("size") or -1)
-        if not _SHA256_RE.fullmatch(digest) or size < 0:
+        size = info.get("size")
+        if not _SHA256_RE.fullmatch(digest) or type(size) is not int or size < 0:
             raise RuntimeError(f"更新包文件清单项目无效：{rel}")
         if rel in normalized:
             raise RuntimeError(f"更新包文件清单存在重复路径：{rel}")
@@ -470,6 +470,7 @@ def launch_update_helper(
     package_root = Path(str(prepared["package_root"])).resolve()
     helper = package_root / "toolkit_updater.py"
     if not helper.is_file():
+        release_update_lock(prepared.get("lock_file"))
         raise RuntimeError("已验证更新包缺少更新助手")
     result_file = Path(settings_dir).resolve() / "update-result.json"
     executable = str(python_executable or sys.executable)
@@ -657,6 +658,7 @@ def apply_prepared_update(
                 changed_paths.add(relative)
         if read_current_version(target_root) != normalize_version(to_version):
             raise RuntimeError("更新完成后的版本回读不一致")
+        manifest_digest = hashlib.sha256((target_root / MANIFEST_NAME).read_bytes()).hexdigest()
         _write_update_result(
             result_file,
             {
@@ -667,6 +669,12 @@ def apply_prepared_update(
                 "backup_dir": str(backup_root),
             },
         )
+        # A failed install (including partial rollback) never gets a cleanup receipt.
+        _write_update_result(package_root.parent / ".installed.json", {
+            "target": str(target_root), "from_version": normalize_version(from_version),
+            "to_version": normalize_version(to_version),
+            "manifest_sha256": manifest_digest,
+        })
         success = True
     except Exception as exc:
         # Restore every managed file from backup; remove files that did not
@@ -677,7 +685,7 @@ def apply_prepared_update(
                 backup = _path_in(backup_root, relative)
                 if backup.is_file():
                     _replace_from(backup, target)
-                elif target.is_file() and relative in new_paths:
+                elif target.is_file() and (relative in new_paths or relative == MANIFEST_NAME):
                     target.unlink()
             except Exception as rollback_exc:
                 rollback_errors.append(f"{relative}: {rollback_exc}")
@@ -701,6 +709,85 @@ def apply_prepared_update(
             except Exception:
                 pass
     return success
+
+
+def _remove_verified_tree(folder: Path, version: str) -> None:
+    """Only unlink files listed by a valid manifest, leaving extra user files alone."""
+    if not folder.is_dir() or folder.resolve() != folder:
+        return
+    manifest = validate_staged_package(folder, version)
+    paths = [folder / name for name in manifest["files"]] + [folder / MANIFEST_NAME]
+    if any(p.resolve() != p or p.is_symlink() for p in paths):
+        return
+    for path in paths:
+        path.unlink()
+    parents = {p for path in paths for p in path.parents if p == folder or folder in p.parents}
+    for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+        try:
+            parent.rmdir()  # Never recursively delete unrecognized files.
+        except OSError:
+            pass
+
+
+def cleanup_installed_updates(settings: Path, target: Path) -> None:
+    """Called after the new UI answers. Retain its rollback copy and failed updates."""
+    settings, target = settings.resolve(), target.resolve()
+    root = settings / "updates"
+    if not root.is_dir() or root.resolve() != root or (target / ".git").exists():
+        return
+    lock = None
+    try:
+        lock = acquire_update_lock(settings)
+        current = read_current_version(target)
+        entries = []
+        for directory in root.iterdir():
+            match = re.fullmatch(r"(\d+\.\d+\.\d+)-[0-9a-f]{8}", directory.name)
+            if not match or not directory.is_dir() or directory.resolve() != directory:
+                continue
+            receipt = _load_json(directory / ".installed.json")
+            if not receipt or receipt.get("target") != str(target) or receipt.get("to_version") != match[1]:
+                continue
+            entries.append((directory, receipt))
+        # No rollback copies may be retired until this installation has booted
+        # with a matching, complete manifest and an intact backup.
+        if not entries or (len(entries) == 1 and not (entries[0][0] / "package").exists()
+                           and not any(entries[0][0].glob("*.zip"))):
+            return
+        digest = hashlib.sha256((target / MANIFEST_NAME).read_bytes()).hexdigest()
+        active = [(d, r) for d, r in entries if r["to_version"] == current and r.get("manifest_sha256") == digest]
+        if not active:
+            return
+        keep, latest = max(active, key=lambda item: str(item[1].get("finished_at", "")))
+        validate_staged_package(target, current)
+        retire = False
+        try:
+            if (keep / "backup").resolve() != keep / "backup":
+                return
+            validate_staged_package(keep / "backup", latest["from_version"])
+            retire = True
+        except (OSError, RuntimeError, KeyError, ValueError):
+            pass
+        for directory, receipt in entries:
+            version = receipt["to_version"]
+            if is_newer_version(version, current):
+                continue
+            try:
+                for tag in ("v" + version, version):
+                    archive = directory / ARCHIVE_NAME_TEMPLATE.format(tag=tag)
+                    if archive.is_file() and archive.resolve() == archive:
+                        archive.unlink()
+                _remove_verified_tree(directory / "package", version)
+                if retire and directory != keep and is_newer_version(current, version):
+                    _remove_verified_tree(directory / "backup", receipt["from_version"])
+                    if not (directory / "backup").exists() and not (directory / "package").exists():
+                        (directory / ".installed.json").unlink()
+                        directory.rmdir()
+            except (OSError, RuntimeError, KeyError, ValueError):
+                continue  # Leave locked or unverified files for recovery.
+    except (OSError, RuntimeError, KeyError, ValueError):
+        pass  # Housekeeping must never block startup or another update.
+    finally:
+        release_update_lock(lock)
 
 
 def read_update_result(settings_dir: Path, *, consume: bool = False) -> dict | None:

@@ -23,6 +23,19 @@ Disable startup checks in the update panel if desired; manual checks remain
 available. A checkout containing `.git` reports versions but cannot be overwritten
 by this updater. Update source checkouts through Git.
 
+## Task coordination and storage in v1.9.1
+
+The running toolkit reserves the background task slot from download through
+restart. A failed download or helper launch releases it for retry. During a
+save operation, wait for completion before installing an update.
+
+Once the new interface has loaded, the toolkit verifies the installed files.
+It then removes the downloaded ZIP and verified staging files for successful
+installs made with this updater. It keeps the latest rollback copy. Older
+backups are removed only after checking that copy. Failed updates, folders
+without a matching installation receipt and files outside the managed
+manifests are left for manual review.
+
 ## Verification
 
 Every accepted update must satisfy all of the following:

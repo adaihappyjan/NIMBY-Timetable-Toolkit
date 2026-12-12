@@ -233,7 +233,10 @@ def test_real_save_multi_table_roundtrip(tmp_path):
     current=ws.catalog(copied)
     selected=[g['schedule_id'] for g in current['groups'] if g['kind']=='timetable' and g['schedule_name'] in ('OT Line 1 Daily','OT Line 4 Daily')]
     assert len(selected)==2
-    request={'fingerprint':mark,'selected':selected,'preset':{'days_mask':31}}
+    # Saves can already be weekdays-only. Still exercise a real write in that case.
+    masks = {e['days_mask'] for g in current['groups'] if g['schedule_id'] in selected for e in g['entries']}
+    target = 127 if masks == {31} else 31
+    request={'fingerprint':mark,'selected':selected,'preset':{'days_mask':target}}
     preview=ws.dispatch({'operation':'batch','save':str(copied),**request})
     assert not list(tmp_path.glob('*.manifest.json'))
     output=tmp_path/'output.nimbyrails5'
@@ -244,6 +247,6 @@ def test_real_save_multi_table_roundtrip(tmp_path):
     new={g.schedule_id:sc.group_to_dict(g) for g in sc.read_operating_groups(Zstd().decompress(split_save(output)[1]))}
     assert old.keys()==new.keys()
     assert all(old[k]==new[k] for k in old if k not in selected)
-    assert all(e['days_mask']==31 for k in selected for e in new[k]['entries'])
+    assert all(e['days_mask']==target for k in selected for e in new[k]['entries'])
     with pytest.raises(ValueError,match='预览'):
         ws.batch(copied,{**request,'apply':True,'preview_hash':'wrong','output':str(tmp_path/'wrong.nimbyrails5')})

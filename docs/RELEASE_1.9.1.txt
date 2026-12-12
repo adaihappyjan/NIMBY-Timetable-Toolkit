@@ -1,0 +1,21 @@
+NIMBY Timetable Toolkit 1.9.1
+
+Save and timetable fixes
+- Quick interval buttons activate fixed spacing. Editing another offset field preserves exact half-second values.
+- The local server can handle the initial burst of scripts and styles. Windows short paths no longer appear to switch saves.
+- Switching saves clears map layers, station edits, stop lists and old previews. Coordinate and dwell edits check the source fingerprint.
+- A completed write preserves edits made while waiting, including edits to another timetable. Large drafts retain the current plan when older undo steps need to be trimmed for storage.
+- Concurrent saves and manifest writes refuse existing destinations. This protection also covers route construction, station names and MCP exports.
+- Batch presets skip timetables that already match. An unchanged batch creates no duplicate save.
+- The first stop can inherit the default dwell time. Large plans, coordinate edits and station name lists use request files to avoid Windows command-line limits.
+- Installing an update reserves the task slot until restart. Verified startup removes staged files from successful updates while retaining the latest rollback backup.
+
+简体中文
+- 快速间隔按钮直接切换到固定间隔模式，编辑其他偏移字段时保留原有半秒精度。
+- 扩大启动时本地服务连接队列，避免并发加载界面资源时出现连接失败。统一 Windows 短路径，避免误判存档切换。
+- 切换存档时清除旧地图图层、坐标列表、停站列表和旧预览。写入车站坐标及停站时间时校验存档指纹。
+- 保存期间切换时刻表或继续编辑，旧任务完成后会保留当前草稿。大型草稿优先保存当前方案，必要时缩短持久化撤销历史。
+- 同名存档、配套清单和 MCP 导出文件不会互相覆盖。自动铺轨和站名写入使用相同保护。
+- 批量配置会列出并跳过已符合预设的时刻表。全部符合时无需创建新副本。
+- 逐站停站时间允许首站留空继承。大型指令计划、坐标和站名改用请求文件，避免 Windows 命令行过长。
+- 更新和存档任务互斥。新版启动并通过校验后清理成功更新的暂存文件，保留最近一次回滚备份。

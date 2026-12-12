@@ -111,6 +111,7 @@ from toolkit_tilecache import control as tilecache_control, read_config as tilec
 from toolkit_tilewatch import configure as tilewatch_configure, status as tilewatch_status
 from toolkit_updater import (  # noqa: E402
     check_for_updates,
+    cleanup_installed_updates,
     launch_update_helper,
     prepare_update,
     read_current_version,
@@ -356,7 +357,8 @@ def file_info(path: Path) -> dict:
         "size": stat.st_size,
         "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
         "modified_ns": str(stat.st_mtime_ns),
-        "tool_generated": bool(TOOL_COPY_RE.search(path.name)),
+        "tool_generated": bool(TOOL_COPY_RE.search(path.name) or
+                               re.search(r"_CustomTimetable_\d{8}_\d{6}\.nimbyrails5$", path.name, re.I)),
     }
 
 
@@ -366,9 +368,10 @@ def recent_files() -> dict:
         # the UI will prompt the user to pick the real save directory.
         return {"saves": [], "exports": []}
     result={}
+    directory = SAVE_DIR.resolve()  # Match the canonical paths returned by worker validation.
     for group,pattern in [('saves','*.nimbyrails5'),('exports','*Timetable Export*.json')]:
         rows=[]
-        for path in SAVE_DIR.glob(pattern):
+        for path in directory.glob(pattern):
             try:
                 if path.is_file() and not path.is_symlink():rows.append(file_info(path))
             except OSError:continue  # Game may rotate autosaves while enumerating.
@@ -456,6 +459,7 @@ def manual_cleanup_execute(payload: dict) -> dict:
     # Hold the task slot throughout verification/recycling so another request
     # cannot start a save-reading/writing worker between the checks.
     with TASKS.lock:
+        TASKS.require_idle_updater()
         if TASKS.task and TASKS.task['process'].poll() is None:
             raise RuntimeError('后台任务正在使用文件，请等待完成后再清理')
         preview = manual_cleanup_preview(payload)
@@ -511,6 +515,31 @@ class TaskManager:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.task: dict | None = None
+        self.updating = False
+
+    def begin_update(self) -> None:
+        with self.lock:
+            if self.updating:
+                raise RuntimeError("更新已经在下载或安装中")
+            if self.task and self.task["process"].poll() is None:
+                raise RuntimeError("有存档任务正在运行，请等待任务完成后再更新")
+            self.updating = True
+
+    def update_failed(self) -> None:
+        with self.lock:
+            self.updating = False
+
+    def require_idle_updater(self) -> None:
+        # Caller holds self.lock through task launch or file cleanup.
+        if self.updating:
+            raise RuntimeError("更新正在进行，请等待工具箱重启")
+
+    @staticmethod
+    def _snapshot_args(payload: dict) -> list[str]:
+        mark = payload.get("fingerprint")
+        if not isinstance(mark, str) or not re.fullmatch(r"[0-9a-f]{64}", mark):
+            raise RuntimeError("请重新读取当前存档后再写入")
+        return ["--expected-fingerprint", mark]
 
     def _build_args(self, action: str, payload: dict) -> list[str]:
         if action == 'autotrack':
@@ -815,7 +844,7 @@ class TaskManager:
             if not route or len(route) > 500:
                 raise RuntimeError("请提供有效的线路 id 或名称")
             args = ["timetable-write", "--save", str(save), "--output", str(output),
-                    "--route", route]
+                    "--route=" + route, *self._snapshot_args(payload)]
             dwell = payload.get("dwell")
             scale = payload.get("dwell_scale")
             dwell_list = payload.get("dwell_list")
@@ -831,7 +860,7 @@ class TaskManager:
                     if not (1.0 <= vf <= 3600.0):
                         raise RuntimeError("逐站停站时间需在 1–3600 秒之间")
                     parts.append(str(vf))
-                args += ["--dwell-list", ",".join(parts)]
+                args.append("--dwell-list=" + ",".join(parts))
             elif dwell not in (None, "", 0):
                 dwell_f = float(dwell)
                 if not (1.0 <= dwell_f <= 7200.0):
@@ -897,7 +926,7 @@ class TaskManager:
                 raise RuntimeError("请至少提供一个车站坐标更新")
             if len(updates) > 2000:
                 raise RuntimeError("坐标更新数量过多")
-            args = ["align-coords", "--save", str(save), "--output", str(output)]
+            args = ["align-coords", "--save", str(save), "--output", str(output), *self._snapshot_args(payload)]
             for item in updates:
                 if not isinstance(item, str) or "=" not in item or len(item) > 200:
                     raise RuntimeError(f"坐标更新项无效：{item!r}")
@@ -1006,6 +1035,7 @@ class TaskManager:
 
     def start(self, action: str, payload: dict, workers: int) -> dict:
         with self.lock:
+            self.require_idle_updater()
             if self.task and self.task["process"].poll() is None:
                 raise RuntimeError("已有任务正在处理，请等待完成或先取消")
             if self.task:
@@ -1015,6 +1045,14 @@ class TaskManager:
             token = uuid.uuid4().hex
             result_path = TASK_DIR / f"{token}.result.json"
             progress_path = TASK_DIR / f"{token}.progress.jsonl"
+            # Keep validated worker arguments out of the Windows command line.
+            request_path = None
+            if action in {"operating-rule-write", "align-coords", "station-name-write", "timetable-write"}:
+                request_path = TASK_DIR / f"{token}.args.json"
+                atomic_store(request_path, {"args": args})
+                args = ["--task-args-file", str(request_path)]
+            elif action in {"workspace", "autotrack"}:
+                request_path = Path(args[-1])
             command = [
                 sys.executable,
                 str(BACKEND),
@@ -1027,19 +1065,21 @@ class TaskManager:
                 *args,
             ]
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            process = subprocess.Popen(
-                command,
-                cwd=str(ROOT),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=flags,
-            )
+            try:
+                process = subprocess.Popen(
+                    command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags,
+                )
+            except OSError:
+                if request_path:
+                    request_path.unlink(missing_ok=True)
+                raise
             self.task = {
                 "id": token,
                 "action": action,
                 "process": process,
                 "result_path": result_path,
+                "request_path": request_path,
                 "progress_path": progress_path,
                 "started": time.time(),
                 "progress_cursor": 0,
@@ -1102,6 +1142,11 @@ class TaskManager:
         task = self.task
         if not task or task.get('recorded') or task['process'].poll() is None:
             return
+        if task.get("request_path"):
+            try:
+                task["request_path"].unlink(missing_ok=True)
+            except OSError:
+                pass  # Startup cleanup retries old files.
         if result is None:
             try:
                 result = json.loads(task['result_path'].read_text('utf-8'))
@@ -1117,7 +1162,7 @@ class TaskManager:
 
     def is_running(self) -> bool:
         with self.lock:
-            return bool(self.task and self.task["process"].poll() is None)
+            return self.updating or bool(self.task and self.task["process"].poll() is None)
 
 
 TASKS = TaskManager()
@@ -1125,7 +1170,7 @@ LAST_PING = time.monotonic()
 HAD_CLIENT = False
 STARTUP_CLEANUP: dict | None = None
 STARTUP_UPDATE_RESULT: dict | None = None
-UPDATE_LOCK = threading.Lock()
+UPDATE_CLEANUP_STARTED = threading.Event()
 
 
 CAPABILITIES = [
@@ -1264,6 +1309,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
             if route == "/api/ping":
+                if parse_qs(parsed.query).get("ready") == ["1"] and not UPDATE_CLEANUP_STARTED.is_set() and not (ROOT / ".git").exists():
+                    UPDATE_CLEANUP_STARTED.set()
+                    threading.Thread(target=cleanup_installed_updates, args=(SETTINGS_DIR, ROOT), daemon=True).start()
                 HAD_CLIENT = True
                 LAST_PING = time.monotonic()
                 self.send_json({"ok": True})
@@ -1325,10 +1373,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "settings": write_settings(payload)})
                 return
             if route == "/api/update/install":
-                if TASKS.is_running():
-                    raise RuntimeError("有存档任务正在运行，请等待任务完成后再更新")
-                if not UPDATE_LOCK.acquire(blocking=False):
-                    raise RuntimeError("更新已经在下载或安装中")
+                TASKS.begin_update()
                 try:
                     prepared = prepare_update(
                         ROOT,
@@ -1343,8 +1388,10 @@ class Handler(BaseHTTPRequestHandler):
                         parent_pid=os.getpid(),
                         python_executable=sys.executable,
                     )
-                finally:
-                    UPDATE_LOCK.release()
+                except Exception:
+                    TASKS.update_failed()
+                    raise
+                # Keep the slot reserved through the delayed shutdown.
                 threading.Thread(target=_terminate_for_update, daemon=True).start()
                 self.send_json({"ok": True, "update": result})
                 return
@@ -1536,9 +1583,14 @@ def purge_stale_task_files(max_age_seconds: int = 86_400) -> None:
             pass
 
 
+class ToolkitHTTPServer(ThreadingHTTPServer):
+    # The UI requests more assets at startup than the default backlog of five.
+    request_queue_size = 64
+
+
 def make_server() -> ThreadingHTTPServer:
     """Bind to an ephemeral loopback port so we never clash with other apps."""
-    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    return ToolkitHTTPServer(("127.0.0.1", 0), Handler)
 
 
 def run_desktop_window(app_url: str, server: ThreadingHTTPServer) -> bool:

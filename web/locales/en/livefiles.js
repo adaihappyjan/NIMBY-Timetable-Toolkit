@@ -2,7 +2,7 @@
 const LiveFilePolicy = (() => {
   const signature=f=>f?`${f.path}|${f.size}|${f.modified_ns||f.modified_utc}`:'';
   const project=p=>String(p).split(/[\\/]/).pop().replace(/\.nimbyrails5$/i,'')
-    .replace(/_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Names|StopTimes?|GarageJoin|Align)_\d{8}_\d{6}/gi,'')
+    .replace(/_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|CustomTimetable|Names|StopTime(?:s|\d+s)?|GarageJoin|Align)_\d{8}_\d{6}/gi,'')
     .replace(/ Autosave \d+$/i,'').toLowerCase();
   function choose(files,save){
     const key=project(save), top=files.saves.find(f=>!f.tool_generated&&(!key||project(f.path)===key));
@@ -16,7 +16,7 @@ if(typeof window!=='undefined')(() => {
   let started=false,busy=false,timer=null,dirty=false,latest=null,baseline={},generation=0,applying=false;
   const check=$('#follow-latest'), notice=$('#live-files-status'), apply=$('#live-files-apply');
   const select=kind=>$(kind==='save'?'#save-select':'#export-select');
-  const locked=()=>state.taskActive||state.cleanupBusy||state.pollBusy||dirty;
+  const locked=()=>state.updating||state.taskActive||state.cleanupBusy||state.pollBusy||dirty;
   function remember(files){for(const [kind,key] of [['save','saves'],['export','exports']])baseline[kind]=LiveFilePolicy.signature(files[key].find(f=>f.path===select(kind).value));}
   function refreshOptions(files){
     for(const [kind,key] of [['save','saves'],['export','exports']]){
@@ -33,7 +33,7 @@ if(typeof window!=='undefined')(() => {
     return Object.entries(chosen).filter(([kind,f])=>f&&LiveFilePolicy.signature(f)!==baseline[kind]);
   }
   function applyChanges(force=false){
-    if(!check.checked||!latest)return;
+    if(state.updating||!check.checked||!latest)return;
     const changed=changes();
     if(!changed.length){notice.textContent="Following latest files: checks every 5 seconds and waits for stable writes. Newest does not mean matching.";apply.hidden=true;return;}
     if(locked()&&!force){notice.textContent="New files found; switching is deferred because a task, edit or loaded plan is active. Apply them below when ready; current inputs will not be discarded automatically.";apply.hidden=false;return;}

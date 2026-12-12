@@ -1638,7 +1638,7 @@ def command_line_timetable(args: argparse.Namespace) -> dict:
 
     path = Path(args.save)
     emit_progress("timetable", 1, 3, "正在解压并直读时刻模板…")
-    _header, frame, _offset = split_save(path)
+    mark, _header, frame, _offset = core.save_snapshot(path)
     raw = Zstd().decompress(frame)
     stations = {s.id: s.name for s in savereader.read_stations_from_raw(raw)}
     emit_progress("timetable", 2, 3, "正在展开逐站时刻…")
@@ -1665,6 +1665,7 @@ def command_line_timetable(args: argparse.Namespace) -> dict:
     return {
         "action": "line-timetable",
         "save": str(path),
+        "fingerprint": mark,
         "route_count": len(rows),
         "routes": rows,
     }
@@ -1803,13 +1804,14 @@ def command_track_geometry(args: argparse.Namespace) -> dict:
 
     path = Path(args.save)
     emit_progress("track", 1, 2, "正在解压并直读轨道几何…")
-    _header, frame, _offset = split_save(path)
+    mark, _header, frame, _offset = core.save_snapshot(path)
     raw = Zstd().decompress(frame)
     geo = savereader.read_track_geometry(raw)
     emit_progress("track", 2, 2, "轨道几何就绪")
     return {
         "action": "track-geometry",
         "save": str(path),
+        "fingerprint": mark,
         "node_count": geo.node_count,
         "segment_count": geo.segment_count,
         "total_length_km": round(geo.total_length_m / 1000.0, 1),
@@ -1858,6 +1860,7 @@ def command_network_read(args: argparse.Namespace) -> dict:
     emit_progress("network", 3, 3, "路网数据就绪")
     return {
         "action": "network-read",
+        "fingerprint": net["fingerprint"],
         "save": str(args.save),
         "lines": lines,
         "stations": map_stations,
@@ -1889,7 +1892,9 @@ def command_align_coords(args: argparse.Namespace) -> dict:
     if not updates:
         raise RuntimeError("没有要写入的坐标更新")
     emit_progress("align", 10, 100, "正在写入车站坐标并校验…")
-    manifest = coordedit.set_station_coordinates(args.save, args.output, updates)
+    manifest = coordedit.set_station_coordinates(
+        args.save, args.output, updates, expected_fingerprint=getattr(args, "expected_fingerprint", None)
+    )
     emit_progress("align", 100, 100, "坐标对齐完成")
     return {"action": "align-coords", **manifest}
 
@@ -1926,13 +1931,8 @@ def command_station_names(args: argparse.Namespace) -> dict:
         args.save, args.output, names,
         only_unnamed=not args.all, level=args.level,
         preview=getattr(args,'preview',False), expected_fingerprint=getattr(args,'fingerprint',None),
+        name_diagnostics=name_diagnostics,
     )
-    for row in manifest.get('unresolved',[]):
-        row['reason']=name_diagnostics.get(row['id'],row['reason'])
-    if manifest.get('output_save'):
-        manifest_path=Path(manifest['output_save']).with_suffix('.manifest.json')
-        atomic_json(manifest_path,manifest)
-        manifest['manifest_path']=str(manifest_path)
     emit_progress("stnname", 100, 100,
                   f"站名{'预览' if manifest['preview'] else '处理'}完成：{manifest['changed_count']} 个车站，仍缺名称 {manifest['unresolved_count']} 个")
     return {"action": "station-name-write", **manifest}
@@ -1950,7 +1950,7 @@ def command_timetable_write(args: argparse.Namespace) -> dict:
     import toolkit_timetable_writer as ttw
 
     emit_progress("ttwrite", 5, 100, "正在解压并定位线路停站时间…")
-    header, frame, frame_offset = split_save(args.save)
+    mark, header, frame, frame_offset = core.save_snapshot(args.save, getattr(args, "expected_fingerprint", None))
     raw = Zstd().decompress(frame)
     lines = ttw.find_line_timings(raw)
     line = next((lt for lt in lines if lt.id == args.route or lt.name == args.route), None)
@@ -2011,6 +2011,7 @@ def command_timetable_write(args: argparse.Namespace) -> dict:
 
     manifest = {
         "action": "timetable-write",
+        "source_fingerprint": mark,
         "mode": mode,
         "line_id": line.id,
         "line_name": line.name,
@@ -2083,10 +2084,7 @@ def command_operating_rule_write(args: argparse.Namespace) -> dict:
     """Write one verified operating-rule group into a NEW save."""
     import toolkit_scheduleconfig as scheduleconfig
     from toolkit_workspace import fingerprint
-    source_mark = fingerprint(Path(args.save))
-    expected = getattr(args, 'expected_fingerprint', None)
-    if expected and expected != source_mark:
-        raise RuntimeError('存档已变化，请重新读取此表后再写入；旧草稿仍保留。')
+    expected = getattr(args, "expected_fingerprint", None)
 
     entry_updates: dict[int, dict[str, float | int | bool | None]] = {}
     for item in args.entry or []:
@@ -2136,7 +2134,7 @@ def command_operating_rule_write(args: argparse.Namespace) -> dict:
         raise RuntimeError("没有要写入的运营规则")
 
     emit_progress("opwrite", 5, 100, "正在解压并唯一定位运营规则…")
-    header, frame, frame_offset = split_save(args.save)
+    source_mark, header, frame, frame_offset = core.save_snapshot(args.save, expected)
     raw = Zstd().decompress(frame)
     try:
         new_raw, before, after, fields_written = scheduleconfig.set_operating_group(
@@ -2155,6 +2153,7 @@ def command_operating_rule_write(args: argparse.Namespace) -> dict:
     emit_progress("opwrite", 70, 100, "正在复核指令参数与十个偏移组…")
     manifest = {
         "action": "operating-rule-write",
+        "source_fingerprint": source_mark,
         "schedule_id": before.schedule_id,
         "schedule_name": before.schedule_name,
         "group_name": before.group_name,
@@ -2984,27 +2983,6 @@ def write_output(
     readback = Zstd().decompress(output[frame_offset:])
     if readback != raw_after:
         raise RuntimeError("compressed output failed read-back verification")
-    output_save.parent.mkdir(parents=True, exist_ok=True)
-    partial_save = output_save.with_name(output_save.name + ".partial")
-    if partial_save.exists():
-        raise RuntimeError(f"stale partial output exists: {partial_save}")
-    try:
-        partial_save.write_bytes(output)
-        if sha256(partial_save.read_bytes()) != sha256(output):
-            raise RuntimeError("temporary output file failed checksum verification")
-        partial_save.replace(output_save)
-    except PermissionError as exc:
-        raise RuntimeError(
-            "无法写入新副本。请检查目录写入权限、磁盘空间和文件占用；"
-            "必要时选择有写入权限的目录后重试。无法写入："
-            f"{partial_save}"
-        ) from exc
-    finally:
-        try:
-            if partial_save.exists():
-                partial_save.unlink()
-        except PermissionError:
-            pass
     result = {
         **manifest,
         "save_compatibility": compatibility,
@@ -3021,11 +2999,17 @@ def write_output(
         "atomic_write_verified": True,
     }
     manifest_path = output_save.with_suffix(".manifest.json")
-    partial_manifest = manifest_path.with_name(manifest_path.name + ".partial")
-    partial_manifest.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    partial_manifest.replace(manifest_path)
+    metadata = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if manifest.get("source_fingerprint"):
+        from toolkit_workspace import fingerprint
+        if fingerprint(input_save) != manifest["source_fingerprint"]:
+            raise RuntimeError("存档已变化，请重新读取后再写入")
+    try:
+        core.publish_save(output_save, output, manifest=metadata)
+    except FileExistsError as exc:
+        raise RuntimeError(f"输出文件或清单已经存在，请换一个名称：{exc}") from exc
+    except PermissionError as exc:
+        raise RuntimeError(f"无法写入新副本，请检查目录权限或文件占用：{output_save}") from exc
     result["manifest_path"] = str(manifest_path)
     emit_progress("write", 100, 100, "新存档已安全写入")
     return result
@@ -3655,6 +3639,7 @@ def build_parser() -> argparse.ArgumentParser:
     ops_analyze.add_argument("--target-headway", type=int, dest="target_headway")
     align_coords = sub.add_parser("align-coords")
     align_coords.add_argument("--save", type=Path, required=True)
+    align_coords.add_argument("--expected-fingerprint")
     align_coords.add_argument("--output", type=Path, required=True)
     align_coords.add_argument("--update", action="append", default=[])
     station_names = sub.add_parser("station-name-write")
@@ -3670,6 +3655,7 @@ def build_parser() -> argparse.ArgumentParser:
     station_names.add_argument("--fingerprint")
     timetable_write = sub.add_parser("timetable-write")
     timetable_write.add_argument("--save", type=Path, required=True)
+    timetable_write.add_argument("--expected-fingerprint")
     timetable_write.add_argument("--output", type=Path, required=True)
     timetable_write.add_argument("--route", required=True, help="线路 id(0x…) 或名称")
     timetable_write.add_argument("--dwell", type=float, help="该线路统一停站时间(秒)")
@@ -3716,9 +3702,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def parse_worker_args(argv: list[str]) -> argparse.Namespace:
+    # The launcher writes only validated subcommand arguments, never global options.
+    if len(argv) >= 2 and argv[-2] == "--task-args-file":
+        request = json.loads(Path(argv[-1]).read_text("utf-8"))
+        args = request.get("args")
+        if (not isinstance(args, list) or not args or not all(isinstance(s, str) for s in args)
+                or args[0] not in {"operating-rule-write", "align-coords", "station-name-write", "timetable-write"}):
+            raise ValueError("invalid worker arguments")
+        argv = [*argv[:-2], *args]
+    return build_parser().parse_args(argv)
+
+
 def main() -> None:
-    parser = build_parser()
-    args = parser.parse_args()
+    args = parse_worker_args(sys.argv[1:])
     args.workers = max(1, min(32, args.workers))
     configure_progress(args.progress_file)
     try:

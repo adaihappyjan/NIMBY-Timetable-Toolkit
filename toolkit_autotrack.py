@@ -9,13 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import struct
 from contextvars import ContextVar
 from pathlib import Path
 
-from toolkit_binary import Zstd, split_save, split_save_bytes, read_uvarint, uvarint, require_verified_save
+from toolkit_binary import Zstd, split_save, split_save_bytes, read_uvarint, uvarint, require_verified_save, publish_save
 from toolkit_coordedit import lonlat_to_mercator, mercator_to_lonlat
 from toolkit_savereader import read_track_nodes
 
@@ -632,15 +631,10 @@ def _dispatch(request, progress=None):
     result.update(output_save=str(output),output_sha256=digest(data),game_validated=False,
                   operation='autotrack',source=str(source),appended_nodes=result['nodes'],
                   partial_output=bool(result.get('requires_partial_confirmation')))
-    # Stage bytes then publish with an exclusive hard link; no overwrite race.
-    # Failed staging remains a recognizable .partial, never a loadable broken save.
-    with partial.open('xb') as stream:
-        stream.write(data); stream.flush(); os.fsync(stream.fileno())
     try:
-        os.link(partial,output)
+        publish_save(output, data, manifest=json.dumps(
+            result, ensure_ascii=False, indent=2, allow_nan=False
+        ).encode('utf-8'))
     except OSError as exc:
         raise ValueError('无法安全发布新存档；未覆盖目标，请检查目录或文件系统权限') from exc
-    partial.unlink()
-    with manifest.open('x',encoding='utf-8') as stream:
-        json.dump(result,stream,ensure_ascii=False,indent=2,allow_nan=False)
     return result

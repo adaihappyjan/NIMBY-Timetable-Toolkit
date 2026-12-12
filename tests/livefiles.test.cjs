@@ -16,3 +16,8 @@ test('same-path overwrite detectable and names normalize',()=>{
   assert.equal(project('C:\\x\\City Autosave 4.nimbyrails5'),'city');
   assert.equal(project('C:\\x\\City_Names_20260930_175900.nimbyrails5'),'city');
 });
+
+test('custom timetables and uniform stop edits retain the source project',()=>{
+  assert.equal(project('City_CustomTimetable_20260930_175900.nimbyrails5'),'city');
+  assert.equal(project('City_StopTime30s_20260930_175900.nimbyrails5'),'city');
+});

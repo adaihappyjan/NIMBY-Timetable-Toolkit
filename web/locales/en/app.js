@@ -65,7 +65,7 @@ function updateFailureMessage(result) {
 async function api(path, options = {}) {
   const { timeoutMs = 20000, ...rest } = options;
   let controller, timer;
-  if (typeof AbortController !== 'undefined') { controller = new AbortController(); timer = setTimeout(() => controller.abort(), timeoutMs); }
+  if (timeoutMs>0 && typeof AbortController !== 'undefined') { controller = new AbortController(); timer = setTimeout(() => controller.abort(), timeoutMs); }
   try {
     const response = await fetch(path, { headers: { 'Content-Type': 'application/json', 'X-NIMBY-Language': document.documentElement?.lang || 'zh-CN' }, cache: 'no-store', signal: controller && controller.signal, ...rest });
     const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.error || "Operation failed"); return data;
@@ -107,13 +107,15 @@ async function loadBootstrap() {
   $('#cleanup-enabled').checked = data.settings.enabled; $('#cleanup-days').value = data.settings.days; $('#cleanup-keep').value = data.settings.keep;
   state.cleanup = data.cleanup; renderCleanup(); renderRoadmap(data.capabilities);
   renderSaveDir(data.save_status);
-  const updateAuto = $('#update-auto-check'); if (updateAuto) updateAuto.checked = data.settings.auto_check_updates !== false;
+  for (const el of $$('[data-auto-update]')) el.checked=data.settings.auto_check_updates!==false;
   const updateLabel = $('#update-label'); if (updateLabel) updateLabel.textContent = `v${data.app_version || '—'} · Check for updates`;
   if (data.update_result?.ok) toast(`Toolkit updated from v${data.update_result.from_version} Update to v${data.update_result.to_version}`);
   else if (data.update_result && !data.update_result.ok) toast(updateFailureMessage(data.update_result), true);
   if (data.startup_cleanup?.error) toast(`Startup cleanup incomplete: ${data.startup_cleanup.error}`, true);
   else if (data.startup_cleanup?.result?.moved_file_count) toast(`Startup cleanup moved ${data.startup_cleanup.result.moved_group_count} expired copy groups moved to Recycle Bin`);
-  if (data.settings.auto_check_updates !== false) setTimeout(() => checkToolkitUpdate(false), 900);
+  if (data.settings.auto_check_updates !== false) setTimeout(() => {
+    if ($('#update-auto-check')?.checked) checkToolkitUpdate(false);
+  }, 900);
   await window.restoreWorkspaceSelection?.();
   state.bootstrapReady=true;
   window.startLiveFiles?.(data);
@@ -139,7 +141,7 @@ function renderToolkitUpdate(update) {
 
 async function checkToolkitUpdate(force = false) {
   const button = $('#update-check');
-  if (button?.classList.contains('checking')) return;
+  if (state.updating || button?.classList.contains('checking')) return;
   button?.classList.add('checking'); if (button) button.disabled = true;
   try {
     const result = await api(`/api/update/check${force ? '?force=1' : ''}`, { timeoutMs: 25000 });
@@ -154,11 +156,13 @@ async function checkToolkitUpdate(force = false) {
 
 async function installToolkitUpdate() {
   const update = state.update;
-  if (!update?.available || !update.install_supported) return;
+  if (state.updating || !update?.available || !update.install_supported) return;
+  if (state.taskActive || state.cleanupBusy) return toast("A save task is running; wait for it to finish before updating", true);
   if (!confirm(`From v${update.current_version} Update to v${update.latest_version}.
 
 Download the official portable package, verify SHA-256 and every file, then close, replace and reopen the toolkit. Game saves and personal settings are not changed. Continue?`)) return;
   const install = $('#update-install'), dismiss = $('#update-dismiss'), check = $('#update-check');
+  state.updating=true;
   install.disabled = true; dismiss.disabled = true; check.disabled = true;
   install.textContent = "Downloading and verifying…";
   $('#update-detail').textContent = "Downloading from the official release. The app will restart after verification; do not open another instance.";
@@ -166,11 +170,12 @@ Download the official portable package, verify SHA-256 and every file, then clos
     const result = await api('/api/update/install', {
       method: 'POST',
       body: JSON.stringify({ version: update.latest_version }),
-      timeoutMs: 120000,
+      timeoutMs: 0, // The server owns the download timeout and shutdown reservation.
     });
     install.textContent = "Verified; restarting…";
     $('#update-detail').textContent = `Verified ${result.update.file_count} files and SHA-256 checks verified; replacing files and restarting.`;
   } catch (error) {
+    state.updating=false;
     install.disabled = false; dismiss.disabled = false; check.disabled = false;
     install.textContent = "Retry download and update";
     $('#update-detail').textContent = `Update did not start: ${error.message}`;
@@ -214,6 +219,7 @@ async function applySaveDir(path) {
   try {
     const res = await api('/api/config/save-dir', { method: 'POST', body: JSON.stringify({ path: path.trim() }) });
     setOptions($('#save-select'), res.files.saves); setOptions($('#export-select'), res.files.exports); setCompareOptions(res.files.exports); refreshOutputNames();
+    $('#save-select').dispatchEvent(new Event('change'));
     renderSaveDir(res.save_status);
     window.resetLiveFiles?.(res.files);
     toast(res.save_status.has_saves ? `Save directory changed; found ${res.save_status.save_count} saves` : "Directory changed, but no saves were found", !res.save_status.has_saves);
@@ -273,6 +279,7 @@ function durText(sec) {
 }
 function renderLineTimetable(r) {
   state.lineTimetable = r;
+  ttdPopulateLines(r.routes || []);
   const wrap = $('#timetable-lines');
   const routes = r.routes || [];
   if (!routes.length) { wrap.innerHTML = "<div class=\"placeholder\">No timed line templates found in this save.</div>"; return; }
@@ -281,7 +288,6 @@ function renderLineTimetable(r) {
     return `<details class="tt-line"${i === 0 ? ' open' : ''}><summary><i class="ov-swatch" style="background:${lineColor(t.color)}"></i><strong>${escapeHtml(t.name)}</strong><span>${t.stop_count} stops</span><span>Run ${durText(t.cycle_seconds)}</span></summary>`
       + `<div class="tt-scroll"><table class="tt-table"><thead><tr><th>Stations</th><th>Arrival</th><th>Departure</th><th>Stops</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }).join('');
-  ttdPopulateLines(routes);
   toast(`Stop-by-stop times loaded: ${routes.length} line templates`);
 }
 function renderOpsAnalyze(r) {
@@ -1307,7 +1313,49 @@ function syncStationNameExport(followSource=false) {
   const src = $('#export-select'), dst = $('#stationname-export');
   if (src && dst) { const old=dst.value; dst.innerHTML = src.innerHTML; dst.value = !followSource&&[...dst.options].some(o=>o.value===old)?old:src.value; }
 }
+// The selected file can change through the picker, directory refresh or live follow.
+function resetSaveViews() {
+  state.saveRevision = (state.saveRevision || 0) + 1;
+  Object.assign(state, {
+    sourceFingerprint:null, networkSource:null, trackSegments:[], trackDiagnostics:null,
+    network:null, allStations:{}, signals:[], savereaderTrains:[], alignList:[],
+    lineTimetable:null, analysis:null, plan:null, gameVersion:null, saveHealth:null,
+    saveOverview:null, opsAnalyze:null, reference:null, referenceCandidates:[],
+    mapSvg:null, metroLayout:null, mapSelected:new Set(), binderBinding:null
+  });
+  for (const layer of [REALNET.gameLayer, REALNET.signalLayer, REALNET.trackLayer]) layer?.clearLayers();
+  for (const id of ['#realnet-read-count','#map-canvas','#map-line-list','#timetable-lines','#ttd-w-stoplist',
+      '#pair-list','#schedule-list','#binder-fleet-list','#repair-list','#recover-target','#reference-list',
+      '#overview-meta','#ops-lines','#ops-summary','#stationname-count','#pair-count']) {
+    const el=$(id); if(el) el.textContent='';
+  }
+  for (const id of ['#ttd-w-result','#ttd-results','#map-render-panel','#oprule-result','#analytics-panel',
+      '#metric-grid','#findings-panel','#repair-panel','#overview-lists','#overview-metrics','#overview-health']) {
+    const el=$(id); if(el) el.hidden=true;
+  }
+  for (const id of ['#recover-btn','#find-reference-btn','#oprule-import','#oprule-export']) {
+    const el=$(id); if(el) el.disabled=true;
+  }
+  $('#health-summary').textContent="Save changed. Reload the data";
+  TTD.plan=null;
+  ttdPopulateLines([]);
+  renderBinderLines();
+  populateAlignStations();
+  renderAlignList();
+}
+function currentTaskSource(source) {
+  return !source || (source.revision === state.saveRevision && source.save === $('#save-select')?.value &&
+    (!source.export || source.export === $('#export-select')?.value));
+}
+function bindReadSnapshot(result) {
+  if (!result.fingerprint) return;
+  if (state.sourceFingerprint && state.sourceFingerprint !== result.fingerprint) {
+    $('#save-select').dispatchEvent(new Event('change'));
+  }
+  state.sourceFingerprint = result.fingerprint;
+}
 function onNetworkRead(result) {
+  state.networkSource = {save:result.save, fingerprint:result.fingerprint};
   state.network = { lines: result.lines || [], stations: result.stations || {} };
   state.allStations = result.all_stations || result.stations || {};
   state.signals = result.signals || [];
@@ -1357,15 +1405,18 @@ function alignGenerate() {
   if (!list.length) { toast("Alignment list is empty", true); return; }
   const save = $('#save-select')?.value;
   if (!save) { toast("Select a save in Overview & health first", true); return; }
+  const source=state.networkSource;
+  if (source?.save!==save || !source.fingerprint || source.fingerprint!==state.sourceFingerprint)
+    return toast("Reload the selected save before writing",true);
   let base = ($('#align-output').value || '').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\.nimbyrails5$/i, '');
   if (!base) base = `Coordinate alignment_${timestamp()}`;
   const saveName = save.split(/[\\/]/).pop().replace(/\.nimbyrails5$/i, '');
   const output = save.replace(/[^\\/]+$/, '') + base + '.nimbyrails5';
   const updates = list.map(a => `${a.id}=${a.lon},${a.lat}`);
-  startTask('align-coords', { save, output, updates });
+  startTask('align-coords', { save, output, updates, fingerprint:source.fingerprint }, {updates:JSON.stringify(list)});
 }
-async function onAlignDone(result) {
-  state.alignList = [];
+async function onAlignDone(result, context) {
+  if (context?.updates===JSON.stringify(state.alignList)) state.alignList = [];
   renderAlignList();
   const name = result.output_save?.split(/[\\/]/).pop() || "New save";
   toast(`New aligned save generated: ${name}(Rewrite ${result.changed_count} stops)`);
@@ -1649,6 +1700,7 @@ function finishTask() {
 }
 const WRITE_ACTIONS = new Set(['batch-migrate', 'fix-tasks', 'extension', 'recover-template', 'align-coords', 'timetable-write', 'station-name-write', 'operating-rule-write']);
 async function startTask(action, payload, context = null) {
+  if(state.updating){toast("Update in progress. Wait for the toolkit to restart",true);return false;}
   if(state.cleanupBusy){toast("Files are being verified or cleaned up. Wait before starting another task.",true);return false;}
   // Reserve the single task slot before any await; a second click must not
   // reset the first task's polling state or its preview context.
@@ -1660,8 +1712,10 @@ The toolkit still creates only a new save and never overwrites the original. Con
   }
   try {
     state.taskAction = action; state.taskContext = context; state.pollFailures = 0; state.pollBusy = false; state.taskActive = true;
-    if(['operating-rules','line-timetable','station-name-write','workspace'].includes(action)||(action==='autotrack'&&payload.operation!=='catalog'))window.holdLiveInputs?.();
-    await api('/api/task/start', { method:'POST', body:JSON.stringify({ action, ...payload }) });
+    state.taskSource = {save:$('#save-select')?.value, revision:state.saveRevision, export:payload.export===$('#export-select')?.value?payload.export:null};
+    if(['operating-rules','line-timetable','network-read','station-name-write','workspace'].includes(action)||(action==='autotrack'&&payload.operation!=='catalog'))window.holdLiveInputs?.();
+    const started=await api('/api/task/start', { method:'POST', body:JSON.stringify({ action, ...payload }) });
+    state.taskSource.taskId=started?.task_id;
     $('#task-dock').hidden = false; $('#task-progress').style.width = '2%'; $('#task-message').textContent = "Preparing task…";
     const worker = ensureTicker();
     if (worker) worker.postMessage('start'); else fallbackLoop();
@@ -1672,15 +1726,32 @@ The toolkit still creates only a new save and never overwrites the original. Con
 async function pollOnce() {
   if (state.pollBusy || !state.taskActive) return;
   state.pollBusy = true;
-  const taskContext = state.taskContext;
+  const taskContext = state.taskContext, source = state.taskSource;
   try {
     const s = await api(`/api/task/status?_=${Date.now()}`, { timeoutMs: 12000 });
+    if(source!==state.taskSource)return;
+    if (source?.taskId && s.task_id!==source.taskId) {
+      finishTask();
+      return toast("The active task changed. Check task history for your result",true);
+    }
     state.pollFailures = 0;
     if (s.state === 'running') {
       const p = s.progress || {}; $('#task-message').textContent = p.message || "Processing in background…"; $('#task-progress').style.width = `${p.percent || 3}%`; return;
     }
     if (s.state === 'complete') {
       finishTask();
+      const snapshot = ['line-timetable','network-read','track-geometry','operating-rules'].includes(s.action)
+        || (s.action==='workspace' && s.result.operation==='catalog');
+      const saveBound = snapshot || ['map-data','save-health','save-overview','analyze','ops-analyze','workspace',
+        'align-coords','timetable-write','operating-rule-write','station-name-write','find-reference'].includes(s.action);
+      if (saveBound && (!currentTaskSource(source) || (snapshot && s.result.save!==source?.save))) {
+        if(s.result.output_save) {
+          toast("New save created. Your current edits have been kept · "+s.result.output_save);
+          await refreshFileLists();
+        } else toast("Save changed. Reload the data");
+        return;
+      }
+      if (snapshot) bindReadSnapshot(s.result);
       if (s.action === 'autotrack') { await window.autotrackResult?.(s.result, taskContext); }
       else if (s.action === 'workspace') { await window.workspaceResult?.(s.result, taskContext); }
       else if (s.action === 'analyze') renderAnalysis(s.result);
@@ -1695,9 +1766,9 @@ async function pollOnce() {
       else if (s.action === 'ops-analyze') { renderOpsAnalyze(s.result); }
       else if (s.action === 'network-read') { onNetworkRead(s.result); }
       else if (s.action === 'track-geometry') { onTrackGeometry(s.result); }
-      else if (s.action === 'align-coords') { await onAlignDone(s.result); }
+      else if (s.action === 'align-coords') { await onAlignDone(s.result, taskContext); }
       else if (s.action === 'timetable-write') { onTimetableWriteDone(s.result); await refreshFileLists(); refreshOutputNames(); }
-      else if (s.action === 'operating-rule-write') { onOperatingRuleWriteDone(s.result); await refreshFileLists(); refreshOutputNames(); }
+      else if (s.action === 'operating-rule-write') { onOperatingRuleWriteDone(s.result, taskContext); await refreshFileLists(); refreshOutputNames(); }
       else if (s.action === 'station-name-write') { onStationNamesDone(s.result); await refreshFileLists(); refreshOutputNames(); }
       else if (s.action === 'network-diff') renderNetworkDiff(s.result);
       else { toast(`New save created: ${s.result.output_save?.split(/[\\/]/).pop() || "Operation complete"}`); await refreshFileLists(); refreshOutputNames(); }
@@ -1705,11 +1776,12 @@ async function pollOnce() {
     }
     if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || "Background operation failed"); window.workspaceFailure?.(s.result?.error || "Background operation failed"); toast(s.result?.error || "Background operation failed", true); return; }
   } catch (e) {
+    if(!state.taskActive || state.taskSource!==source){ toast(e.message,true); return; }
     state.pollFailures = (state.pollFailures || 0) + 1;
     if (state.pollFailures <= 10) { $('#task-message').textContent = `Connection lost; retrying…(${state.pollFailures})`; return; }
     finishTask(); toast(`Cannot retrieve task status: ${e.message}`, true);
   } finally {
-    state.pollBusy = false;
+    if(source===state.taskSource)state.pollBusy = false;
   }
 }
 // Snap the dock up to date the instant the window is shown again.
@@ -1722,6 +1794,7 @@ async function refreshFileLists() {
   if ([...$('#compare-after').options].some(x=>x.value===afterValue)) $('#compare-after').value=afterValue;
   if ([...$('#save-select').options].some(x=>x.value===saveValue)) $('#save-select').value=saveValue;
   if ([...$('#export-select').options].some(x=>x.value===exportValue)) $('#export-select').value=exportValue;
+  if ($('#save-select').value!==saveValue) $('#save-select').dispatchEvent(new Event('change'));
 }
 async function updateCleanupPreview() {
   const options=cleanupOptions(),signature=JSON.stringify(options),sequence=(state.cleanupSequence||0)+1;
@@ -1881,6 +1954,7 @@ $('#ops-read')?.addEventListener('click', () => {
 });
 $('#headway-calc')?.addEventListener('click', calcHeadwayPlan);
 $('#headway-export')?.addEventListener('click', exportHeadwayPlan);
+$('#save-select').addEventListener('change', resetSaveViews);
 $('#save-select').addEventListener('change', refreshOutputNames);
 $('#save-dir-box')?.addEventListener('toggle', e => { e.target.dataset.userToggled = '1'; });
 $('#save-dir-apply')?.addEventListener('click', () => applySaveDir($('#save-dir-input').value));
@@ -1889,6 +1963,7 @@ $('#save-dir-detect')?.addEventListener('click', async () => {
   try {
     const res = await api('/api/config/save-dir', { method: 'POST', body: JSON.stringify({ detect: true }) });
     setOptions($('#save-select'), res.files.saves); setOptions($('#export-select'), res.files.exports); setCompareOptions(res.files.exports); refreshOutputNames();
+    $('#save-select').dispatchEvent(new Event('change'));
     renderSaveDir(res.save_status);
     toast(res.save_status.has_saves ? `Scan complete; found ${res.save_status.save_count} saves` : "Scan complete; no save directory found", !res.save_status.has_saves);
     window.resetLiveFiles?.(res.files);
@@ -2165,6 +2240,7 @@ $('#cancel-task').addEventListener('click',async()=>{try{await api('/api/task/ca
 const TTD = { routes: [], plan: null };
 function ttdPopulateLines(routes){
   TTD.routes = (routes||[]).filter(r=>r.stops && r.stops.length>=2);
+  const write=$('#ttd-w-write'); if(write) write.disabled=!TTD.routes.length;
   const sel = $('#ttd-line'); if(!sel) return;
   if(!TTD.routes.length){ sel.innerHTML="<option value=\"\">No timed lines</option>"; }
   else sel.innerHTML = TTD.routes.map((r,i)=>`<option value="${i}">${escapeHtml(r.name)} · ${r.stop_count} stops · ${durText(r.cycle_seconds)}</option>`).join('');
@@ -2311,6 +2387,7 @@ function ttdCompute(){
 }
 function ttdRender(){
   const p=TTD.plan, box=$('#ttd-results'); if(!p||!box) return;
+  box.hidden=false;
   const svg=ttdMarey(p);
   const metrics=`<div class="ttd-metrics">
     <div class="metric-card"><small>Theoretical train count</small><b>${p.fleet}</b><em>trains (including turnaround ${(p.layover/60).toFixed(1)} min)</em></div>
@@ -2410,7 +2487,10 @@ async function ttdWrite(){
   const r=ttdWriteRoute(); if(!r) return toast("Read lines from the save and select a line first",true);
   ttdWriteRefreshOutput();
   const output=$('#ttd-w-output')?.value; if(!output) return toast("Cannot generate output filename",true);
-  const payload={ save, output, route: (r.id||r.name) };
+  const source=state.lineTimetable;
+  if(source?.save!==save || !source.fingerprint || source.fingerprint!==state.sourceFingerprint)
+    return toast("Reload the selected save before writing",true);
+  const payload={ save, output, route: (r.id||r.name), fingerprint:source.fingerprint };
   if(ttdWriteMode()==='perstop'){
     const list=ttdWriteCollectList();
     if(!list.length) return toast("This line has no configurable stops",true);
@@ -2459,6 +2539,7 @@ function opruleRefreshOutput(){
   el.value=`${dir}${base}_CustomTimetable_${timestamp()}.nimbyrails5`;
 }
 function opruleSetDirty(value=true){
+  OPR.revision=(OPR.revision||0)+1;
   OPR.dirty=!!value;
   const label=$('#oprule-dirty');
   if(label){ label.textContent=OPR.dirty?"Unsaved changes":"Unchanged"; label.classList.toggle('dirty',OPR.dirty); }
@@ -2632,10 +2713,10 @@ function opruleLineOptions(selected){
 function opruleRenderGroupEditor(){
   const box=$('#oprule-group-editor'); if(!box||!OPR.draft) return;
   const group=OPR.draft.offset_distributions[OPR.activeGroup]; if(!group) return;
-  const mins=value=>(Number(value||0)/60).toFixed(2).replace(/\.00$/,'').replace(/(\.\d)0$/,'$1');
+  const mins=value=>Number((Number(value||0)/60).toFixed(6));
   box.innerHTML=`<label class="oprule-field">Distribution<select data-group-mode><option value="fixed" ${group.mode==='fixed'?'selected':''}>Fixed interval</option><option value="manual-duration" ${group.mode==='manual-duration'?'selected':''}>Distribute over manual total duration</option><option value="line-duration" ${group.mode==='line-duration'?'selected':''}>Distribute over line running time</option></select></label>`
-    +`<label class="oprule-field">Fixed interval (min)<input type="number" min="0" max="1440" step="0.5" data-group-fixed value="${mins(group.fixed_interval_seconds)}"><small>${group.mode==='fixed'?"Active value":"Stored value"}</small></label>`
-    +`<label class="oprule-field">Manual total duration (min)<input type="number" min="0" max="1440" step="0.5" data-group-manual value="${mins(group.manual_duration_seconds)}"><small>${group.mode==='manual-duration'?"Active value":"Stored value"}</small></label>`
+    +`<label class="oprule-field">Fixed interval (min)<input type="number" min="0" max="1440" step="any" data-group-fixed value="${mins(group.fixed_interval_seconds)}"><small>${group.mode==='fixed'?"Active value":"Stored value"}</small></label>`
+    +`<label class="oprule-field">Manual total duration (min)<input type="number" min="0" max="1440" step="any" data-group-manual value="${mins(group.manual_duration_seconds)}"><small>${group.mode==='manual-duration'?"Active value":"Stored value"}</small></label>`
     +`<label class="oprule-field">Duration source line<select data-group-line>${opruleLineOptions(group.duration_line_id)}</select><small>${group.mode==='line-duration'?"This mode requires a selection":"Not used in fixed/manual mode"}</small></label>`
     +`<div class="oprule-quick-intervals">Quick fixed interval: ${[1,2,5,7,10,15,30].map(x=>`<button type="button" class="text-button" data-fixed-min="${x}">${x} min</button>`).join('')}</div>`
     +`<div class="oprule-group-note">All three inputs are stored separately; changing modes retains inactive values. A fixed interval offsets individual trains on the same order. It is not the running time between stations.</div>`;
@@ -2745,13 +2826,25 @@ function opruleGenerateSmart(){
   OPR.draft.entries.sort((a,b)=>(a.time_seconds??Infinity)-(b.time_seconds??Infinity));
   opruleSetDirty(); opruleRenderAll(); toast(`Generated ${count} target departure orders; IDs are assigned when writing. Actual departures remain subject to the game's simulation`);
 }
-function opruleSyncGroupFromEditor(){
+function opruleSyncGroupFromEditor({target}){
   const group=OPR.draft?.offset_distributions?.[OPR.activeGroup]; if(!group) return;
-  group.mode=$('[data-group-mode]')?.value||group.mode;
-  group.fixed_interval_seconds=Math.max(0,(+$('[data-group-fixed]')?.value||0)*60);
-  group.manual_duration_seconds=Math.max(0,(+$('[data-group-manual]')?.value||0)*60);
-  group.duration_line_id=$('[data-group-line]')?.value||null;
+  // Durations are stored as half-seconds. Do not rewrite inactive fields from rounded display values.
+  const seconds=()=>Math.round(Math.max(0,Number(target.value)||0)*120)/2;
+  if(target.matches('[data-group-mode]')) group.mode=target.value;
+  else if(target.matches('[data-group-fixed]')) group.fixed_interval_seconds=seconds();
+  else if(target.matches('[data-group-manual]')) group.manual_duration_seconds=seconds();
+  else if(target.matches('[data-group-line]')) group.duration_line_id=target.value||null;
+  else return;
   opruleSetDirty(); opruleRenderGroupTabs();
+  if(target.matches('[data-group-mode]')) opruleRenderGroupEditor();
+}
+function opruleQuickInterval(event){
+  const button=event.target.closest('[data-fixed-min]');
+  const group=OPR.draft?.offset_distributions?.[OPR.activeGroup];
+  if(!button||!group)return;
+  group.mode='fixed';
+  group.fixed_interval_seconds=Number(button.dataset.fixedMin)*60;
+  opruleSetDirty(); opruleRenderGroupTabs(); opruleRenderGroupEditor();
 }
 function opruleDiff(){
   const entries=opruleSyncEntries(), all=entries.flatMap(entry=>[entry,...entry.stacked_entries]);
@@ -2774,6 +2867,7 @@ function opruleDiff(){
 async function opruleWrite(){
   const save=OPR.baseSave||$('#save-select')?.value;
   if(!save) return toast("Select a save first",true); if(!OPR.draft) return toast("Load and select a timetable first",true);
+  if (!OPR.fingerprint || OPR.selected!==OPR.draft.schedule_id) return toast("Reload the selected save before writing",true);
   let changes; try{ changes=opruleDiff(); }catch(e){ return toast(e.message,true); }
   if(!changes.entry_plan&&!changes.distributions.length) return toast("The current plan makes no changes",true);
   opruleRefreshOutput(); const output=$('#oprule-output')?.value; if(!output) return toast("Cannot generate output filename",true);
@@ -2781,7 +2875,8 @@ async function opruleWrite(){
   if(!confirm(`Will write the complete order plan ${newCount?`(Added ${newCount} items Order ID)`:''}, Edit ${changes.distributions.length} offset groups and create a new save.
 The original save will not be overwritten. Continue?`)) return;
   const box=$('#oprule-result'); if(box){box.hidden=false;box.className='ttd-write-result';box.textContent="Creating and verifying a custom-timetable save…";}
-  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:OPR.draft.schedule_id,entry_plan:changes.entry_plan,distributions:changes.distributions});
+  await startTask('operating-rule-write',{save,output,fingerprint:OPR.fingerprint,schedule:OPR.draft.schedule_id,entry_plan:changes.entry_plan,distributions:changes.distributions},
+    {revision:OPR.revision, schedule:OPR.selected, fingerprint:OPR.fingerprint, save:OPR.baseSave});
 }
 function oprulePlan(){
   const diff=opruleDiff();
@@ -2796,8 +2891,10 @@ function opruleExportPlan(){
 }
 async function opruleImportPlan(file){
   if(!file||!OPR.draft) return;
+  const revision=OPR.revision;
   try{
     const plan=JSON.parse(await file.text());
+    if(revision!==OPR.revision)throw new Error("Reload the selected save before writing");
     if(!['nimby-custom-timetable-v1','nimby-custom-timetable-v2'].includes(plan.format)||!Array.isArray(plan.entries)||!Array.isArray(plan.offset_distributions)) throw new Error("Not a timetable plan exported by this toolkit");
     if(plan.offset_distributions.length!==10) throw new Error("The plan must contain 10 offset groups");
     if(plan.format==='nimby-custom-timetable-v1'){
@@ -2817,7 +2914,14 @@ async function opruleImportPlan(file){
   }catch(e){toast(`Import failed: ${e.message}`,true);}
   finally{const input=$('#oprule-import');if(input)input.value='';}
 }
-function onOperatingRuleWriteDone(res){
+function onOperatingRuleWriteDone(res, context){
+  if(!context || context.revision!==OPR.revision || context.schedule!==OPR.selected ||
+     context.schedule!==res.after?.schedule_id || context.fingerprint!==OPR.fingerprint || context.save!==OPR.baseSave){
+    const pending=$('#oprule-result');
+    if(pending) pending.hidden=true;
+    toast("New save created. Your current edits have been kept · "+res.output_save);
+    return;
+  }
   OPR.fingerprint=res.output_file_sha256||null;
   const box=$('#oprule-result'), after=res.after||{}, file=(res.output_save||'').split(/[\\/]/).pop()||"New save";
   const index=OPR.groups.findIndex(g=>g.schedule_id===after.schedule_id); if(index>=0) OPR.groups[index]=after;
@@ -2853,28 +2957,30 @@ $('#oprule-sort')?.addEventListener('click',opruleSortEntries);
 $('#oprule-smart-generate')?.addEventListener('click',opruleGenerateSmart);
 $('#oprule-group-tabs')?.addEventListener('click',event=>{const tab=event.target.closest('[data-offset-tab]');if(!tab)return;OPR.activeGroup=+tab.dataset.offsetTab;opruleRenderGroupTabs();opruleRenderGroupEditor();});
 $('#oprule-group-editor')?.addEventListener('input',opruleSyncGroupFromEditor);
-$('#oprule-group-editor')?.addEventListener('click',event=>{const button=event.target.closest('[data-fixed-min]');if(!button)return;const input=$('[data-group-fixed]');input.value=button.dataset.fixedMin;opruleSyncGroupFromEditor();opruleRenderGroupEditor();});
+$('#oprule-group-editor')?.addEventListener('click',opruleQuickInterval);
 $('#oprule-copy-group')?.addEventListener('click',()=>{if(!OPR.draft)return;OPR.copiedGroup=opruleClone(OPR.draft.offset_distributions[OPR.activeGroup]);$('#oprule-paste-group').disabled=false;toast(`Offset group duplicated ${OPR.activeGroup+1}`);});
 $('#oprule-paste-group')?.addEventListener('click',()=>{if(!OPR.copiedGroup||!OPR.draft)return;const index=OPR.activeGroup,current=OPR.draft.offset_distributions[index],pasted=opruleClone(OPR.copiedGroup);if(index===0&&!pasted.duration_line_id)pasted.duration_line_id=current.duration_line_id;OPR.draft.offset_distributions[index]={...pasted,group_index:index,group_number:index+1};opruleSetDirty();opruleRenderGroupTabs();opruleRenderGroupEditor();});
 $('#oprule-reset')?.addEventListener('click',()=>{if(!OPR.original||!confirm("Discard all unsaved changes to this timetable?"))return;OPR.draft=opruleClone(OPR.original);OPR.activeGroup=0;opruleSetDirty(false);opruleRenderAll();window.workspaceDraftChanged?.();});
 $('#oprule-export')?.addEventListener('click',opruleExportPlan);
 $('#oprule-import')?.addEventListener('change',event=>opruleImportPlan(event.target.files?.[0]));
 $('#oprule-write')?.addEventListener('click',opruleWrite);
-$('#save-select')?.addEventListener('change',()=>{OPR.groups=[];OPR.original=null;OPR.draft=null;OPR.dirty=false;OPR.baseSave=null;const sel=$('#oprule-schedule');if(sel){sel.disabled=true;sel.innerHTML="<option value=\"\">Reload the data</option>";}const ed=$('#oprule-editor');if(ed)ed.hidden=true;opruleRefreshOutput();});
+$('#save-select')?.addEventListener('change',()=>{OPR.revision=(OPR.revision||0)+1;OPR.fingerprint=null;OPR.selected=null;OPR.lines=[];OPR.copiedGroup=null;OPR.groups=[];OPR.original=null;OPR.draft=null;OPR.dirty=false;OPR.baseSave=null;const sel=$('#oprule-schedule');if(sel){sel.disabled=true;sel.innerHTML="<option value=\"\">Reload the data</option>";}const ed=$('#oprule-editor');if(ed)ed.hidden=true;opruleRefreshOutput();});
 window.addEventListener('resize',()=>requestAnimationFrame(opruleLayoutTimeline));
 
 $('#update-check')?.addEventListener('click', () => checkToolkitUpdate(true));
 $('#update-install')?.addEventListener('click', installToolkitUpdate);
 $('#update-dismiss')?.addEventListener('click', () => { $('#update-banner').hidden = true; });
-$('#update-auto-check')?.addEventListener('change', async event => {
+$$('[data-auto-update]').forEach(control=>control.addEventListener('change',async event=>{
+  const enabled=event.target.checked, controls=$$('[data-auto-update]');
+  controls.forEach(el=>{el.checked=enabled;el.disabled=true;});
   try {
-    await api('/api/settings', { method: 'POST', body: JSON.stringify({ auto_check_updates: event.target.checked }) });
-    toast(event.target.checked ? "Automatic update checks enabled" : "Automatic checks disabled; you can still check manually");
+    await api('/api/settings', { method: 'POST', body: JSON.stringify({ auto_check_updates: enabled }) });
+    toast(enabled ? "Automatic update checks enabled" : "Automatic checks disabled; you can still check manually");
   } catch (error) {
-    event.target.checked = !event.target.checked;
+    controls.forEach(el=>{el.checked=!enabled;});
     toast(error.message, true);
-  }
-});
+  } finally {controls.forEach(el=>{el.disabled=false;});}
+}));
 
-setInterval(()=>fetch(`/api/ping?_=${Date.now()}`,{cache:'no-store'}).catch(()=>{}),5000);
+setInterval(()=>fetch(`/api/ping?ready=${state.bootstrapReady?1:0}&_=${Date.now()}`,{cache:'no-store'}).catch(()=>{}),5000);
 loadBootstrap().catch(e=>{window.toolkitStartup?.fail(e.name==='AbortError'?"Startup data timed out; reload the interface.":e.message);toast(e.message,true);});

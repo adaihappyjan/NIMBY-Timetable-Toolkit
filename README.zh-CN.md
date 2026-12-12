@@ -129,6 +129,8 @@
 
 <p align="center">
   <img src="web/assets/author-adaihappyjan.png" width="200" alt="adaihappyjan 的头像">
+  <br>
+  <sub>头像绘制：<a href="https://www.pixiv.net/users/26489227">PoLa</a>（pixiv）· <a href="https://www.pixiv.net/artworks/110183004">「水着ルビー」</a></sub>
 </p>
 
 各位玩 NIMBY Rails 的大家好呀～这里是 adaihappyjan，叫我阿达就好啦！(≧▽≦)/

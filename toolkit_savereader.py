@@ -14,7 +14,7 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from toolkit_binary import Zstd, split_save
+from toolkit_binary import Zstd, save_snapshot
 from toolkit_coordedit import (
     StationRecord,
     lonlat_to_mercator,
@@ -853,13 +853,15 @@ def read_network(
     include_signals: bool = True,
     include_trains: bool = False,
 ) -> dict:
-    raw = Zstd().decompress(split_save(Path(save_path))[1])
+    mark, _, frame, _ = save_snapshot(save_path)
+    raw = Zstd().decompress(frame)
     stations = read_stations_from_raw(raw)
     lines = read_lines_from_raw(raw)
     drawable = [ln for ln in lines if len(ln.stops) >= 2]
     signals = read_signals_from_raw(raw) if include_signals else []
     trains = read_trains_from_raw(raw) if include_trains else []
     result = {
+        "fingerprint": mark,
         "stations": [
             {"id": s.id, "name": s.name, "lon": s.lon, "lat": s.lat} for s in stations
         ],

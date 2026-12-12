@@ -123,17 +123,11 @@ def _new_output_path(value: str, suffix: str, *, input_path: Path | None = None)
 
 
 def _write_new_file(path: Path, data: bytes) -> dict:
-    partial = path.with_name(path.name + ".partial")
-    if partial.exists():
-        raise ValueError(f"Stale partial output exists: {partial}")
+    from toolkit_binary import publish_save
     try:
-        partial.write_bytes(data)
-        if partial.read_bytes() != data:
-            raise RuntimeError("Temporary output failed read-back verification")
-        partial.replace(path)
-    finally:
-        if partial.exists():
-            partial.unlink()
+        publish_save(path, data)
+    except FileExistsError as exc:
+        raise ValueError(f"Refusing to overwrite existing output: {path}") from exc
     return {
         "output": str(path),
         "size": len(data),

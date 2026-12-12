@@ -2720,5 +2720,18 @@
   "默认关闭；仅处理工具副本及超过 1 小时的未完成临时文件，不包含导出": "Off by default; handles only toolkit copies and unfinished temporary files older than 1 hour, not exports",
   "默认只补写未命名": "By default, only unnamed stations are filled",
   "默认存档目录通常为": "The default save directory is usually",
-  "默认结合线路名称 / 编号与共用区间识别分支，或按同色、共用端点及至少两个共用区间识别。仅共用起点不会合并。识别不对时，可在此指定": "Automatic grouping uses names/numbers and shared sections, or matching colors, shared endpoints and at least two shared sections. A shared origin alone does not merge lines. Override incorrect groups here"
+  "默认结合线路名称 / 编号与共用区间识别分支，或按同色、共用端点及至少两个共用区间识别。仅共用起点不会合并。识别不对时，可在此指定": "Automatic grouping uses names/numbers and shared sections, or matching colors, shared endpoints and at least two shared sections. A shared origin alone does not merge lines. Override incorrect groups here",
+  "头像绘制": "Portrait art",
+  "水着": "水着",
+  "存档已切换，请重新读取": "Save changed. Reload the data",
+  "存档已变化，请重新读取后再写入": "The save has changed. Reload it before writing",
+  "已符合预设，跳过": "Already matches the preset. Skipped",
+  "所选运营表均已符合预设，无需写入新存档": "All selected timetables already match the preset. No new save is needed",
+  "新存档已创建，保留当前编辑内容": "New save created. Your current edits have been kept",
+  "无法写入新副本，请检查目录权限或文件占用": "Could not write a new copy. Check folder permissions and whether the file is in use",
+  "更新正在进行，请等待工具箱重启": "Update in progress. Wait for the toolkit to restart",
+  "请重新读取当前存档后再写入": "Reload the selected save before writing",
+  "输出文件或清单已经存在，请换一个名称": "The output or its manifest already exists. Choose another name",
+  "任务已切换，请在任务记录中核对结果": "The active task changed. Check task history for your result",
+  "启动时自动检查工具箱更新": "Check for toolkit updates at startup"
 }

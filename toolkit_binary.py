@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import hashlib
 import os
 import sys
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -148,6 +150,58 @@ class Zstd:
         )
         # Copy the result only, not the full worst-case compression capacity.
         return ctypes.string_at(target, actual)
+
+
+def _remove_staged(path: Path, identity: os.stat_result) -> None:
+    try:
+        if os.path.samestat(identity, path.stat(follow_symlinks=False)):
+            path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def publish_save(path: Path, data: bytes, *, manifest: bytes | None = None) -> None:
+    """Stage and verify both files. Publish the save last, without replacing any file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    files = [(path, data)]
+    if manifest is not None:
+        files.insert(0, (path.with_suffix(".manifest.json"), manifest))
+    with ExitStack() as cleanup:
+        staged = []
+        for target, content in files:
+            if target.exists():
+                raise FileExistsError(f"output already exists: {target}")
+            partial = target.with_name(target.name + ".partial")
+            with partial.open("xb") as stream:
+                cleanup.callback(_remove_staged, partial, partial.stat())
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if partial.read_bytes() != content:
+                raise RuntimeError(f"temporary output failed verification: {partial}")
+            staged.append((partial, target, partial.stat()))
+        published = []
+        try:
+            for partial, target, identity in staged:
+                if os.name == "nt":
+                    # Windows rename fails on an existing destination, also on exFAT.
+                    os.rename(partial, target)
+                else:
+                    os.link(partial, target)
+                published.append((target, identity))
+        except OSError:
+            for target, identity in published:
+                _remove_staged(target, identity)
+            raise
+
+
+def save_snapshot(path: Path, expected: str | None = None) -> tuple[str, bytes, bytes, int]:
+    """Bind the digest to the same immutable bytes used to locate records."""
+    data = Path(path).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if expected is not None and expected != digest:
+        raise RuntimeError("存档已变化，请重新读取后再写入")
+    return digest, *split_save_bytes(data)
 
 
 def split_save(path: Path) -> tuple[bytes, bytes, int]:
