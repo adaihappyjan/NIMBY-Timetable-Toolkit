@@ -26,7 +26,7 @@ WEB_ROOT = ROOT / "web"
 BACKEND = ROOT / "toolkit_backend.py"
 ASSET_VERSION = uuid.uuid4().hex[:8]
 APP_SCRIPT_PARTS = ("metro.js", "metro-poster.js", "app.js")
-from toolkit_locale import normalize_language, localize_payload
+from toolkit_locale import language_preference, normalize_language, resolve_language, localize_payload
 
 
 def static_bytes(name: str, language: str | None = None) -> bytes:
@@ -132,7 +132,7 @@ def read_settings() -> dict:
         "auto_check_updates": True,
         "map_export_dir": "",
         "follow_latest": True,
-        "language": "en",
+        "language": "auto",
     }
     try:
         stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8-sig"))
@@ -160,7 +160,7 @@ def read_settings() -> dict:
     defaults["workers"] = max(1, min(32, int(defaults["workers"])))
     defaults["save_dir"] = str(defaults.get("save_dir") or "")
     defaults["auto_check_updates"] = bool(defaults["auto_check_updates"])
-    defaults["language"] = normalize_language(defaults["language"])
+    defaults["language"] = language_preference(defaults["language"])
     return defaults
 
 
@@ -175,7 +175,7 @@ def write_settings(settings: dict) -> dict:
     current["workers"] = max(1, min(32, int(current["workers"])))
     current["save_dir"] = str(current.get("save_dir") or "")
     current["auto_check_updates"] = bool(current["auto_check_updates"])
-    current["language"] = normalize_language(current["language"])
+    current["language"] = language_preference(current["language"])
     if "map_export_dir" in settings:
         value = str(settings["map_export_dir"] or "").strip()
         folder = map_export_directory(value)
@@ -1470,7 +1470,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_static(self, route: str) -> None:
         query = parse_qs(urlparse(self.path).query)
-        language = normalize_language(query.get('lang', [read_settings().get('language', 'en')])[0])
+        requested = query.get('lang')
+        preference = language_preference(requested[0] if requested else read_settings().get('language'))
+        language = resolve_language(preference)
         relative = "index.html" if route in ("", "/") else unquote(route.lstrip("/"))
         path = (WEB_ROOT / relative).resolve()
         if WEB_ROOT.resolve() not in path.parents and path != WEB_ROOT.resolve():
@@ -1488,6 +1490,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.name == "index.html":
             html = data.decode("utf-8")
             html = version_static_html(html, language)
+            html = html.replace('id="language-select"', f'id="language-select" data-preference="{preference}"', 1)
             html = html.replace("仅在本机运行", f"仅在本机运行 · v{APP_VERSION}")
             html = html.replace('Local only</span>', f'Local only · v{APP_VERSION}</span>')
             data = html.encode("utf-8")

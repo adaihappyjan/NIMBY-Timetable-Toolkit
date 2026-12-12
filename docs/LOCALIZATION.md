@@ -1,8 +1,8 @@
 # Localization
 
-English is the default presentation language; Simplified Chinese is supported.
-New public documentation and release notes should be English-first, with Chinese
-user-facing translations maintained alongside them.
+New installations follow the system display language. Chinese locales use
+Simplified Chinese. English is the fallback for all other or unknown locales.
+Keep both languages current when changing user-facing text.
 
 ## Resources and build
 
@@ -41,7 +41,7 @@ Unknown diagnostics retain their original text rather than guessing at user data
 Request English API messages with `X-NIMBY-Language: en`; legacy API clients retain
 the original messages unless they opt in.
 
-`language` in user settings stores `en` or `zh-CN`. HTML pins its asset requests to
+`language` in user settings stores `auto`, `en` or `zh-CN`. With `auto`, each launch resolves the system language again. HTML pins its asset requests to
 the same language so another window cannot mix languages mid-load. Switching
 requires confirmation and is blocked while a task is visibly running.
 

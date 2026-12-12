@@ -15,20 +15,15 @@ Always inspect the output in the game before adopting it as your main save.
 2. Extract the **entire** archive. Do not run the EXE inside the ZIP or copy it out alone.
 3. Run **NIMBYToolkit.exe**. Python, Node.js and desktop components are bundled; no separate installation or terminal window is needed.
 4. Choose your save in **Overview & health** and run a health check.
-5. Use the top language selector to switch between **English** and **简体中文**.
+5. Choose **Follow system**, **English** or **简体中文** in the header.
 
 Read [START HERE.txt](START%20HERE.txt) for first-use instructions and troubleshooting.
 Existing portable installations can use **Check for updates → Download update and restart**.
 Installation requires confirmation; stable updates never install beta releases.
 
-## What's new in 1.9.0
-
-- English is the default language, with a saved Simplified Chinese option.
-- Offline language resources cover navigation, tutorials, controls, map labels and diagnostic messages.
-- Player-defined station, line and train names, file paths and save identifiers are preserved.
-- English-first project overview, quick-start instructions, user guide and release notes.
-- Existing timetable, routing, blueprint, map, cache and cleanup functionality is retained.
-- **3D remains excluded. 2.0.0 beta is coming soon**, developed separately; capabilities and compatibility will be documented in its own release notes.
+On first launch the toolkit follows your system display language. Chinese systems
+use Simplified Chinese. All other languages, including an unknown language, fall
+back to English. Updates preserve saved language choices.
 
 Changing language reloads the interface after confirmation. Finish active tasks and
 save/export drafts first. It does not translate or rewrite your game data.

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
+import os
+import sys
 from pathlib import Path
 import re
 
@@ -18,7 +20,36 @@ DATA_FIELDS=frozenset(('name','path','source','output','filename','save','export
 
 
 def normalize_language(value):
-    return 'zh-CN' if str(value).lower() in ('zh','zh-cn','zh-hans') else 'en'
+    """Map a locale to an available translation. English is the fallback."""
+    code = str(value).strip().lower().replace("_", "-").split(".")[0].split("@")[0]
+    return "zh-CN" if code.split("-")[0] == "zh" else "en"
+
+
+def language_preference(value):
+    if value is None or value == "auto":
+        return "auto"
+    return normalize_language(value)
+
+
+def system_language():
+    """Use Windows display language, independent of the regional date/number format."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            # PRIMARYLANGID is the low ten bits. LANG_CHINESE covers all regions.
+            return "zh-CN" if (lang_id & 0x3ff) == 0x04 else "en"
+        for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+            if os.environ.get(key):
+                return normalize_language(os.environ[key].split(":")[0])
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
+    return "en"
+
+
+def resolve_language(preference):
+    value = language_preference(preference)
+    return system_language() if value == "auto" else value
 
 
 @lru_cache(maxsize=1)

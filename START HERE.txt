@@ -6,7 +6,7 @@ Windows 10/11 x64 portable release
 1. Extract the entire ZIP to a folder you can write to.
 2. Run NIMBYToolkit.exe. Keep the runtime and web folders beside it.
 3. No separate Python or Node.js installation is needed.
-4. English is the default. Use the top language selector for 简体中文.
+4. The toolkit follows your system display language. Chinese uses 简体中文, with English as the fallback. Change the setting in the header.
 5. Choose your game save in Overview & health, then Run health check.
 
 Changes create a NEW save. Load and check it in NIMBY Rails before deciding to

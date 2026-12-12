@@ -1,13 +1,13 @@
 # Documentation
 
-English is the primary language for current user documentation.
-
 - [Overview and download](../README.md)
 - [Quick start](../START%20HERE.txt)
 - [User guide](USER_GUIDE.md)
 - [Localization](LOCALIZATION.md)
 - [Automatic updates](AUTO_UPDATE.md)
 - [MCP interface](MCP_SERVER.md)
+- [1.9.2 release notes](RELEASE_1.9.2.txt)
+- [1.9.1 release notes](RELEASE_1.9.1.txt)
 - [1.9.0 release notes](RELEASE_1.9.0.txt)
 - [简体中文说明](../README.zh-CN.md)
 

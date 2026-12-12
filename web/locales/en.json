@@ -2733,5 +2733,6 @@
   "请重新读取当前存档后再写入": "Reload the selected save before writing",
   "输出文件或清单已经存在，请换一个名称": "The output or its manifest already exists. Choose another name",
   "任务已切换，请在任务记录中核对结果": "The active task changed. Check task history for your result",
-  "启动时自动检查工具箱更新": "Check for toolkit updates at startup"
+  "启动时自动检查工具箱更新": "Check for toolkit updates at startup",
+  "跟随系统": "Follow system"
 }

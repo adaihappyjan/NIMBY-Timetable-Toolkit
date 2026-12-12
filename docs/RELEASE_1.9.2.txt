@@ -1,0 +1,9 @@
+NIMBY Timetable Toolkit v1.9.2
+
+- 首次启动跟随系统显示语言。中文系统使用简体中文，其他语言或无法识别时使用英语。
+- 顶部新增“跟随系统”。升级会保留已有语言选择，选择“跟随系统”后再次启动会重新检测。
+- 切换语言前请先保存草稿。切换语言不会改动游戏存档。
+
+- New installations follow the system display language. Chinese locales use Simplified Chinese. All other or unknown languages fall back to English.
+- Updates preserve your current preference. Choose Follow system in the header to resume detection on every launch.
+- Save drafts before changing languages. Game saves remain unchanged.

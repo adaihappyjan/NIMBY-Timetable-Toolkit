@@ -6,7 +6,9 @@
 
 Extract the complete portable release and open `NIMBYToolkit.exe`. Choose a save
 in **Overview & health**. A health check reads the file without changing it.
-Select **English** or **简体中文** in the header; the choice persists across launches.
+The default **Follow system** uses Simplified Chinese on Chinese systems and
+English otherwise. Select **English** or **简体中文** to keep a fixed language.
+The toolkit remembers your choice across launches.
 Language changes reload the interface after confirmation. Finish tasks and save
 or export drafts first. Game data and player-defined names are never translated.
 

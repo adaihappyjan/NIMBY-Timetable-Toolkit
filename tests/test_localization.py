@@ -71,19 +71,56 @@ def test_display_translation_preserves_player_data_and_template_captures():
         assert result.count('玩家线路/Line 甲') == value.count('玩家线路/Line 甲')
 
 
+@pytest.mark.parametrize("name,expected", [
+    ("zh-CN","zh-CN"), ("zh-Hant-TW","zh-CN"), ("zh_HK.UTF-8","zh-CN"),
+    ("en-US","en"), ("ja-JP","en"), ("de_DE","en"), ("unknown","en"), ("","en"),
+])
+def test_display_language_fallback(name,expected):
+    assert locale.normalize_language(name) == expected
+
+
+@pytest.mark.parametrize("lang_id,expected", [
+    (0x0804,"zh-CN"), (0x0404,"zh-CN"), (0x0c04,"zh-CN"),
+    (0x0409,"en"), (0x0411,"en"), (0,"en"), (None,"en"),
+])
+def test_windows_display_language(monkeypatch,lang_id,expected):
+    import ctypes
+    from types import SimpleNamespace
+    def get_ui_language():
+        if lang_id is None:
+            raise OSError("API unavailable")
+        return lang_id
+    monkeypatch.setattr(locale, "sys", SimpleNamespace(platform="win32"))
+    kernel = SimpleNamespace(GetUserDefaultUILanguage=get_ui_language)
+    monkeypatch.setattr(ctypes, 'windll', SimpleNamespace(kernel32=kernel), raising=False)
+    assert locale.system_language() == expected
+
+
 def test_default_and_saved_language(tmp_path, monkeypatch):
     monkeypatch.setattr(web, 'SETTINGS_DIR', tmp_path)
     monkeypatch.setattr(web, 'SETTINGS_FILE', tmp_path/'settings.json')
-    assert web.read_settings()['language'] == 'en'
+    monkeypatch.setattr(locale,'system_language',lambda:'zh-CN')
+    assert web.read_settings()['language'] == 'auto'
+    web.write_settings({'workers':1})
+    assert json.loads(web.SETTINGS_FILE.read_text('utf-8'))['language']=='auto'
+    assert locale.resolve_language(web.read_settings()['language']) == 'zh-CN'
+    web.write_settings({'language':'en'})
+    assert locale.resolve_language(web.read_settings()['language']) == 'en'
     web.write_settings({'language':'zh-CN'})
-    assert web.read_settings()['language'] == 'zh-CN'
+    monkeypatch.setattr(locale,'system_language',lambda:'en')
+    assert locale.resolve_language(web.read_settings()['language']) == 'zh-CN'
+    web.write_settings({'language':'auto'})
+    assert locale.resolve_language(web.read_settings()['language']) == 'en'
     web.write_settings({'language':'unknown'})
     assert web.read_settings()['language'] == 'en'
+    web.SETTINGS_FILE.write_text('{"workers":1}',encoding='utf-8')
+    assert web.read_settings()['language'] == 'auto'
 
 
 def test_http_languages_and_api_header(tmp_path, monkeypatch):
     monkeypatch.setattr(web, 'SETTINGS_DIR', tmp_path)
     monkeypatch.setattr(web, 'SETTINGS_FILE', tmp_path/'settings.json')
+    monkeypatch.setattr(locale,'system_language',lambda:'en')
     server = web.make_server()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -92,6 +129,13 @@ def test_http_languages_and_api_header(tmp_path, monkeypatch):
         html = urlopen(base+'/').read().decode('utf-8')
         assert '<html lang="en">' in html and '&lang=en' in html
         assert 'English' in html and '简体中文' in html
+        assert 'data-preference="auto"' in html and 'Follow system' in html
+        monkeypatch.setattr(locale,'system_language',lambda:'zh-CN')
+        detected = urlopen(base+'/').read().decode('utf-8')
+        assert '<html lang="zh-CN">' in detected and '&lang=zh-CN' in detected
+        assert 'data-preference="auto"' in detected and '跟随系统' in detected
+        assert '<html lang="en">' in urlopen(base+'/?lang=en').read().decode('utf-8')
+        assert web.read_settings()['language']=='auto'
         chinese = urlopen(base+'/?lang=zh-CN').read().decode('utf-8')
         assert '<html lang="zh-CN">' in chinese and '&lang=zh-CN' in chinese
         assert '铁路运营总览' in chinese
@@ -99,6 +143,8 @@ def test_http_languages_and_api_header(tmp_path, monkeypatch):
         assert script.index('function metroTopology(') < script.index('const APP_BUILD')
         request = Request(base+'/api/settings', data=b'{"language":"zh-CN"}', headers={'Content-Type':'application/json','X-NIMBY-Language':'en'})
         assert json.loads(urlopen(request).read())['ok']
+        monkeypatch.setattr(locale,'system_language',lambda:'en')
+        assert 'data-preference="zh-CN"' in urlopen(base+'/').read().decode('utf-8')
         assert '<html lang="zh-CN">' in urlopen(base+'/').read().decode('utf-8')
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=5)
