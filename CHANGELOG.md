@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.0.1](docs/RELEASE_2.0.1.txt)
+
+- 修复自动铺轨漏接部分桥头，导致路线大幅绕行并误入既有线路的问题。区间中部冲突提示会标明轨道状态、参考里程和路线全长。
+- 水域和道路预避让改为在障碍附近局部升降，减少长直段多建的桥隧。预览新增高架和隧道估算里程。
+- Automatic routing now follows qualifying bridges that previously caused long detours onto existing tracks. Mid-route warnings identify built tracks or blueprints and show the approximate distance from the start and the full route length.
+- Water and road avoidance now confines height changes to the area around crossings on long edges. Previews show estimated elevated and tunnel distances.
+
 ## [v2.0.0](docs/RELEASE_2.0.0.txt)
 
 - 修复删除轨道后，合法空槽导致体检、自动铺轨和补写站名误报“对象表 ID 类型不匹配”的问题。新增蓝图保留旧槽位和原有编号。

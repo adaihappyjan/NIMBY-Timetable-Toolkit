@@ -30,6 +30,11 @@ function harness(){
   const result={coordinates:[[0,0],[.01,.01]],levels:[0,0],length_m:1000,nodes:4,bridge_nodes:0,start_m:0,end_m:1000,avoided_intervals:0,warnings:[],fingerprint:'token'};
   return {$,context,calls,result};
 }
+test('summary shows route mileage by level independently of control count',async()=>{
+  const h=harness();await h.$('#at-preview').click();
+  await h.context.window.autotrackResult({...h.result,bridge_m:236,tunnel_m:123},h.calls[0].ctx);
+  assert.match(h.$('#at-summary').textContent,/高架约 0\.24 公里 · 隧道约 0\.12 公里/);
+});
 test('acknowledgement and a fresh matching preview are mandatory',async()=>{
   const h=harness();await h.$('#at-preview').click();await h.context.window.autotrackResult(h.result,h.calls[0].ctx);
   assert.equal(h.$('#at-apply').disabled,true);
@@ -100,6 +105,22 @@ test('all-failed preview cannot write even when acknowledged; deleting station i
   await h.$('#at-leg-results').children[1].children[3].click(); // delete B
   assert.equal(h.$('#at-download').disabled,true);
   await h.$('#at-preview').click();assert.equal(h.calls[1].payload.via.length,0);
+});
+
+test('blocked station leg shows the reported contact and leaves writing disabled',async()=>{
+  const h=await autoHarness();await h.$('#at-preview').click();
+  const conflict={coordinates:[[30,20],[30.02,20]],levels:[0,0],conflicts:[0],
+    track_contact:{segment:0,coord:[30.006,20]}};
+  const result={...h.result,multi_station:true,can_apply:false,successful_legs:0,failed_legs:1,
+    waypoints:[{index:0,label:'A',coord:[30,20]},{index:1,label:'B',coord:[30.02,20]}],
+    legs:[{index:0,from_index:0,to_index:1,from_name:'A',to_name:'B',status:'error',error:'接近已建轨道',conflict}]};
+  await h.context.window.autotrackResult(result,h.calls[0].ctx);
+  assert.equal(h.$('#at-leg-results').children[1].children[2].textContent,'经度 30.006000 · 纬度 20.000000');
+  assert.equal(h.$('#at-conflict').disabled,false);
+  const map=h.$('#at-map');map.setAttribute=(k,v)=>map[k]=v;
+  h.$('#at-conflict').click();
+  assert.ok(Math.abs(Number(map.viewBox.split(' ')[0])-196)<.01);
+  assert.equal(h.$('#at-apply').disabled,true);
 });
 
 test('mixed preview needs separate consent and writes only the fingerprinted plan',async()=>{

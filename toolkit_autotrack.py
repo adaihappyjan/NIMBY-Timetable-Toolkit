@@ -349,6 +349,8 @@ def prepare(raw, request, *, stations=None):
     for i,(p,q) in enumerate(zip(xy,xy[1:])):
         route.add(dict(a=p,b=q,padding=15,index=i))
     hits=[]; seen=set(); parallel=[]; connected=set()
+    zone=min(1500,(high-low)*0.25)
+    conflict=None
     for ident,node in nodes.items():
         for other in node.connections:
             if other not in nodes: continue
@@ -363,7 +365,14 @@ def prepare(raw, request, *, stations=None):
                 i,p,q=row['index'],row['a'],row['b']
                 hit=clip_interval(a,b,p,q)
                 if hit and chain[i]+hit[1]>=low and chain[i]+hit[0]<=high:
-                    hits.append((max(low,chain[i]+hit[0]),min(high,chain[i]+hit[1])))
+                    lo,hi=max(low,chain[i]+hit[0]),min(high,chain[i]+hit[1])
+                    hits.append((lo,hi))
+                    if player_mode=='off' and hi>low+zone and lo<high-zone:
+                        # Report the first contact along the route, independent
+                        # of the order in which the player built the tracks.
+                        contact=(lo,hi,i,key)
+                        if conflict is None or contact<conflict:
+                            conflict=contact
                     cosine=abs((b[0]-a[0])*(q[0]-p[0])+(b[1]-a[1])*(q[1]-p[1])) / max(1e-8,math.dist(a,b)*math.dist(p,q))
                     if cosine>.985 and clip_interval(a,b,p,q,width=6):
                         parallel.append(hits[-1])
@@ -374,12 +383,23 @@ def prepare(raw, request, *, stations=None):
         if mode != 'auto':
             return {'ground':0, 'bridge':2, 'tunnel':1}[mode]
         return next((level for a,b,level in bridges if a-0.01<=s<=b+0.01), 0)
-    zone=min(1500,(high-low)*0.25)
-    for a,b in hits:
-        if player_mode=='off' and b>low+zone and a<high-zone:
-            raise RouteConflict('区间中部已有轨道或待建蓝图；可能重复铺设或存在交叉。请缩小区间，不会强行覆盖。',
-                  [mercator_to_lonlat(x/scale,y/scale) for x,y in xy], [planned_level(s) for s in chain],
-                  [i for i,s in enumerate(chain[:-1]) if s<=b and chain[i+1]>=a])
+    if conflict is not None:
+        lo,hi,i,key=conflict
+        mileage=(lo+hi)/2
+        t=(mileage-chain[i])/(chain[i+1]-chain[i])
+        point=mercator_to_lonlat(*((a+(b-a)*t)/scale for a,b in zip(xy[i],xy[i+1])))
+        planned=any(nodes[k].state_code==1 for k in key)
+        km,total=round(mileage/1000,2),round(chain[-1]/1000,2)
+        if planned:
+            message=f'区间中部接近待建蓝图，距路线起点约 {km} 公里，全长约 {total} 公里。请检查是否绕行、交叉或重复铺设，未覆盖原轨道。'
+        else:
+            message=f'区间中部接近已建轨道，距路线起点约 {km} 公里，全长约 {total} 公里。请检查是否绕行、交叉或重复铺设，未覆盖原轨道。'
+        error=RouteConflict(message,[mercator_to_lonlat(x/scale,y/scale) for x,y in xy],
+                            [planned_level(s) for s in chain],[i])
+        error.detail.update(full_length_m=round(chain[-1],1),
+                            track_contact=dict(segment=i,coord=point,along_m=round(mileage,1),
+                                               planned=planned,object_ids=[hex(k) for k in key]))
+        raise error
     trim_low=max([low]+[b+margin for a,b in hits if b<=low+zone])
     trim_high=min([high]+[a-margin for a,b in hits if a>=high-zone])
     check(trim_high-trim_low>=100, '避让既有轨道后区间不足 100 米')
@@ -389,7 +409,21 @@ def prepare(raw, request, *, stations=None):
     from toolkit_obstacles import avoid
     coords=[mercator_to_lonlat(p[0]/scale,p[1]/scale) for s,p in selected]
     base_levels=list(levels)
-    levels,obstacle_report=avoid(coords,levels,request)
+    splits=[]
+    levels,obstacle_report=avoid(coords,levels,request,splits=splits)
+    if splits:
+        check(len(levels)<=MAX_POINTS, '整条方案超过 8000 个双轨节点，请减少站点、分批生成')
+        # Interpolate in the original projected space. Keep chainage, layer
+        # protection, the preview and both serialized rails on the same path.
+        refined=list(selected)
+        for i,t in splits:
+            s,a=selected[i]
+            end_s,b=selected[i+1]
+            refined.append((s+(end_s-s)*t,tuple(x+(y-x)*t for x,y in zip(a,b))))
+        selected=sorted(refined)
+        base_levels=[planned_level(s) for s,p in selected]
+        coords=[mercator_to_lonlat(p[0]/scale,p[1]/scale) for s,p in selected]
+        obstacle_report['inserted_nodes']=len(splits)*2
     player_report=None
     if player_mode!='off':
         from toolkit_player_obstacles import PlayerConflict, avoid as avoid_players
@@ -414,7 +448,7 @@ def prepare(raw, request, *, stations=None):
     if any(structure_trim.values()):
         warnings.append(f"接轨预留落在桥隧中，已回退至完整结构外：起点额外预留 {structure_trim['start_extra_m']} 米、终点额外预留 {structure_trim['end_extra_m']} 米。增加的空隙未自动补连，请在游戏内接轨。")
     if obstacle_report:
-        warnings.append(f"水域道路预避让：{obstacle_report['water_segments']} 段涉及水域，{obstacle_report['road_segments']} 段涉及道路；调整 {obstacle_report['changed_nodes']} 个双轨节点。按整段两端控制点处理，可能比实际冲突范围更长。底图近似不是游戏冲突验收。")
+        warnings.append(f"水域道路预避让：{obstacle_report['water_segments']} 段涉及水域，{obstacle_report['road_segments']} 段涉及道路；调整 {obstacle_report['changed_nodes']} 个双轨节点。沿原线局部升降，请在游戏内核对坡度和净空。")
     if player_report:
         warnings.append(f"玩家设施预避让：{player_report['track_segments']} 段接近已建/蓝图轨道（其中 {player_report['planned_track_segments']} 段涉及蓝图），{player_report['station_segments']} 段接近车站中心保护圈；调整 {player_report['changed_nodes']} 个双轨节点。已分层路段可保持不变。车站按地面中心 {player_report['station_radius_m']} 米近似，不包含完整站房轮廓；须游戏内检查坡度和净空。原有设施未改动。")
     radii=[]
@@ -424,7 +458,12 @@ def prepare(raw, request, *, stations=None):
     if radii and min(radii)<150: warnings.append('参考折线有较急弯（估算半径小于 150 米）；请在游戏内调整曲线。')
     if any(math.dist(a,b)<2 for (_,a),(_,b) in zip(selected,selected[1:])):warnings.append('底图含间距小于 2 米的节点，请检查碎段和结构连接处。')
     if 4 in node_variants:warnings.append('电车类型已核对存档定义，新增双轨尚未在游戏内验收。')
+    lengths=[0.0,0.0,0.0]
+    for i,((s,_),(t,_)) in enumerate(zip(selected,selected[1:])):
+        lengths[levels[i]]+=(t-s)/2
+        lengths[levels[i+1]]+=(t-s)/2
     preview={'length_m':round(trim_high-trim_low,1),'full_length_m':round(chain[-1],1),
+             'bridge_m':round(lengths[2],1),'tunnel_m':round(lengths[1],1),
              'start_m':round(trim_low,1),'end_m':round(trim_high,1),'nodes':len(selected)*2,
              'avoided_intervals':len(hits),'planned_existing_nodes':sum(n.state_code==1 for n in nodes.values()),
              'bridge_nodes':sum(level==2 for level in levels)*2,'tunnel_nodes':sum(level==1 for level in levels)*2,'warnings':warnings,
@@ -636,7 +675,7 @@ def waypoint_plan(raw, request, stations, progress=None):
               'included_legs': [leg['index'] for leg in legs if leg['status'] == 'ok'], 'skipped_legs': skipped,
               'successful_legs': len(good), 'failed_legs': failed, 'length_m': round(total_length, 1),
               'nodes': total_nodes, 'warnings': warnings, 'coordinates': [], 'levels': [], 'routing': {}}
-    for key in ('bridge_nodes', 'tunnel_nodes', 'avoided_intervals', 'full_length_m'):
+    for key in ('bridge_nodes', 'tunnel_nodes', 'avoided_intervals', 'full_length_m','bridge_m','tunnel_m'):
         result[key] = sum(detail[key] for detail in good)
     if any(p.get('requires_snap_confirmation') for p in good):
         result['requires_snap_confirmation']=True

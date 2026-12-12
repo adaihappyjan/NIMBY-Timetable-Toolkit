@@ -70,7 +70,19 @@ def touches(a,b,o):
     return any(segment_distance(a,b,c,d)<=r for c,d in o['edges'])
 
 
-def apply_features(coords,levels,features,mode,*,deadline=None):
+# Preview and the writer change level halfway between controls. Test complete
+# subsegments (not just sample points), then keep the controls bounding each
+# transition. This also limits spillover onto the next, potentially long edge.
+LOCAL_STEP_M = 50
+
+
+def apply_features(coords,levels,features,mode,*,deadline=None,splits=None):
+    """When splits is supplied, return new controls as (edge, fraction) pairs.
+
+    Callers with fixed geometry can omit it to classify the original edges.
+    An inserted control always lies on an approach or ground track. Never
+    subdivide a span between two non-ground controls.
+    """
     if mode not in ('bridge','tunnel'):raise ValueError('避让模式无效')
     points=[tile_point(p) for p in coords]
     scale=40075016.686/(16384*4096)*math.cos(math.radians(sum(p[1] for p in coords)/len(coords)))
@@ -78,23 +90,63 @@ def apply_features(coords,levels,features,mode,*,deadline=None):
     for feature in features:
         o=obstacle(feature,scale)
         if o:by_tile[(feature['x'],feature['y'])].append(o)
-    changed=set();hits=[];target=2 if mode=='bridge' else 1
+    target=2 if mode=='bridge' else 1
+    controls=[None]
+    base=[levels[0]]
+    contacts={}
+    lengths=[]
     for i,(a,b) in enumerate(zip(points,points[1:])):
         if deadline and time.monotonic()>deadline:raise ValueError('水域道路检查超过 120 秒，请分段')
-        if levels[i]!=0 and levels[i+1]!=0:continue
-        reasons=set()
-        for cell in cells(a,b,20/scale):
-            for o in by_tile[cell]:
-                if o['reason'] not in reasons and touches(a,b,o):reasons.add(o['reason'])
+        length=math.dist(a,b)*scale
+        surface=levels[i]==0 or levels[i+1]==0
+        candidates=[o for cell in cells(a,b,20/scale) for o in by_tile[cell]
+                    if touches(a,b,o)] if surface else []
+        count=max(1,int(length/LOCAL_STEP_M)) if surface and splits is not None else 1
+        # A clear edge only needs potential approach controls at its ends.
+        cuts=range(1,count+1) if candidates or count<=3 else (1,count-1,count)
+        p=a
+        for j in cuts:
+            t=j/count
+            q=b if j==count else (a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+            reasons=set()
+            for o in candidates:
+                if o['reason'] not in reasons and (count==1 or touches(p,q,o)):
+                    reasons.add(o['reason'])
+            if reasons:
+                contacts[len(lengths)]=reasons
+            lengths.append(math.dist(p,q)*scale)
+            controls.append(None if j==count else (i,t))
+            base.append(levels[i+1] if j==count else 0)
+            p=q
+
+    changed={j for i in contacts for j in (i,i+1) if base[j]==0}
+    adjusted=[target if i in changed else level for i,level in enumerate(base)]
+    # Keep all original vertices and both ends of every level change. Away
+    # from transitions, discard temporary collinear points even over a lake.
+    result=[adjusted[0]]
+    hits=[]
+    reasons=set()
+    distance=0
+    changed_count=int(0 in changed)
+    for i in range(1,len(controls)):
+        distance+=lengths[i-1]
+        reasons.update(contacts.get(i-1,()))
+        if controls[i] is not None:
+            if adjusted[i-1]==adjusted[i]==adjusted[i+1]:
+                continue
+            splits.append(controls[i])
         if reasons:
-            changed.update(j for j in (i,i+1) if levels[j]==0)
-            hits.append({'segment':i,'reasons':sorted(reasons),'length_m':round(math.dist(a,b)*scale,1)})
-    return [target if i in changed else v for i,v in enumerate(levels)],{'changed_nodes':len(changed)*2,'segments':hits,
+            hits.append({'segment':len(result)-1,'reasons':sorted(reasons),'length_m':round(distance,1)})
+            reasons.clear()
+        result.append(adjusted[i])
+        changed_count+=int(i in changed)
+        distance=0
+    return result,{'changed_nodes':changed_count*2,'segments':hits,
         'water_segments':sum('water' in h['reasons'] for h in hits),'road_segments':sum('road' in h['reasons'] for h in hits),
         'mode':mode,'game_validated':False}
 
 
-def avoid(coords,levels,request):
+def avoid(coords,levels,request,*,splits=None):
     mode=request.get('obstacle_mode','off')
     if mode=='off':return levels,None
     if mode not in ('bridge','tunnel'):raise ValueError('请选择关闭、升高一格或降低一格')
@@ -116,7 +168,7 @@ def avoid(coords,levels,request):
         size+=decoded['bytesRead'];features.extend(decoded['features'])
         json_size+=len(json.dumps(decoded))
         if len(features)>100000 or size>256*1024*1024 or json_size>30_000_000:raise ValueError('沿线障碍数据过大，请分段')
-    result,report=apply_features(coords,levels,features,mode,deadline=deadline)
+    result,report=apply_features(coords,levels,features,mode,deadline=deadline,splits=splits)
     after=path.stat()
     if signature!=(after.st_size,after.st_mtime_ns):raise RuntimeError('障碍底图在读取期间变化，请重新预览全部区间')
     report.update(map_path=str(path),map_size=before.st_size,map_mtime_ns=before.st_mtime_ns,tiles=len(required))

@@ -1,0 +1,19 @@
+NIMBY Timetable Toolkit v2.0.1
+
+### 简体中文
+
+- 修复自动铺轨漏接部分桥头的问题。过去工具箱可能因此绕远路，从车站另一侧进入已有轨道，导致本可直达的区间被拦截。
+- 修复长直段遇到道路或水域时高架、隧道过长的问题。默认仍向上避让，在障碍附近沿原线补点升降。预览新增高架和隧道估算里程。新增控制点计入原有节点上限，超出时请分段预览。
+- 区间中部靠近轨道时，预览会区分已建轨道和待建蓝图，显示距起点的参考里程和路线全长。按站寻路还会列出经纬度，可点“定位下一处冲突”核对位置。
+- 保留已有轨道、待建蓝图和存档结构检查。只有桥梁两端与同类地面轨道精确相接、方向一致且没有分岔时，才采用新的桥头连接规则。
+
+重启工具箱并重新预览原区间。若提示调整端点，请先检查接轨位置。生成后请在游戏中单独加载副本，核对桥隧、净空和坡度，再手动接站。请保留原档。
+
+### English
+
+- Fixed missed bridge connections that could send an automatic route on a long detour and into existing tracks on the far side of a station.
+- Fixed excessively long bridges and tunnels on straight tracks. Water and road avoidance still defaults to raising the track, with extra controls near crossings. Previews show estimated elevated and tunnel distances. Extra controls count toward the existing node limit. Split the route if needed.
+- Mid-route warnings now distinguish built tracks from blueprints and show the approximate distance from the start and the full route length. Station routes also show coordinates. Use the conflict locator to inspect the route.
+- The new rule requires exact matches at both ends of an unbranched bridge, with aligned approaches of the same rail type. Existing track, blueprint and save checks still apply.
+
+Restart the toolkit and preview the section again. Review any endpoint adjustments. Keep the original save and load the copy separately in game to check structures, clearances and gradients before connecting the tracks to stations.

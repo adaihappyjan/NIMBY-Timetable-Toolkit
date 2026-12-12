@@ -241,6 +241,70 @@ def compact_alignment(coords,structures,scale):
     return [coords[i] for i in keep]
 
 
+def stitch_high_bridges(nodes, edges):
+    """Join both ends of an isolated layer-2 bridge or leave it untouched.
+
+    The map's stacking order can skip a layer at a bridge abutment. This is
+    distinct from connecting two rails at a crossing. Require a simple span,
+    two exact, unique pairs of open ends and nearly straight continuations.
+    Keep the original bridge properties for level selection by the writer.
+    """
+    if not any(props.get('layer') == 2 and props.get('brunnel') in ('bridge', 'viaduct')
+               for _, _, props in edges):
+        return edges, 0
+    incident = defaultdict(list)
+    positions = defaultdict(list)
+    for a, b, props in edges:
+        incident[a].append((b, props))
+        incident[b].append((a, props))
+    for i in incident:
+        positions[nodes[i][0]].append(i)
+
+    def approach(i, family):
+        p, _, terminal = nodes[i]
+        if not terminal or len(positions[p]) != 2:
+            return None
+        j = next(k for k in positions[p] if k != i)
+        if nodes[j][1] != (family, 0, '') or not nodes[j][2] or len(incident[j]) != 1:
+            return None
+        other, props = incident[j][0]
+        if props.get('brunnel') or props.get('layer') or props.get('subclass') != family:
+            return None
+        a, b = nodes[incident[i][0][0]][0], nodes[other][0]
+        norm = math.dist(p, a) * math.dist(p, b)
+        if norm <= 1e-9 or sum((a[k]-p[k])*(b[k]-p[k]) for k in (0,1)) > -math.cos(math.radians(5))*norm:
+            return None
+        return j
+
+    visited = set()
+    joins = {}
+    for i in incident:
+        family, layer, kind = signature = nodes[i][1]
+        if i in visited or layer != 2 or kind not in ('bridge', 'viaduct') or len(incident[i]) != 1:
+            continue
+        # Walk the entire bridge. A branch, layer change, or incomplete
+        # span must not leave even one end attached to a ground approach.
+        previous, current = None, i
+        while current not in visited:
+            visited.add(current)
+            onward = [(j, p) for j, p in incident[current] if j != previous]
+            if not onward:
+                left, right = approach(i, family), approach(current, family)
+                if left is not None and right is not None and left != right:
+                    joins[i], joins[current] = left, right
+                break
+            if len(onward) != 1:
+                break
+            j, props = onward[0]
+            if (nodes[j][1] != signature or props.get('layer') != layer
+                    or props.get('brunnel') != kind or props.get('subclass') != family):
+                break
+            previous, current = current, j
+    if not joins:
+        return edges, 0
+    return [(joins.get(a,a), joins.get(b,b), props) for a,b,props in edges], len(joins)
+
+
 def stitch_structure_tips(nodes,edges):
     """Join an explicit bridge/tunnel end to an exact ground turnaround vertex.
 
@@ -317,6 +381,7 @@ def route_graph(features,start,end,rail_type='auto'):
                     edges.append((u,v,props));seen.add(key)
     if not edges:raise ValueError('此范围没有所选类型的铁路底图；不会以直线代替')
     edges,seam_joins=stitch_tile_seams(nodes,edges,seams)
+    edges,high_joins=stitch_high_bridges(nodes,edges)
     edges,structure_joins=stitch_structure_tips(nodes,edges)
     scale=40075016.686/N*math.cos(math.radians((start[1]+end[1])/2))
     splits=defaultdict(list);snap=[];terminals=[]
@@ -414,7 +479,8 @@ def route_graph(features,start,end,rail_type='auto'):
     coords=compact_alignment(coords,structures,scale)
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
-                'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins,**({'trimmed_terminals':trimmed} if trimmed else {})}
+                'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins+high_joins,
+                **({'trimmed_terminals':trimmed} if trimmed else {})}
 
 
 def choose_route(features,start,end,rail_type='auto'):

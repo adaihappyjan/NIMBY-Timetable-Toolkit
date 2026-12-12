@@ -92,6 +92,12 @@ new blueprint sections around water, roads and player facilities. Station-center
 protection circles approximate the area, not its building outline. Layers are not
 terrain elevations. Check gradients and clearances in game.
 
+Water and road avoidance inserts controls near crossings and structure approaches
+on long edges. Review the estimated elevated and tunnel distances in the preview.
+Each distance counts the route once, with level changes at control midpoints.
+Choose automatic structures and turn off water and road avoidance to use only
+mapped bridges and tunnels. The all-ground option ignores mapped structures.
+
 The map highlights crossings, reversals and occupied levels. Review any
 endpoint adjustment and overlap separately. Copy one section to edit its
 coordinates and preview it as a custom route. Recheck structures and stops

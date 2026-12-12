@@ -81,7 +81,9 @@
   "个双轨节点": "double-track nodes",
   "个双轨节点 · 桥梁": "double-track nodes · Bridges",
   "个双轨节点。已分层路段可保持不变。车站按地面中心": "double-track nodes. Existing grade separation can remain. Stations use a ground-level center",
-  "个双轨节点。按整段两端控制点处理，可能比实际冲突范围更长。底图近似不是游戏冲突验收": "double-track nodes. Adjustments span whole control-point sections and may exceed the actual conflict. Map approximations are not in-game acceptance",
+  "个双轨节点。沿原线局部升降，请在游戏内核对坡度和净空": "double-track nodes. Changes are local to the original alignment. Check gradients and clearance in game",
+  "高架约": "Elevated approx.",
+  "公里 · 隧道约": "km · Tunnel approx.",
   "个同名），请用": "with the same name); use",
   "个后台进程检查": "background workers checking",
   "个地图块，待探索": "map tiles; pending",
@@ -3078,5 +3080,9 @@
   "对象表空槽标记无效，位置": "Invalid empty slot marker at slot",
   "已保留轨道空槽": "Preserved empty track slots",
   "新增轨道后对象表槽位数量超过上限": "Adding these tracks would exceed the slot limit",
-  "预期": "expected"
+  "预期": "expected",
+  "区间中部接近待建蓝图，距路线起点约": "The route passes close to a blueprint about",
+  "区间中部接近已建轨道，距路线起点约": "The route passes close to built track about",
+  "公里，全长约": "km from the start. Total route length is about",
+  "公里。请检查是否绕行、交叉或重复铺设，未覆盖原轨道": "km. Check for detours, crossings or duplicate tracks. Existing tracks are unchanged"
 }

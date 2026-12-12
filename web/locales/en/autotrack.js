@@ -190,6 +190,7 @@
   }
   function draw(result) {
     const svg = $('#at-map'); svg.replaceChildren();
+    contacts=[];contactIndex=0;zoomMap(0);
     const legs=result.multi_station?result.legs.filter(l=>l.preview||l.conflict):[];
     const parts=result.multi_station?legs.map(l=>l.preview||l.conflict):[result];
     editableParts=parts;
@@ -213,7 +214,9 @@
       }
       positions.slice(1).forEach((p,i)=>{
       const a=positions[i],mid=[(a[0]+p[0])/2,(a[1]+p[1])/2];
-      if(conflicts.has(i)||overlaps.has(i)||repairs.has(i))contacts.push(mid);
+      if(conflicts.has(i)||overlaps.has(i)||repairs.has(i)){
+        contacts.push(part.track_contact?.segment===i?position(part.track_contact.coord):mid);
+      }
       const halves=part.levels[i]===part.levels[i+1]?[[a,p,part.levels[i]]]:[[a,mid,part.levels[i]],[mid,p,part.levels[i+1]]];
       halves.forEach(([start,end,level])=>{
         const segment=document.createElementNS(SVG_NS,'line');
@@ -250,6 +253,12 @@
       const detail=document.createElement('p');
       detail.textContent=leg.status==='ok'?`${(leg.preview.length_m/1000).toFixed(2)} km · ${leg.preview.nodes} nodes · Snapping distance ${leg.preview.routing.snap_m?.join(' / ')||'—'} m`:leg.error;
       row.append(title,detail);
+      if(leg.status!=='ok'&&leg.conflict?.track_contact){
+        const location=document.createElement('small');
+        const [lon,lat]=leg.conflict.track_contact.coord;
+        location.textContent=`Longitude ${lon.toFixed(6)} · Latitude ${lat.toFixed(6)}`;
+        row.append(location);
+      }
       if(leg.status!=='ok')for(const index of [leg.from_index,leg.to_index]){
         const button=document.createElement('button');button.type='button';button.className='text-button';
         const label=result.waypoints[index].label;
@@ -307,6 +316,9 @@
       `${result.waypoints.length} stops / ${result.legs.length} sections · Passed ${result.successful_legs} / Failed ${result.failed_legs} · Available sections ${(result.length_m/1000).toFixed(2)} km · ${result.nodes} double-track nodes`:
       `${(result.length_m/1000).toFixed(2)} km · ${result.nodes} double-track nodes · Bridges ${result.bridge_nodes} / Tunnels ${result.tunnel_nodes||0} nodes · Sections ${result.start_m}–${result.end_m} m · Avoidance records ${result.avoided_intervals}`+(result.routing?.snap_m?` · Endpoint snapping distances ${result.routing.snap_m.join(' / ')} m · Read ${result.routing.tiles} tiles · Base-map types ${result.routing.rail_types.join(' / ')}`:'');
     if(result.can_apply===false&&!result.multi_station)$('#at-summary').textContent=result.warnings[0];
+    if(result.can_apply!==false&&Number.isFinite(result.bridge_m)&&Number.isFinite(result.tunnel_m)){
+      $('#at-summary').textContent+=` · Elevated approx. ${(result.bridge_m/1000).toFixed(2)} km · Tunnel approx. ${(result.tunnel_m/1000).toFixed(2)} km`;
+    }
     $('#at-warnings').replaceChildren(...result.warnings.map(message=>{const li=document.createElement('li');li.textContent=message;return li;}));
     const reports=(result.multi_station?result.legs.filter(l=>l.status==='ok').map(l=>l.preview):[result]).map(p=>p.obstacle_avoidance).filter(Boolean);
     if(reports.length)$('#at-summary').textContent+=` · Potential water conflicts ${reports.reduce((s,r)=>s+r.water_segments,0)} sections / road candidates ${reports.reduce((s,r)=>s+r.road_segments,0)} sections · Level changes ${reports.reduce((s,r)=>s+r.changed_nodes,0)} nodes (not an in-game acceptance test)`;

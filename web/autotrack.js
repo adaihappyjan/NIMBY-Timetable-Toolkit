@@ -190,6 +190,7 @@
   }
   function draw(result) {
     const svg = $('#at-map'); svg.replaceChildren();
+    contacts=[];contactIndex=0;zoomMap(0);
     const legs=result.multi_station?result.legs.filter(l=>l.preview||l.conflict):[];
     const parts=result.multi_station?legs.map(l=>l.preview||l.conflict):[result];
     editableParts=parts;
@@ -213,7 +214,9 @@
       }
       positions.slice(1).forEach((p,i)=>{
       const a=positions[i],mid=[(a[0]+p[0])/2,(a[1]+p[1])/2];
-      if(conflicts.has(i)||overlaps.has(i)||repairs.has(i))contacts.push(mid);
+      if(conflicts.has(i)||overlaps.has(i)||repairs.has(i)){
+        contacts.push(part.track_contact?.segment===i?position(part.track_contact.coord):mid);
+      }
       const halves=part.levels[i]===part.levels[i+1]?[[a,p,part.levels[i]]]:[[a,mid,part.levels[i]],[mid,p,part.levels[i+1]]];
       halves.forEach(([start,end,level])=>{
         const segment=document.createElementNS(SVG_NS,'line');
@@ -250,6 +253,12 @@
       const detail=document.createElement('p');
       detail.textContent=leg.status==='ok'?`${(leg.preview.length_m/1000).toFixed(2)} 公里 · ${leg.preview.nodes} 节点 · 吸附距离 ${leg.preview.routing.snap_m?.join(' / ')||'—'} 米`:leg.error;
       row.append(title,detail);
+      if(leg.status!=='ok'&&leg.conflict?.track_contact){
+        const location=document.createElement('small');
+        const [lon,lat]=leg.conflict.track_contact.coord;
+        location.textContent=`经度 ${lon.toFixed(6)} · 纬度 ${lat.toFixed(6)}`;
+        row.append(location);
+      }
       if(leg.status!=='ok')for(const index of [leg.from_index,leg.to_index]){
         const button=document.createElement('button');button.type='button';button.className='text-button';
         const label=result.waypoints[index].label;
@@ -307,6 +316,9 @@
       `${result.waypoints.length} 站 / ${result.legs.length} 个区间 · 通过 ${result.successful_legs} / 失败 ${result.failed_legs} · 可用区间 ${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个双轨节点`:
       `${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个双轨节点 · 桥梁 ${result.bridge_nodes} / 隧道 ${result.tunnel_nodes||0} 节点 · 区间 ${result.start_m}–${result.end_m} 米 · 避让记录 ${result.avoided_intervals}`+(result.routing?.snap_m?` · 两站到底图的吸附距离 ${result.routing.snap_m.join(' / ')} 米 · 读取 ${result.routing.tiles} 瓦片 · 底图类型 ${result.routing.rail_types.join(' / ')}`:'');
     if(result.can_apply===false&&!result.multi_station)$('#at-summary').textContent=result.warnings[0];
+    if(result.can_apply!==false&&Number.isFinite(result.bridge_m)&&Number.isFinite(result.tunnel_m)){
+      $('#at-summary').textContent+=` · 高架约 ${(result.bridge_m/1000).toFixed(2)} 公里 · 隧道约 ${(result.tunnel_m/1000).toFixed(2)} 公里`;
+    }
     $('#at-warnings').replaceChildren(...result.warnings.map(message=>{const li=document.createElement('li');li.textContent=message;return li;}));
     const reports=(result.multi_station?result.legs.filter(l=>l.status==='ok').map(l=>l.preview):[result]).map(p=>p.obstacle_avoidance).filter(Boolean);
     if(reports.length)$('#at-summary').textContent+=` · 水域候选 ${reports.reduce((s,r)=>s+r.water_segments,0)} 段 / 道路候选 ${reports.reduce((s,r)=>s+r.road_segments,0)} 段 · 升降 ${reports.reduce((s,r)=>s+r.changed_nodes,0)} 个节点（非游戏验收）`;

@@ -42,6 +42,47 @@ def test_no_join_across_layers():
         route.route_graph([feature([(0,100),(1000,100)],layer=0),feature([(1000,100),(4000,100)],layer=1)],ll(100,100),ll(3900,100))
 
 
+@pytest.mark.parametrize('kind', ['bridge','viaduct'])
+@pytest.mark.parametrize('reverse', [False,True])
+def test_exact_layer_two_span_avoids_detour_and_retains_structure(kind, reverse):
+    a, b = (1500,100), (1627,105)
+    features = [feature([(0,100),a]), feature([a,(1560,102),b],brunnel=kind,layer=2),
+                feature([b,(4000,105)]),
+                feature([(0,100),(0,3900),(4000,3900),(4000,105)])]
+    endpoints = [ll(100,100),ll(3900,105)]
+    if reverse:
+        endpoints.reverse()
+        features.reverse()
+    data, info = route.route_graph(features,*endpoints)
+    assert info['structure_tip_joins']==2 and info['route_length_m'] < 2300
+    assert data['features'][1]['properties']['brunnel']==kind
+    prepared=at.prepare(fixture_raw(),dict(geojson=data))
+    assert prepared[0]['levels']==[0,2,2,2,0]
+    at.patch(fixture_raw(),prepared)
+
+
+@pytest.mark.parametrize('invalid', ['gap','crossing','through','fork','branch','family','layer','tunnel','angle','missing'])
+def test_high_bridge_requires_both_ends_to_be_unambiguous(invalid):
+    a,b=(1500,100),(1700,100)
+    left=feature([(100,100),a])
+    span=feature([a,(1600,100),b],brunnel='bridge',layer=2)
+    right=feature([b,(3600,100)])
+    features=[left,span,right]
+    if invalid=='gap': features[2]=feature([(1700.01,100),(3600,100)])
+    if invalid=='crossing': features[2]=feature([b,(1700,3600)])
+    if invalid=='through': features[2]=feature([(1650,100),b,(3600,100)])
+    if invalid=='fork': features.append(feature([b,(3600,120)]))
+    if invalid=='branch': features.append(feature([(1600,100),(1600,1200)],brunnel='bridge',layer=2))
+    if invalid=='family': right['properties']['subclass']='tram'
+    if invalid=='layer': span['properties']['layer']=3
+    if invalid=='tunnel': span['properties']['brunnel']='tunnel'
+    if invalid=='angle': features[2]=feature([b,(3600,290)])
+    if invalid=='missing': features.pop()
+    # Even the first (otherwise compatible) end must remain disconnected.
+    with pytest.raises(ValueError,match='没有连续'):
+        route.route_graph(features,ll(200,100),ll(1550,100))
+
+
 def test_bridge_head_can_meet_exact_ground_turnaround_vertex():
     ground=feature([(100,100),(2000,100),(100,120)])
     bridge=feature([(2000,100),(3000,100)],brunnel='bridge',layer=1)

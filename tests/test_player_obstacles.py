@@ -98,6 +98,26 @@ def request():
             'player_obstacle_mode':'bridge','bridge_variant':2,'tunnel_variant':4}
 
 
+@pytest.mark.parametrize('planned', [True, False])
+def test_mid_route_contact_reports_mileage_and_track_state(planned):
+    import toolkit_locale
+    raw=bytearray(fixture_raw())
+    if not planned:
+        for node in at.layout(bytes(raw))[3].values():
+            raw[node.position+8]=0
+    req=dict(request(),player_obstacle_mode='off')
+    with pytest.raises(at.RouteConflict) as error:
+        at.prepare(bytes(raw),req)
+    detail=error.value.detail
+    contact=detail['track_contact']
+    assert not detail['can_apply'] and contact['planned'] is planned
+    assert contact['segment'] in detail['conflicts'] and len(contact['object_ids'])==2
+    assert contact['coord']==pytest.approx([10.0005,20],abs=.00006)
+    assert contact['along_m']==pytest.approx(detail['full_length_m']/2,abs=6)
+    assert ('待建蓝图' if planned else '已建轨道') in str(error.value)
+    assert ('blueprint' if planned else 'built track') in toolkit_locale.translate_message(str(error.value))
+
+
 def test_actual_patch_preserves_old_objects_and_uses_selected_speed():
     raw=fixture_raw(); req=request()
     with pytest.raises(ValueError,match='中部'):at.prepare(raw,{**req,'player_obstacle_mode':'off'})
