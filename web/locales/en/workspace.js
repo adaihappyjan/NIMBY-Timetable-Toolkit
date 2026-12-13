@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible" data-icon="select">Select filtered results</button><button id="ws-select-none" data-icon="none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['departures',"Station departures"],['extendLine',"Extend line"],['deadlock',"Deadlock check"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['departures',"Station departures"],['extendLine',"Extend line"],['deadlock',"Deadlock check"],['serviceCheck',"Service checks"],['stationOwners',"Station ownership"],['fleetNames',"Fleet naming"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>Batch presets · Preview before writing</h3><p>Change only specified fields in selected timetables. Blank fields retain their values; depot loops can be limited to one run.</p>
       <div class="ws-fields"><label>Operating days<select id="ws-days"><option value="">Leave unchanged</option><option value="127">Every day</option><option value="31">Monday–Friday</option><option value="15">Monday–Thursday</option><option value="96">Saturday and Sunday</option><option value="custom">Enable manually</option></select></label>
@@ -82,6 +82,9 @@
       <p id="dc-status" role="alert"></p>
     </article>
     <article class="ws-panel" data-ws-panel="departures" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="stationOwners" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="fleetNames" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="serviceCheck" hidden></article>
     <article class="ws-panel" data-ws-panel="extendLine" hidden></article>
     <article class="ws-panel" data-ws-panel="deadlock" hidden>
       <div class="dl-toolbar">
@@ -396,6 +399,7 @@
     $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
     if(['tasks','accounting','diagnostic'].includes(tab))files();
     if(tab==='deadlock')window.deadlockOpen?.();
+    if(tab==='serviceCheck')window.serviceOpen?.();
     if(needs&&!W.catalog&&window.canAutoRead('workspace/catalog'))$('#ws-load').click();
     if(tab==='demand'&&$('#dc-controls').hidden&&window.canAutoRead('workspace/demand'))$('#dc-save').click();
     if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
@@ -529,10 +533,11 @@
     run('deadlock');
   };
   window.workspaceResult=async (r,context)=>{
-    if(['departures','extendLine'].includes(r.operation)){
+    if(['departures','extendLine','fleetNames','stationOwners','serviceCheck'].includes(r.operation)){
       if(context?.save!==$('#save-select').value||state.sourceChanged)return status("Inputs changed. Calculate again.");
       status("Completed.");
-      window.networkResult(r,context.payload);
+      if(['departures','extendLine'].includes(r.operation))window.networkResult(r,context.payload);
+      else window.managementResult(r,context.payload);
       if(r.output_save){acceptance(r);await refreshFileLists();await files();}
       return;
     }

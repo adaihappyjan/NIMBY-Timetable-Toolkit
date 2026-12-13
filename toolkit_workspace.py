@@ -705,6 +705,12 @@ def dispatch(request: dict, workers=1) -> dict:
             if cache:
                 atomic_store(cache, result)
             result['cache_hit'] = False
+    elif action in ('fleetNames', 'stationOwners'):
+        from toolkit_roster import dispatch as roster
+        result = roster(path, request)
+    elif action == 'serviceCheck':
+        from toolkit_servicecheck import dispatch as service_check
+        result = service_check(path, request)
     elif action == 'departures':
         from toolkit_departures import dispatch as departures
         result = departures(request)

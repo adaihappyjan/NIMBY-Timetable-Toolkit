@@ -114,6 +114,7 @@ class SignalRecord:
 class TrainRecord:
     id: str
     name: str
+    code: str | None = None
 
 
 @dataclass
@@ -298,6 +299,7 @@ class TimetableStop:
     station_id: str
     arrival: int  # cumulative seconds from run start
     departure: int
+    minimum_dwell: float | None = None
 
 
 @dataclass
@@ -498,6 +500,9 @@ def read_line_timetables(raw: bytes) -> list[TimetableRecord]:
         summary = _cycle_summary(raw, indexed, stops[-1], end)
         if summary:
             cycle = summary[0]
+            for stop, (_, _, pos, (half, _)) in zip(stop_recs, indexed):
+                if raw[pos+15] == 2 and half <= 2*(stop.departure-stop.arrival):
+                    stop.minimum_dwell = half / 2
         out.append(TimetableRecord(
             id=hex(ident), name=name,
             color=("0x%08x" % color) if color else None,
@@ -627,7 +632,9 @@ def read_trains_from_raw(raw: bytes) -> list[TrainRecord]:
             if meta:
                 nm = _read_name(raw, meta[1], mn=1, mx=80)
                 if nm and ident not in out:
-                    out[ident] = TrainRecord(id=hex(ident), name=nm[0])
+                    short = _read_name(raw, nm[1], mn=0, mx=80)
+                    out[ident] = TrainRecord(id=hex(ident), name=nm[0],
+                                             code=short[0] if short else None)
                     i = meta[1]
                     continue
         i += 1
@@ -869,6 +876,7 @@ class _TrackNode:
     tangent_scale: float
     position: int
     state_code: int = 0
+    speed_limit_kmh: int = 0  # Zero leaves the game's automatic limit in effect.
 
 
 def _haversine_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -1102,6 +1110,7 @@ def read_track_geometry(
             tangent_scale=tangent_scale,
             position=i,
             state_code=raw[e],
+            speed_limit_kmh=round(kmh),
         )
         if ident in nodes_by_id:
             duplicate_records += 1
@@ -1216,7 +1225,7 @@ def read_network(
         },
     }
     if include_trains:
-        result["trains"] = [{"id": t.id, "name": t.name} for t in trains]
+        result["trains"] = [{"id": t.id, "name": t.name, "code": t.code} for t in trains]
         result["counts"]["trains"] = len(trains)
     return result
 

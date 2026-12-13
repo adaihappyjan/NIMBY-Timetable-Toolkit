@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">等待读取</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible" data-icon="select">勾选筛选结果</button><button id="ws-select-none" data-icon="none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>尚未读取。</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['departures','车站发车'],['extendLine','延伸线路'],['deadlock','死锁排查'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['departures','车站发车'],['extendLine','延伸线路'],['deadlock','死锁排查'],['serviceCheck','运营核对'],['stationOwners','车站归属'],['fleetNames','车队命名'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>批量预设 · 先预览，再写入</h3><p>只改勾选表中的指定字段。留空即保留原值；车库循环可固定为一次。</p>
       <div class="ws-fields"><label>运营日<select id="ws-days"><option value="">保持原样</option><option value="127">每天</option><option value="31">周一至周五</option><option value="15">周一至周四</option><option value="96">周六、周日</option><option value="custom">自行勾选</option></select></label>
@@ -82,6 +82,9 @@
       <p id="dc-status" role="alert"></p>
     </article>
     <article class="ws-panel" data-ws-panel="departures" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="stationOwners" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="fleetNames" hidden></article>
+    <article class="ws-panel mg" data-ws-panel="serviceCheck" hidden></article>
     <article class="ws-panel" data-ws-panel="extendLine" hidden></article>
     <article class="ws-panel" data-ws-panel="deadlock" hidden>
       <div class="dl-toolbar">
@@ -396,6 +399,7 @@
     $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
     if(['tasks','accounting','diagnostic'].includes(tab))files();
     if(tab==='deadlock')window.deadlockOpen?.();
+    if(tab==='serviceCheck')window.serviceOpen?.();
     if(needs&&!W.catalog&&window.canAutoRead('workspace/catalog'))$('#ws-load').click();
     if(tab==='demand'&&$('#dc-controls').hidden&&window.canAutoRead('workspace/demand'))$('#dc-save').click();
     if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
@@ -529,10 +533,11 @@
     run('deadlock');
   };
   window.workspaceResult=async (r,context)=>{
-    if(['departures','extendLine'].includes(r.operation)){
+    if(['departures','extendLine','fleetNames','stationOwners','serviceCheck'].includes(r.operation)){
       if(context?.save!==$('#save-select').value||state.sourceChanged)return status('输入已变化，请重新计算。');
       status('已完成。');
-      window.networkResult(r,context.payload);
+      if(['departures','extendLine'].includes(r.operation))window.networkResult(r,context.payload);
+      else window.managementResult(r,context.payload);
       if(r.output_save){acceptance(r);await refreshFileLists();await files();}
       return;
     }

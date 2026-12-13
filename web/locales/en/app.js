@@ -1,4 +1,4 @@
-const APP_BUILD = '2.6.0';
+const APP_BUILD = '2.7.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2226,6 +2226,7 @@ const taskRoutes={
   demand:['workspace',"Passengers and demand"],accounting:['workspace',"Operations rankings and statistics TSV"],
   departures:['workspace',"Station departures"], extendLine:['workspace',"Extend line"],
   deadlock:['workspace',"Deadlock check"],
+  stationOwners:['workspace',"Station ownership"], fleetNames:['workspace',"Fleet naming"], serviceCheck:['workspace',"Service checks"],
   diagnostic:['workspace',"Mod installation and diagnostics"],tasks:['workspace',"Tasks and verification"]
 };
 function goTask(id){

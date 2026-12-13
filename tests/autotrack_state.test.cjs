@@ -1,5 +1,28 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../web/autotrack.js'),'utf8');
+test('signal plans require their own approval, sections reach preview and changes invalidate it', async()=>{
+  const h=harness(), $=h.$;
+  $('#at-signal-mode').value='oneway';$('#at-signal-mode').events.change();
+  $('#at-signal-spacing').value='600';$('#at-signal-clearance').value='80';
+  await $('#at-add-speed').click();
+  await $('#at-preview').click();
+  const {payload,ctx}=h.calls[0];
+  assert.equal(payload.signal_mode,'oneway');
+  assert.equal(payload.signal_spacing_m,600);
+  assert.equal(payload.signal_clearance_m,80);
+  assert.deepEqual(JSON.parse(JSON.stringify(payload.speed_sections)),[{leg:1,start_m:0,end_m:null,kmh:60}]);
+  await h.context.window.autotrackResult({...h.result,requires_signal_confirmation:true},ctx);
+  $('#at-accept').checked=true;$('#at-accept').events.change();
+  assert.equal($('#at-apply').disabled,true);
+  await $('#at-apply').click();assert.equal(h.calls.length,1);
+  $('#at-signal-accept').checked=true;$('#at-signal-accept').events.change();
+  assert.equal($('#at-apply').disabled,false);
+  await $('#at-apply').click();assert.equal(h.calls[1].payload.allow_signals,true);
+  $('#at-signal-spacing').events.input();assert.equal($('#at-signal-accept').checked,false);
+  $('#at-tracks').value='1';$('#at-tracks').events.change();
+  assert.equal($('#at-signal-mode').disabled,true);
+  assert.equal($('#at-signal-mode').value,'off');
+});
 test('player avoidance choice reaches backend, invalidates preview and disables in forced mode',async()=>{
   const h=harness();h.$('#at-structure').value='auto';h.$('#at-player-obstacles').value='tunnel';
   h.$('#at-player-obstacles').events.change();assert.equal(h.$('#at-player-radius').disabled,false);

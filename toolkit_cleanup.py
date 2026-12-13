@@ -11,10 +11,10 @@ from typing import Iterable
 
 
 # New artifact families require deliberate manual selection, even in old projects.
-MANUAL_KINDS = {'icons','tags','demand','customtimetable'}
+MANUAL_KINDS = {'icons','tags','demand','customtimetable','fleet','stationtags'}
 COPY_SUFFIX = (
     r"_(Toolkit|Extension|Recovery|Repair|Workspace|Autotrack|Names|StopTime(?:s|\d+s)?"
-    r"|GarageJoin|Align|Icons|Tags|Demand|CustomTimetable)_(\d{8}_\d{6})\.nimbyrails5"
+    r"|GarageJoin|Align|Icons|Tags|Demand|CustomTimetable|Fleet|StationTags)_(\d{8}_\d{6})\.nimbyrails5"
 )
 TOOL_COPY_RE = re.compile(COPY_SUFFIX + r"$", re.IGNORECASE)
 TOOL_PARTIAL_RE = re.compile(COPY_SUFFIX + r"\.partial$", re.IGNORECASE)

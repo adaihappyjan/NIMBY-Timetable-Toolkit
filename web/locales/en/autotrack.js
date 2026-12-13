@@ -12,7 +12,7 @@
     ["Select a save to read automatically","Select the recently saved file in the overview. This page reads station names, Steam map data and local routes automatically. Routing requires Node.js 22+; missing components are reported, never installed silently."],
     ["Add or find intermediate stations","Type full station names from your save. For duplicates, pick the station ID from the list. Use Find intermediate stations to review built and planned stops near the route and replace intermediate stops. You can also add stops manually, enter coordinates or reorder up to 40 stops."],
     ["Configure structures and avoidance separately","Auto mode respects mapped bridges and tunnels. Choose how to avoid roads, water, player tracks and station areas. Avoidance adjusts only new blueprints. An occupied target layer stops construction. Connect endpoints manually. Each structure can use built-in or mod tracks. Layers describe relative height."],
-    ["You may generate only the sections that passed","Review every section. If some fail, select Generate passed sections only to retain the rest, leaving gaps without automatic connections. If all fail, generation is blocked. Alternatively remove stops or change track types and preview again. Blueprints go into a new test save; connect stations, fill gaps and configure signals in game."]
+    ["You may generate only the sections that passed","Check each leg. When some fail, keep the successful legs and leave gaps, or remove stations or change track types and preview again. At least one leg must pass. Review connections, gaps and signals in the new test save in game. Keep your original."]
   ];
   let lesson=0;
   function showLesson(){
@@ -31,7 +31,43 @@
   function option(label,value){const element=document.createElement('option');element.textContent=label;element.value=value;return element;}
   const trackSelect=$('#at-tracks'), directionSelect=$('#at-direction');
   const remembered={1:'forward',2:'left'};
+  const signalMode=$('#at-signal-mode'), speedRows=[];
+  function syncSignals(){
+    signalMode.disabled=trackSelect.value==='1';
+    if(signalMode.disabled)signalMode.value='off';
+    $('#at-signal-spacing').disabled=$('#at-signal-clearance').disabled=!signalMode.value||signalMode.value==='off';
+  }
+  signalMode.addEventListener('change',()=>{syncSignals();invalidate();});
+  for(const id of ['#at-signal-spacing','#at-signal-clearance'])$(id).addEventListener('input',invalidate);
+  $('#at-add-speed').addEventListener('click',()=>{
+    if(speedRows.length>=100)return;
+    const row=document.createElement('div'), fields={};
+    for(const [key,name,value,min,max] of [['leg',"Leg number",1,1,39],['start_m',"Start in m",0,0],['end_m',"End in m (optional)",'',1],['kmh',"Speed km/h",60,1,1000]]){
+      const label=document.createElement('label'), input=document.createElement('input');
+      input.type='number';input.value=String(value);input.min=min;if(max)input.max=max;
+      input.addEventListener('input',invalidate);
+      label.textContent=name;label.append(input);row.append(label);fields[key]=input;
+    }
+    const remove=document.createElement('button');remove.type='button';remove.textContent="Remove section";
+    remove.addEventListener('click',()=>{
+      speedRows.splice(speedRows.indexOf(fields),1);row.remove();$('#at-add-speed').disabled=false;invalidate();
+    });
+    speedRows.push(fields);row.append(remove);$('#at-speed-rows').append(row);
+    $('#at-add-speed').disabled=speedRows.length>=100;invalidate();
+  });
+  function infraSettings(){
+    const settings={};
+    if(!signalMode.disabled&&signalMode.value&&signalMode.value!=='off'){
+      settings.signal_mode=signalMode.value;
+      settings.signal_spacing_m=Number($('#at-signal-spacing').value);
+      settings.signal_clearance_m=Number($('#at-signal-clearance').value);
+    }
+    if(speedRows.length)settings.speed_sections=speedRows.map(fields=>Object.fromEntries(
+      Object.entries(fields).map(([key,el])=>[key,el.value===''?null:Number(el.value)])));
+    return settings;
+  }
   function syncDirection(){
+    syncSignals();
     const single=trackSelect.value==='1';
     const choices=single ? [option("Origin → Destination",'forward'),option("Destination → Origin",'reverse')]
       : [option("Forward on the left",'left'),option("Forward on the right",'right')];
@@ -39,7 +75,7 @@
     directionSelect.value=remembered[single?1:2];
     $('#at-direction-note').textContent=single
       ? "Follows the centerline. Reverse keeps stop order and mileage unchanged. Set signals separately for one-way running."
-      : "Face the destination from the start. The other track runs in reverse, 5 m away. Set signals separately.";
+      : "Face the destination to determine left and right. The opposite track runs back at 5 m spacing. Automatic signals are optional.";
   }
   trackSelect.addEventListener('change',()=>{syncDirection();invalidate();});
   directionSelect.addEventListener('change',()=>{
@@ -241,6 +277,8 @@
   function invalidate() {
     revision++; preview = null;
     $('#at-grade-wrap').hidden=true;$('#at-grade-accept').checked=false;
+    $('#at-signal-wrap').hidden=true;$('#at-signal-accept').checked=false;
+    $('#at-infra-result').replaceChildren();
     $('#at-ports').replaceChildren();
     contacts=[];contactIndex=0;editableParts=[];arrows=[];zoomMap(0);
     $('#at-leg-choice').replaceChildren();$('#at-clone-route').disabled=$('#at-conflict').disabled=true;
@@ -262,6 +300,7 @@
     $('#at-apply').disabled=!!state.taskActive||!preview||preview.result.can_apply===false||!$('#at-accept').checked||
       (!!preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)||
       (!!preview.result.requires_grade_confirmation&&!$('#at-grade-accept').checked)||
+      (!!preview.result.requires_signal_confirmation&&!$('#at-signal-accept').checked)||
       (!!preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)||
       (!!preview.result.requires_partial_confirmation&&!$('#at-partial-accept').checked);
   }
@@ -282,6 +321,7 @@
         station_source_sha256:catalog.source_sha256,map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
+    Object.assign(extra,infraSettings());
     const usesMods=materialInputs.some(id=>Number($(id).value)>6);
     if(usesMods&&(!catalog?.source_sha256||catalog.save!==save))throw new Error("Choose a verified mod track from the current save");
     return {save, preset, level_height_m:Number($('#at-height').value), map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
@@ -368,6 +408,11 @@
       });
       if(part.can_apply!==false)drawArrows(svg,positions,result.track_direction);
     });
+    for(const section of result.speed_plan?.sections||[]){
+      const line=document.createElementNS(SVG_NS,'polyline');
+      for(const [k,v] of Object.entries({points:section.coordinates.map(position).join(' '),stroke:'#92baff',fill:'none','stroke-width':12,'stroke-opacity':.45,'stroke-dasharray':'3 5','vector-effect':'non-scaling-stroke','pointer-events':'none'}))line.setAttribute(k,v);
+      svg.append(line);
+    }
     for(const pair of result.connectors||[]){
       const [[x1,y1],[x2,y2]]=pair.map(position);
       const link=document.createElementNS(SVG_NS,'line');
@@ -379,6 +424,7 @@
       for(const [key,value] of Object.entries({cx:p[0],cy:p[1],r:6,fill:'none',stroke:'#ff866d','stroke-width':2,'vector-effect':'non-scaling-stroke'}))ring.setAttribute(key,value);
       contacts.push(p);svg.append(ring);
     }
+    renderInfra(result,svg,position);
     $('#at-conflict').disabled=!contacts.length;
     const markers=result.multi_station?stations.map(s=>[s.coord,`${s.index+1} · ${s.label}`,s.status]):
       [[result.coordinates[0],"Origin",'ready'],[result.coordinates[result.coordinates.length-1],"Destination",'ready']];
@@ -389,6 +435,46 @@
       text.setAttribute('text-anchor',p[0]>600?'end':'start');text.setAttribute('font-size','12');
       text.textContent=name;svg.append(circle,text);
     });
+  }
+  function renderInfra(result,svg,position){
+    const root=$('#at-infra-result'), plan=result.signal_plan;
+    root.replaceChildren();
+    $('#at-signal-wrap').hidden=!result.requires_signal_confirmation;
+    $('#at-signal-accept').checked=false;
+    const add=(tag,text,parent=root)=>{
+      const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+    };
+    if(plan){
+      const names={path:"Path signal",oneway:"One-way sign",beacon:"Balise"};
+      const text=post=>[post.leg,post.lane?'←':'→',names[post.kind],post.along_m+' m',post.id].join(' · ');
+      add('strong',Object.entries(names).map(([k,v])=>v+' × '+plan.counts[k]).join('　'));
+      add('p',"Green dots mark forward path signals and white dots mark reverse signals. Expand a leg to locate each item. Distances start at the trimmed leg origin.");
+      for(const post of plan.posts){
+        if(post.kind!=='path')continue;
+        const p=position(post.coord),group=document.createElementNS(SVG_NS,'g'),dot=document.createElementNS(SVG_NS,'circle');
+        group.setAttribute('transform','translate('+p.join(' ')+')');
+        for(const [k,v] of Object.entries({r:4,fill:post.lane?'#fff':'#70fa99',stroke:'#072637','stroke-width':1.4}))dot.setAttribute(k,v);
+        const title=document.createElementNS(SVG_NS,'title');title.textContent=text(post);
+        dot.append(title);dot.addEventListener('click',()=>zoomMap(12/zoom,p));
+        arrows.push(dot);group.append(dot);svg.append(group);
+      }
+      for(const leg of plan.legs){
+        const details=add('details','');
+        add('summary',["Section "+leg.leg,leg.pairs+" signal pairs","Longest gap ≈ "+leg.longest_m+' m',"Skipped positions "+leg.excluded].join(' · '),details);
+        const list=add('div','',details);list.className='at-posts';
+        details.addEventListener('toggle',()=>{
+          if(!details.open||list.children.length)return;
+          for(const post of plan.posts.filter(p=>p.leg===leg.leg)){
+            const button=add('button',text(post),list);button.type='button';
+            button.addEventListener('click',()=>{zoomMap(24/zoom,position(post.coord));svg.scrollIntoView({block:'nearest'});});
+          }
+        });
+      }
+    }
+    if(result.speed_plan){
+      add('h4',"Blue dashes · speed preview only, excluded from the save");
+      for(const s of result.speed_plan.sections)add('p',["Section "+s.leg,s.start_m+'–'+s.end_m+' m',s.kmh+' km/h'].join(' · '));
+    }
   }
   function renderPorts(result){
     const root=$('#at-ports');
@@ -483,6 +569,9 @@
       if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
       const changed=catalog?.source_sha256!==result.source_sha256;
       catalog={...result,...indexStations(result.stations),save:$('#save-select').value};
+      $('#at-existing-speeds').textContent=result.speed_limits?.length
+        ? "Existing track limits (node counts) "+result.speed_limits.map(s=>s.kmh+' km/h × '+s.nodes).join(' · ')
+        : "No explicit track speed limits found.";
       refreshStationHints();
       const mods=showMaterials(changed);
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
@@ -583,6 +672,7 @@
   $('#at-apply').addEventListener('click',async()=>{
     try {
       if(!preview||!$('#at-accept').checked)throw new Error("Preview and acknowledge the verification notice first");
+      if(preview.result.requires_signal_confirmation&&!$('#at-signal-accept').checked)throw new Error("Confirm signal locations, directions and clearances first.");
       if(preview.result.can_apply===false)throw new Error("No eligible sections. Adjust the stops and preview again");
       if(preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)throw new Error("Confirm the adjusted endpoints first");
       if(preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)throw new Error("Confirm long overlapping sections first");
@@ -590,7 +680,7 @@
       if(JSON.stringify(request())!==JSON.stringify(preview.request)){invalidate();throw new Error("Parameters changed; preview again");}
       // The explicit acknowledgement checkbox above is the confirmation; avoid
       // a second blocking browser dialog in the native desktop webview.
-      const started=await startTask('autotrack',{...preview.request,apply:true,allow_grade:$('#at-grade-accept').checked,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
+      const started=await startTask('autotrack',{...preview.request,apply:true,allow_signals:$('#at-signal-accept').checked,allow_grade:$('#at-grade-accept').checked,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
       if(started)$('#at-apply').disabled=true;
     }catch(e){toast(e.message,true);}
   });
@@ -635,6 +725,7 @@
   $('#at-choose-save').addEventListener('click',()=>document.querySelector('[data-view="dashboard"]').click());
   $('#at-refresh').addEventListener('click',readCatalog);
   $('#at-grade-accept').addEventListener('change',syncApply);
+  $('#at-signal-accept').addEventListener('change',syncApply);
   $('#at-height').addEventListener('input',invalidate);
   $('#at-connect').addEventListener('change',invalidate);
   $('#at-via-list')?.addEventListener('input',()=>{pins={};breaks={};});
@@ -655,6 +746,8 @@
   let waiting;
   $('#save-select').addEventListener('change',()=>{
     catalog=null;$('#at-track-search').value='';showMaterials(true);
+    $('#at-existing-speeds').textContent='';$('#at-speed-rows').replaceChildren();speedRows.length=0;
+    $('#at-add-speed').disabled=false;signalMode.value='off';syncSignals();
     discoveredSource=null;viaValues=[];renderVia();
     for(const id of ['#at-from','#at-to','#at-map-path'])$(id).value='';
     $('#at-stations').replaceChildren();$('#at-route-path').replaceChildren();

@@ -1,0 +1,20 @@
+NIMBY Timetable Toolkit v2.7.0
+车站归属、车队命名与运营核对
+
+• 自动铺轨可为新建双线布设路径信号、单向标和区间末端应答器。分段限速只预览并保存到清单，不改游戏限速。
+• 线路管理 → 车站归属。沿用存档中的分类树，按已配车线路推荐主管。共用站、无班次站和车辆段可以手选，其他分类树的标签保留。
+• 线路管理 → 车队命名。按列车 ID 匹配，可批量修改全名或短代码。两项独立查重，新增重号或重名时停止写入。
+• 运营分析 → 运营核对。分别查看客运区间和库位通路、共用咽喉和交叉范围内的信号。可转到死锁排查追踪实际等待。
+• 按周筛查准点回库前的长时间占台，预览跨午夜的到达期限。对比两份存档的逐站停时、区间时长、完整周期和余量。
+
+上述功能适用于 1.20.4（模型 246）。批量修改需先预览，另存副本并回读。运营核对只读，路径检查限可识别的对称往返线路，实际调度仍需在游戏中验证。
+
+Station ownership, fleet naming and service checks
+
+• Auto Track can add path signals, one-way signs and end-of-leg balises to new double track. Section speeds are previewed and saved to the manifest only.
+• Assign station and depot owners in an existing tag tree. Review suggestions based on assigned services, or pick an owner manually. Other trees are preserved.
+• Change train names and short codes by train ID. The preview checks both fields separately and blocks new duplicates.
+• Inspect passenger and depot paths, then review opposing movements, crossings and signals. Open the deadlock check to trace trains waiting in a saved game.
+• Screen scheduled terminal waits across the week, preview arrival deadlines and compare individual stops, running times and cycle margins after saving again in game.
+
+These tools support 1.20.4 saves (model 246). Batch edits require a preview and create a verified copy. Service checks are read-only. Path checks cover recognized mirrored services. Test dispatch in game.

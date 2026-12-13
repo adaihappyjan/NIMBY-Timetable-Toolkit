@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/linestyle.css">
   <link rel="stylesheet" href="/ui-icons.css">
   <link rel="stylesheet" href="/deadlock.css">
+  <link rel="stylesheet" href="/management.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
@@ -40,6 +41,8 @@
         <button class="nav-item" data-view="linestyle" title="Line icons and tags"><span class="nav-label">Line icons and tags</span></button>
         <button class="nav-item" data-view="workspace" title="Read saves; configure, diagnose and verify lines in batches"><span class="nav-label">Line workspace</span></button>
         <button class="nav-sub" data-jump="stations"><span class="nav-label">Rename stations</span></button>
+        <button class="nav-sub" data-jump="stationOwners"><span class="nav-label">Station ownership</span></button>
+        <button class="nav-sub" data-jump="fleetNames"><span class="nav-label">Fleet naming</span></button>
         </details>
         <details class="nav-drawer" open><summary>Timetables and dispatch</summary>
         <button class="nav-item" data-view="timetable" title="Calculate theoretical plans or edit dwell times and operating orders in detail"><span class="nav-label">Timetables</span></button>
@@ -59,6 +62,7 @@
         <button class="nav-sub" data-jump="departures"><span class="nav-label">Station departures</span></button>
         <button class="nav-sub" data-jump="extendLine"><span class="nav-label">Extend line</span></button>
         <button class="nav-sub" data-jump="deadlock"><span class="nav-label">Deadlock check</span></button>
+        <button class="nav-sub" data-jump="serviceCheck"><span class="nav-label">Service checks</span></button>
         <button class="nav-sub" data-jump="demand"><span class="nav-label">Adjust travel demand</span></button>
         </details>
         <details class="nav-drawer"><summary>Mods and advanced tools</summary>
@@ -119,7 +123,7 @@
       </aside>
 
       <section class="view" id="view-autotrack">
-        <div class="section-header"><div><p class="eyebrow aqua">TRACK BLUEPRINTS</p><h2>Follow the game map section by section, in stop order.</h2><p>Add intermediate stops, inspect failures section by section and generate a new copy after adjusting the plan. Connection gaps are left near stations; platforms, points and signals are not changed automatically.</p></div><button class="text-button" id="at-help" data-icon="learn">Tutorial</button></div>
+        <div class="section-header"><div><p class="eyebrow aqua">TRACK BLUEPRINTS</p><h2>Follow the game map section by section, in stop order.</h2><p>Check each leg and optionally connect platforms, add double-track signals and preview speeds. All changes go to a new copy.</p></div><button class="text-button" id="at-help" data-icon="learn">Tutorial</button></div>
         <article class="panel" id="at-tutorial" hidden aria-label="Automatic track laying: first-use tutorial"><h3 id="at-tutorial-title">First use</h3><p id="at-tutorial-text"></p><div class="button-row"><button class="secondary-button" id="at-tutorial-back" data-icon="back">Back</button><button class="primary-button" id="at-tutorial-next" data-icon="next">Next</button><button class="text-button" id="at-tutorial-close" data-icon="timetable">Read later</button></div></article>
         <article class="panel">
           <div class="panel-heading"><h3>① Select save and route</h3><span class="local-chip">Offline preview · No timetable JSON required</span></div>
@@ -183,6 +187,25 @@
             <label>Estimated height per level (m)<input type="number" id="at-height" min="0.1" max="50" step="0.1" value="5"></label>
           </div>
           <p>Via stops only define the order. Joining modifies open ends in a copy and requires verified access at each station.</p>
+          <details id="at-infra">
+            <summary>Double-track signals and section speed limits</summary>
+            <div class="form-grid">
+              <label class="at-wide">Signal plan<select id="at-signal-mode">
+                <option value="off">Off · track only</option>
+                <option value="path">Path signal</option>
+                <option value="oneway">Path signals + one-way signs</option>
+                <option value="beacon">Path signals + one-way signs + end-of-leg balises</option>
+              </select></label>
+              <label>Target spacing (m)<input id="at-signal-spacing" type="number" min="150" max="5000" value="500" disabled></label>
+              <label>End clearance (m)<input id="at-signal-clearance" type="number" min="60" max="1000" value="120" disabled></label>
+            </div>
+            <p>New double track in 1.20.4 model 246 only. Both tracks follow your running side. The planner skips platform links, grade changes and nearby tracks. Place signals manually on passing loops, station throats, turnbacks and depot tracks.</p>
+            <h4>Section speed limits · preview only</h4>
+            <p id="at-existing-speeds"></p>
+            <p>Use preview leg numbers and metres from each trimmed start for both directions. Only the manifest stores this plan. New track retains automatic limits. Existing tracks and signal scripts stay unchanged.</p>
+            <div id="at-speed-rows"></div>
+            <button type="button" id="at-add-speed" data-icon="add">Add speed section</button>
+          </details>
           <button class="primary-button" id="at-preview" data-icon="preview">② Check conflicts and preview</button>
           <p class="repair-note">Choose stations from the save or enter coordinates. Endpoints must be at least 100 m apart. Long routes use a bidirectional rail search with a 16,384 tile budget. You can split the route at intermediate stations. Up to 40 stops and 8,000 track nodes per plan. Keep routes on one side of the date line. Advanced settings list verified mod tracks from the current save.</p>
         </article>
@@ -191,6 +214,8 @@
           <p id="at-summary">The preview shows direction, length, node counts and obstacle avoidance.</p>
           <div id="at-leg-results" aria-live="polite"></div>
           <div id="at-ports"></div>
+          <div id="at-infra-result" aria-live="polite"></div>
+          <label id="at-signal-wrap" hidden><input id="at-signal-accept" type="checkbox">I checked signal positions, directions and gaps and will verify routes in game.</label>
           <label id="at-grade-wrap" hidden><input id="at-grade-accept" type="checkbox">I reviewed the join and estimated gradient and will check the copy.</label>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="Offline route preview; cyan means ground level and orange means bridges" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>Cyan: ground level　Orange: bridges at level +1　Purple: tunnels at level -1. Red stops touch failed sections. Partial generation leaves these sections empty without connecting across them. Blueprints are written to a new test save; Export preview plan saves only a JSON report. No terrain is shown, so check gradients and clearance in game.</p>
@@ -1410,6 +1435,7 @@
   <script src="/workspace.js"></script>
   <script src="/deadlock.js"></script>
   <script src="/operations.js"></script>
+  <script src="/management.js"></script>
   <script src="/linestyle.js"></script>
   <script src="/tagtree.js"></script>
   <script src="/demand.js"></script>

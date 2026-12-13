@@ -203,7 +203,7 @@ def _records(raw, begin, end, ids, kind, parse):
             raise StructureError('RECORD-DUPLICATE', f'对象表中有重复记录，类型 {kind}。', kind=kind)
         records[ident // 2] = record
     if list(records) != ids:
-        code = {2: 'STATION', 4: 'LINE', 6: 'SCHEDULE'}[kind]
+        code = {2: 'STATION', 4: 'LINE', 5: 'TRAIN', 6: 'SCHEDULE'}[kind]
         if len(records) != len(ids):
             first = next(i for i, key in enumerate(ids, 1) if key not in records)
             raise StructureError(code + '-RECORD',
@@ -297,6 +297,7 @@ class StationHeader:
     vector_end: int
     tags: tuple
     tracks: tuple
+    tag_span: tuple = ()
 
 
 def _station_header(raw, start):
@@ -314,10 +315,12 @@ def _station_header(raw, start):
     # before accepting a match, including on large depots with short metadata.
     r.num(1)
     r.num()
+    tag_start = r.pos
     tags = r.vector()
+    tag_span = tag_start, r.pos - tag_start
     check(all(tag < 0x80000 for tag in tags))
     tracks = r.vector(1)
-    return StationHeader(start, name, coord, r.pos, tags, tracks)
+    return StationHeader(start, name, coord, r.pos, tags, tracks, tag_span)
 
 
 def station_headers(raw, begin, end, ids):

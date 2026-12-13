@@ -1,4 +1,4 @@
-const APP_BUILD = '2.6.0';
+const APP_BUILD = '2.7.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2222,6 +2222,7 @@ const taskRoutes={
   demand:['workspace','客流与出行需求'],accounting:['workspace','运营排行与统计 TSV'],
   departures:['workspace','车站发车'], extendLine:['workspace','延伸线路'],
   deadlock:['workspace','死锁排查'],
+  stationOwners:['workspace','车站归属'], fleetNames:['workspace','车队命名'], serviceCheck:['workspace','运营核对'],
   diagnostic:['workspace','模组安装与诊断'],tasks:['workspace','任务与验收']
 };
 function goTask(id){

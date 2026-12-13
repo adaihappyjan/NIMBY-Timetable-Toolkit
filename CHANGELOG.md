@@ -2,6 +2,15 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.7.0](docs/RELEASE_2.7.0.txt)
+
+- 自动铺轨可为新建双线布设路径信号、单向标和区间末端应答器。分段限速只预览并保存到清单，不改游戏限速。
+- 车站可按现有标签树设置主管，列车可按对象 ID 批量改名和编号。两项操作都先预览，另存副本并回读。
+- 运营核对分开列出路径可达性和进出库冲突，筛查回库前长等待，并逐站对比游戏另存前后的时刻。
+- Auto Track can add path signals, one-way signs and end-of-leg balises to new double track. Section speeds are previewed and saved to the manifest only.
+- Assign stations to an existing tag tree and edit train names and short codes by ID. Preview and verify edits in new copies.
+- Review depot paths and potential conflicts separately, screen long terminal waits and compare stop times after an in-game resave.
+
 ## [v2.6.0](docs/RELEASE_2.6.0.txt)
 
 - 工作台新增死锁进路图、车站客运发车统计和对称往返线路延伸。闭环时间计入末站回首站区间。

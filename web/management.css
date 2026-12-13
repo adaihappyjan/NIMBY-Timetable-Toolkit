@@ -1,0 +1,25 @@
+.mg { min-width:0; overflow-wrap:anywhere; }
+.mg .mg-batch { background:var(--surface-2); border:1px solid var(--line); padding:14px; border-radius:10px; margin:14px 0; }
+.mg .mg-batch p { margin:0; }
+.mg .ws-fields label { min-width:0; }
+.mg .mg-item { display:flex; gap:8px; align-items:center; }
+.mg .mg-item input { flex-shrink:0; }
+.mg small { display:block; color:var(--muted); margin:3px 0; }
+.mg summary { cursor:pointer; margin:13px 0; }
+.mg h3, .mg h4, .mg .ws-tools, .mg [data-m="previewBox"], #mg-report { margin:16px 0 8px; }
+.mg [data-m="list"] table { min-width:730px; }
+[data-ws-panel="fleetNames"] [data-m="previewBox"] table { min-width:940px; }
+[data-ws-panel="fleetNames"] [data-m="previewBox"] td:first-child { white-space:nowrap; }
+.mg, .mg [data-m="previewBox"], #mg-report { scroll-margin-top:110px; }
+[data-ws-panel="fleetNames"] [data-m="list"] td:nth-child(3) { width:25%; min-width:230px; }
+.mg [data-m="list"] td:first-child { width:24%; }
+.mg [data-m="list"] td input:not([type=checkbox]), .mg [data-m="list"] td select { min-width:150px; font-size:13px; }
+.mg [data-m="list"] td select { max-width:260px; }
+.mg [data-m="list"] th { z-index:1; }
+.mg .ws-scroll { margin-bottom:14px; }
+.mg .mg-dirty { background:var(--aqua-soft); }
+.mg .mg-alert { color:#ffad83; }
+.mg strong { color:var(--aqua); font-variant-numeric:tabular-nums; }
+#mg-times td { white-space:nowrap; font-variant-numeric:tabular-nums; }
+#mg-report td { min-width:65px; }
+@media(max-width:860px) { #view-workspace .ws-tabs { position:static; } }

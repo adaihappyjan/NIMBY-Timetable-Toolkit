@@ -561,6 +561,8 @@ class TaskManager:
     def _build_args(self, action: str, payload: dict) -> list[str]:
         if action == 'autotrack':
             request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'track_source_sha256', 'track_count', 'track_direction', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'from_name', 'to_name', 'station_source_sha256', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256', 'connect_platforms', 'inspect_platforms', 'platform_pins', 'layer_breaks', 'level_height_m', 'allow_grade') if k in payload}
+            request.update({k: payload[k] for k in ('signal_mode', 'signal_spacing_m', 'signal_clearance_m',
+                                                    'speed_sections', 'allow_signals') if k in payload})
             request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             request['apply'] = payload.get('apply') is True
             if request['apply']:
@@ -575,12 +577,14 @@ class TaskManager:
             return ['autotrack', '--request-file', str(request_path)]
         if action == 'workspace':
             operation = payload.get('operation')
-            if operation not in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'corridor', 'accounting', 'line-style', 'tag-tree', 'demand', 'deadlock', 'departures', 'extendLine'}:
+            if operation not in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'corridor', 'accounting', 'line-style', 'tag-tree', 'demand', 'deadlock', 'departures', 'extendLine', 'fleetNames', 'stationOwners', 'serviceCheck'}:
                 raise RuntimeError('工作台操作无效')
             request = dict(payload)
             request['_cache_dir'] = str(TASK_DIR)
-            if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style', 'tag-tree', 'demand', 'deadlock', 'extendLine'}:
+            if operation in {'catalog', 'pair', 'batch', 'timeline', 'audit', 'line-style', 'tag-tree', 'demand', 'deadlock', 'extendLine', 'fleetNames', 'stationOwners', 'serviceCheck'}:
                 request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
+            if operation == 'serviceCheck' and payload.get('mode') == 'compare':
+                request['second_save'] = str(validate_input_path(payload.get('second_save', ''), '.nimbyrails5'))
             if operation in {'audit','timeline'} and not payload.get('export'):
                 raise RuntimeError('请先在游戏中导出时刻表 JSON，再寻找兼容导出')
             if operation in {'audit','timeline','departures'}:
@@ -593,7 +597,7 @@ class TaskManager:
                 request['exports'] = [f['path'] for f in candidates[:12]]
             if operation == 'accounting':
                 request['accounting'] = str(validate_input_path(payload.get('accounting', ''), '.tsv'))
-            if operation in {'batch', 'line-style', 'tag-tree', 'demand', 'extendLine'} and payload.get('apply'):
+            if operation in {'batch', 'line-style', 'tag-tree', 'demand', 'extendLine', 'stationOwners', 'fleetNames'} and payload.get('apply'):
                 request['output'] = str(validate_output_path(payload.get('output', '')))
             TASK_DIR.mkdir(parents=True, exist_ok=True)
             request_path = TASK_DIR / (uuid.uuid4().hex + '.request.json')

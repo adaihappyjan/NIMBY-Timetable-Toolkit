@@ -129,7 +129,11 @@ Local game map data is discovered from Steam. Custom GeoJSON can be placed in th
 save folder, its `routes` subfolder or the toolkit's `routes` folder. The portable
 release includes Node.js; source installations require Node.js 22+.
 
-Choose **Single track** to build along the centerline in either direction. With **Double track**, face the destination from the start and choose which side runs forward. The default is the left side. White arrows show the blueprint direction. Changing the layout requires a new preview. Set any one-way restrictions with signals in the game.
+Choose **Single track** to build along the centerline in either direction. With **Double track**, face the destination from the start and choose which side runs forward. The default is the left side. White arrows show the blueprint direction. Changing the layout requires a new preview. Single track requires manual signals.
+
+**Double-track signals and section speed limits** is off by default. In a 1.20.4 model 246 save with readable train and signal tables, choose path signals, add one-way signs, or include a balise at each direction’s final signal. The default target spacing is 500 m with 120 m clear at either end. Review gaps and positions in each leg before confirming. Green and white dots indicate forward and reverse path signals. Verify connections, junctions, depots and existing services in game.
+
+Enter section speeds by leg number and metres from the trimmed start. A blank end covers the rest of the leg in both directions. Blue dashes show a preview. The manifest stores your speed plan. The game retains automatic limits for new track, and existing limits and signal scripts are unchanged.
 
 In Advanced, search verified mod tracks by name, asset key, speed or ID. Reload the list when the save changes. Check the 5 m double-track spacing and vehicle compatibility in the game.
 Set ground, bridge and tunnel track types separately. Avoidance can raise or lower
@@ -150,8 +154,7 @@ because only the centerline coordinates are copied.
 
 Preview every section. Partial generation requires explicit confirmation and leaves
 failed sections empty. Removing a stop is different: it changes adjacency and needs
-a new preview. The output is a new test save. Connect endpoint gaps and set signals
-and points manually. Original saves are not overwritten.
+a new preview. The output is a new test save. Check endpoint gaps, signals and switches in game. Original saves are not overwritten.
 
 ## Station connections and mountain routes
 
@@ -178,6 +181,23 @@ Save while traffic is stalled. Select the 1.20.4 save, open **Deadlock check** u
 3. Test changes in a copy, run the game for a few minutes, save again and scan the new file. A train ahead can indicate ordinary queuing. An unconfirmed wait means the scan could not identify a blocking train.
 
 The diagram rotates and expands local track spacing. Nearby stations are geographic hints only. Check estimated overlaps in the game, especially those below one metre. Daily totals cover all signal stops for that train. The last day may be incomplete.
+
+## Station ownership and fleet naming
+
+Select a 1.20.4 save (model 246) in **Overview & health**. Open either tool under **Line management** and choose **Read selected save**.
+
+- **Station ownership** uses an existing tag tree. Select a root such as a country. Suggestions use assigned services and their scheduled stop ranges. Automatic fill applies only to filtered stations with no owner where all recognized services agree on one leaf. Assign shared stations, idle stations and depots manually. Changes replace tags in the selected tree and preserve other trees and built-in tags.
+- **Fleet naming** lets you filter by system, line or model resource ID. Select trains and enter `EX {n}` as the short code template with a starting number of 1 and three digits for EX 001, EX 002 and so on. Empty templates keep the original field. Use `{name}` and `{code}` for original values. Resolve new duplicate names or codes by full train ID before saving.
+
+Selections persist across pages. Review all changes and save a verified copy. To combine edits, select that new copy as the source for the next operation. Check the result in game.
+
+## Service checks
+
+Open **Operating analysis → Service checks**. These read-only tools use 1.20.4 saves without a timetable export.
+
+1. **Depot paths** checks passenger legs and access between each bay and terminal for recognized mirrored services. Look up route numbers for opposing movements and crossings within 2 km of the bays. Inspect signals inside conflict areas first. Candidate paths cannot predict real-time reservations. Save during a jam to follow trains in **Deadlock check**.
+2. **Terminal waits** flags gaps of at least 60 minutes by default between estimated passenger arrival and a scheduled depot departure. Proposed arrival deadlines include the depot travel allowance and roll over weekdays. Only matched single runs are screened. Check actual travel times, assignment offsets and delays before using the preview.
+3. **Compare two saves** uses the planned copy as the source and the in-game resave as the second file. Review changed lines marked Δ and turnarounds marked ↩. Each stop includes the incoming leg, including the closing leg at the origin. Dwell margin subtracts a verified manual minimum when available. Skipped lines have unmatched IDs, different stop sequences or incomplete cycles.
 
 ## Maps and reference data
 

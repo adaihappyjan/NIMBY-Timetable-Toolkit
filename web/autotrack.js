@@ -12,7 +12,7 @@
     ['先选存档，再自动读取','在总览选择刚保存的文件。打开本页会自动读取站名、Steam 底图和本地路线。自动寻路需要 Node.js 22+；缺少时会提示，不会静默安装。'],
     ['手动添加或识别沿途站','直接输入存档中的完整站名。遇到重名，请从列表选带编号的站名。点“识别首尾之间的沿途站”，勾选路径附近的已建站或蓝图站，核对后替换途经站。也可手动添加途经站、输入坐标或调整站序，最多共 40 站。'],
     ['结构和预避让分别设置','自动模式保留底图桥隧，可分别选择水域/道路、玩家轨道/车站避让向上或向下。玩家设施包括已建和蓝图；车站另按可调的地面中心保护圈近似，不代表建筑轮廓。只改新蓝图，目标层占用则停止。首尾仍须手动接站；三种结构可分别选择内置或模组轨道，层级不是地形高程。'],
-    ['可只生成通过的区间','检查每段结果。有失败区间时，可勾选“仅生成通过区间”保留其余蓝图，失败段留空、不自动补连；全部失败则不能生成。也可删除相关站点或修改类型后重新预览。蓝图写入新测试存档；游戏内需手动接站、处理缺口和设置信号，不覆盖正式档。']
+    ['可只生成通过的区间','检查每段结果。有失败区间时，可勾选“仅生成通过区间”保留其余蓝图，失败段留空、不自动补连；全部失败则不能生成。也可删除相关站点或修改类型后重新预览。蓝图写入新测试存档；游戏内需复核接站、缺口和信号，不覆盖正式档。']
   ];
   let lesson=0;
   function showLesson(){
@@ -31,7 +31,43 @@
   function option(label,value){const element=document.createElement('option');element.textContent=label;element.value=value;return element;}
   const trackSelect=$('#at-tracks'), directionSelect=$('#at-direction');
   const remembered={1:'forward',2:'left'};
+  const signalMode=$('#at-signal-mode'), speedRows=[];
+  function syncSignals(){
+    signalMode.disabled=trackSelect.value==='1';
+    if(signalMode.disabled)signalMode.value='off';
+    $('#at-signal-spacing').disabled=$('#at-signal-clearance').disabled=!signalMode.value||signalMode.value==='off';
+  }
+  signalMode.addEventListener('change',()=>{syncSignals();invalidate();});
+  for(const id of ['#at-signal-spacing','#at-signal-clearance'])$(id).addEventListener('input',invalidate);
+  $('#at-add-speed').addEventListener('click',()=>{
+    if(speedRows.length>=100)return;
+    const row=document.createElement('div'), fields={};
+    for(const [key,name,value,min,max] of [['leg','区间序号',1,1,39],['start_m','起始米',0,0],['end_m','结束米（可留空）','',1],['kmh','时速 km/h',60,1,1000]]){
+      const label=document.createElement('label'), input=document.createElement('input');
+      input.type='number';input.value=String(value);input.min=min;if(max)input.max=max;
+      input.addEventListener('input',invalidate);
+      label.textContent=name;label.append(input);row.append(label);fields[key]=input;
+    }
+    const remove=document.createElement('button');remove.type='button';remove.textContent='移除区段';
+    remove.addEventListener('click',()=>{
+      speedRows.splice(speedRows.indexOf(fields),1);row.remove();$('#at-add-speed').disabled=false;invalidate();
+    });
+    speedRows.push(fields);row.append(remove);$('#at-speed-rows').append(row);
+    $('#at-add-speed').disabled=speedRows.length>=100;invalidate();
+  });
+  function infraSettings(){
+    const settings={};
+    if(!signalMode.disabled&&signalMode.value&&signalMode.value!=='off'){
+      settings.signal_mode=signalMode.value;
+      settings.signal_spacing_m=Number($('#at-signal-spacing').value);
+      settings.signal_clearance_m=Number($('#at-signal-clearance').value);
+    }
+    if(speedRows.length)settings.speed_sections=speedRows.map(fields=>Object.fromEntries(
+      Object.entries(fields).map(([key,el])=>[key,el.value===''?null:Number(el.value)])));
+    return settings;
+  }
   function syncDirection(){
+    syncSignals();
     const single=trackSelect.value==='1';
     const choices=single ? [option('起点 → 终点','forward'),option('终点 → 起点','reverse')]
       : [option('正向在左侧','left'),option('正向在右侧','right')];
@@ -39,7 +75,7 @@
     directionSelect.value=remembered[single?1:2];
     $('#at-direction-note').textContent=single
       ? '沿中心线铺设。反向时保留原站序和里程，单向行车需另设信号。'
-      : '从起点面向终点判断左右。另一侧反向铺设，间距 5 米，行车信号需另设。';
+      : '从起点面向终点判断左右。对侧反向铺设，间距 5 米，可选自动信号。';
   }
   trackSelect.addEventListener('change',()=>{syncDirection();invalidate();});
   directionSelect.addEventListener('change',()=>{
@@ -241,6 +277,8 @@
   function invalidate() {
     revision++; preview = null;
     $('#at-grade-wrap').hidden=true;$('#at-grade-accept').checked=false;
+    $('#at-signal-wrap').hidden=true;$('#at-signal-accept').checked=false;
+    $('#at-infra-result').replaceChildren();
     $('#at-ports').replaceChildren();
     contacts=[];contactIndex=0;editableParts=[];arrows=[];zoomMap(0);
     $('#at-leg-choice').replaceChildren();$('#at-clone-route').disabled=$('#at-conflict').disabled=true;
@@ -262,6 +300,7 @@
     $('#at-apply').disabled=!!state.taskActive||!preview||preview.result.can_apply===false||!$('#at-accept').checked||
       (!!preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)||
       (!!preview.result.requires_grade_confirmation&&!$('#at-grade-accept').checked)||
+      (!!preview.result.requires_signal_confirmation&&!$('#at-signal-accept').checked)||
       (!!preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)||
       (!!preview.result.requires_partial_confirmation&&!$('#at-partial-accept').checked);
   }
@@ -282,6 +321,7 @@
         station_source_sha256:catalog.source_sha256,map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
+    Object.assign(extra,infraSettings());
     const usesMods=materialInputs.some(id=>Number($(id).value)>6);
     if(usesMods&&(!catalog?.source_sha256||catalog.save!==save))throw new Error('请选择当前存档中已验证的模组轨道');
     return {save, preset, level_height_m:Number($('#at-height').value), map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
@@ -368,6 +408,11 @@
       });
       if(part.can_apply!==false)drawArrows(svg,positions,result.track_direction);
     });
+    for(const section of result.speed_plan?.sections||[]){
+      const line=document.createElementNS(SVG_NS,'polyline');
+      for(const [k,v] of Object.entries({points:section.coordinates.map(position).join(' '),stroke:'#92baff',fill:'none','stroke-width':12,'stroke-opacity':.45,'stroke-dasharray':'3 5','vector-effect':'non-scaling-stroke','pointer-events':'none'}))line.setAttribute(k,v);
+      svg.append(line);
+    }
     for(const pair of result.connectors||[]){
       const [[x1,y1],[x2,y2]]=pair.map(position);
       const link=document.createElementNS(SVG_NS,'line');
@@ -379,6 +424,7 @@
       for(const [key,value] of Object.entries({cx:p[0],cy:p[1],r:6,fill:'none',stroke:'#ff866d','stroke-width':2,'vector-effect':'non-scaling-stroke'}))ring.setAttribute(key,value);
       contacts.push(p);svg.append(ring);
     }
+    renderInfra(result,svg,position);
     $('#at-conflict').disabled=!contacts.length;
     const markers=result.multi_station?stations.map(s=>[s.coord,`${s.index+1} · ${s.label}`,s.status]):
       [[result.coordinates[0],'起点','ready'],[result.coordinates[result.coordinates.length-1],'终点','ready']];
@@ -389,6 +435,46 @@
       text.setAttribute('text-anchor',p[0]>600?'end':'start');text.setAttribute('font-size','12');
       text.textContent=name;svg.append(circle,text);
     });
+  }
+  function renderInfra(result,svg,position){
+    const root=$('#at-infra-result'), plan=result.signal_plan;
+    root.replaceChildren();
+    $('#at-signal-wrap').hidden=!result.requires_signal_confirmation;
+    $('#at-signal-accept').checked=false;
+    const add=(tag,text,parent=root)=>{
+      const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+    };
+    if(plan){
+      const names={path:'路径信号',oneway:'单向标',beacon:'应答器'};
+      const text=post=>[post.leg,post.lane?'←':'→',names[post.kind],post.along_m+' m',post.id].join(' · ');
+      add('strong',Object.entries(names).map(([k,v])=>v+' × '+plan.counts[k]).join('　'));
+      add('p','图中绿点为正向路径信号，白点为反向。展开区间可定位各项，里程从裁剪后的区间起点计算。');
+      for(const post of plan.posts){
+        if(post.kind!=='path')continue;
+        const p=position(post.coord),group=document.createElementNS(SVG_NS,'g'),dot=document.createElementNS(SVG_NS,'circle');
+        group.setAttribute('transform','translate('+p.join(' ')+')');
+        for(const [k,v] of Object.entries({r:4,fill:post.lane?'#fff':'#70fa99',stroke:'#072637','stroke-width':1.4}))dot.setAttribute(k,v);
+        const title=document.createElementNS(SVG_NS,'title');title.textContent=text(post);
+        dot.append(title);dot.addEventListener('click',()=>zoomMap(12/zoom,p));
+        arrows.push(dot);group.append(dot);svg.append(group);
+      }
+      for(const leg of plan.legs){
+        const details=add('details','');
+        add('summary',['区间 '+leg.leg,leg.pairs+' 对信号','最长留空约 '+leg.longest_m+' m','避开候选点 '+leg.excluded].join(' · '),details);
+        const list=add('div','',details);list.className='at-posts';
+        details.addEventListener('toggle',()=>{
+          if(!details.open||list.children.length)return;
+          for(const post of plan.posts.filter(p=>p.leg===leg.leg)){
+            const button=add('button',text(post),list);button.type='button';
+            button.addEventListener('click',()=>{zoomMap(24/zoom,position(post.coord));svg.scrollIntoView({block:'nearest'});});
+          }
+        });
+      }
+    }
+    if(result.speed_plan){
+      add('h4','蓝色虚线 · 分段限速预览，不写入存档');
+      for(const s of result.speed_plan.sections)add('p',['区间 '+s.leg,s.start_m+'–'+s.end_m+' m',s.kmh+' km/h'].join(' · '));
+    }
   }
   function renderPorts(result){
     const root=$('#at-ports');
@@ -483,6 +569,9 @@
       if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
       const changed=catalog?.source_sha256!==result.source_sha256;
       catalog={...result,...indexStations(result.stations),save:$('#save-select').value};
+      $('#at-existing-speeds').textContent=result.speed_limits?.length
+        ? '已有轨道限速（节点数） '+result.speed_limits.map(s=>s.kmh+' km/h × '+s.nodes).join(' · ')
+        : '未读到单独设置限速的轨道节点。';
       refreshStationHints();
       const mods=showMaterials(changed);
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
@@ -583,6 +672,7 @@
   $('#at-apply').addEventListener('click',async()=>{
     try {
       if(!preview||!$('#at-accept').checked)throw new Error('请先预览并确认验收提示');
+      if(preview.result.requires_signal_confirmation&&!$('#at-signal-accept').checked)throw new Error('请先核对双线信号位置、方向与站端留空。');
       if(preview.result.can_apply===false)throw new Error('没有可生成区间，请调整站点后重新预览');
       if(preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)throw new Error('请先确认自动调整的端点位置');
       if(preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)throw new Error('请先确认长距离重叠区间');
@@ -590,7 +680,7 @@
       if(JSON.stringify(request())!==JSON.stringify(preview.request)){invalidate();throw new Error('参数改变，请重新预览');}
       // The explicit acknowledgement checkbox above is the confirmation; avoid
       // a second blocking browser dialog in the native desktop webview.
-      const started=await startTask('autotrack',{...preview.request,apply:true,allow_grade:$('#at-grade-accept').checked,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
+      const started=await startTask('autotrack',{...preview.request,apply:true,allow_signals:$('#at-signal-accept').checked,allow_grade:$('#at-grade-accept').checked,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
       if(started)$('#at-apply').disabled=true;
     }catch(e){toast(e.message,true);}
   });
@@ -635,6 +725,7 @@
   $('#at-choose-save').addEventListener('click',()=>document.querySelector('[data-view="dashboard"]').click());
   $('#at-refresh').addEventListener('click',readCatalog);
   $('#at-grade-accept').addEventListener('change',syncApply);
+  $('#at-signal-accept').addEventListener('change',syncApply);
   $('#at-height').addEventListener('input',invalidate);
   $('#at-connect').addEventListener('change',invalidate);
   $('#at-via-list')?.addEventListener('input',()=>{pins={};breaks={};});
@@ -655,6 +746,8 @@
   let waiting;
   $('#save-select').addEventListener('change',()=>{
     catalog=null;$('#at-track-search').value='';showMaterials(true);
+    $('#at-existing-speeds').textContent='';$('#at-speed-rows').replaceChildren();speedRows.length=0;
+    $('#at-add-speed').disabled=false;signalMode.value='off';syncSignals();
     discoveredSource=null;viaValues=[];renderVia();
     for(const id of ['#at-from','#at-to','#at-map-path'])$(id).value='';
     $('#at-stations').replaceChildren();$('#at-route-path').replaceChildren();

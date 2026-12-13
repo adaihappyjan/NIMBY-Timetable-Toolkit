@@ -59,7 +59,7 @@ def _track_nodes(raw):
 
 
 WARNINGS = [
-    '默认仅生成区间蓝图。可选接站，不添加信号或安排列车。',
+    '默认仅生成区间蓝图。接站和双线信号需单独启用，不安排列车。',
     '冲突检查基于轨道节点与直线近似，不代表曲线、地形、坡度或净空验收。',
     '桥梁按 +1、隧道按 -1 层预置；不是地形高程。加载成功不等于建造与行车通过。',
     '请保存当前游戏进度，加载新副本暂停检查；不要覆盖正式存档。',
@@ -440,6 +440,9 @@ def prepare(raw, request, *, stations=None):
     check(trim_high-trim_low>=100, '避让既有轨道后区间不足 100 米')
     trim_low,trim_high,structure_trim=safe_structure_crop(low,high,trim_low,trim_high,bridges,margin)
     selected=crop(xy,chain,trim_low,trim_high)
+    if tracks == 2 and request.get('signal_mode', 'off') != 'off':
+        from toolkit_trackplan import subdivide
+        selected = subdivide(selected, request, MAX_POINTS)
     levels=[planned_level(s) for s,p in selected]
     from toolkit_obstacles import avoid
     coords=[mercator_to_lonlat(p[0]/scale,p[1]/scale) for s,p in selected]
@@ -910,9 +913,11 @@ def _dispatch(request, progress=None):
         routes=route_files(source.parent)
         from collections import Counter
         usage = Counter(n.variant for n in _track_nodes(raw).values())
+        speeds = Counter(n.speed_limit_kmh for n in _track_nodes(raw).values() if n.speed_limit_kmh)
         definitions = [dict(row, nodes=usage[k]) for k, row in _definitions(raw).items()]
         return {'action':'autotrack','operation':'catalog','stations':stations,'maps':game_maps(),
                 'track_types':definitions, 'track_nodes':sum(usage.values()),
+                'speed_limits':[dict(kmh=k, nodes=v) for k,v in sorted(speeds.items())],
                 'node_ready':bool(node_runtime()),'routes':routes,'save':str(source),'source_sha256':source_hash}
     if operation == 'discover':
         result = discover_stations(request, stations, progress)
@@ -920,6 +925,9 @@ def _dispatch(request, progress=None):
         return dict(result, source_sha256=source_hash)
     alignment=track_layout(request)
     resolved=dict(request);route_info={}
+    if request.get('signal_mode','off') != 'off' or 'speed_sections' in request:
+        from toolkit_trackplan import validate
+        validate(request)
     batch = 'via' in request
     check(not batch or request.get('preset') == 'auto', '途经站只适用于自动寻路模式')
     if batch:
@@ -956,11 +964,16 @@ def _dispatch(request, progress=None):
         result['warnings']=result['warnings']+[f"沿铁路分块搜索，实际检查 {route_info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。"]
     # Approval is not a geometry setting: it is given after inspecting the
     # fingerprinted success/skip list and is rechecked on every write.
-    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial','allow_overlap','allow_snap','allow_grade')}
+    if result.get('can_apply', True) and (request.get('signal_mode','off') != 'off' or request.get('speed_sections')):
+        from toolkit_trackplan import plan
+        batch_raw = plan(batch_raw, header, result, request, stations if request.get('preset')=='auto' else None)
+    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial','allow_overlap','allow_snap','allow_grade','allow_signals')}
     token=digest(json.dumps({'save':source_hash,'settings':settings,'preview':result},sort_keys=True,allow_nan=False).encode())
     result.update(action='autotrack',fingerprint=token,source_sha256=source_hash)
     if not request.get('apply'): return result
     check(request.get('fingerprint')==token,'存档或参数已变化，请重新预览后再生成')
+    check(not result.get('requires_signal_confirmation') or request.get('allow_signals') is True,
+          '请先核对双线信号位置、方向与站端留空。')
     check(not result.get('requires_grade_confirmation') or request.get('allow_grade') is True,
           '请先核对桥隧接续位置及估算坡度。')
     check(result.get('can_apply', True), '没有通过检查的区间，未写入任何存档。请调整站点或路线后重新预览')

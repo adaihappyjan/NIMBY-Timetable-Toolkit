@@ -35,6 +35,16 @@ def test_scan_copies_and_subsecond_changes(tmp_path,monkeypatch):
     os.utime(tmp_path/'City.nimbyrails5',ns=(int(before)+1000,int(before)+1000))
     assert web.file_info(tmp_path/'City.nimbyrails5')['modified_ns']!=before
 
+def test_roster_copies_require_manual_review(tmp_path):
+    from toolkit_cleanup import _copy_project, MANUAL_KINDS, TOOL_COPY_RE
+    for suffix in ('Fleet', 'StationTags'):
+        copy = tmp_path / f'City_Workspace_20260930_175800_{suffix}_20260930_175900.nimbyrails5'
+        copy.write_bytes(b'test')
+        assert web.file_info(copy)['tool_generated']
+        assert TOOL_COPY_RE.search(copy.name)[1].lower() in MANUAL_KINDS
+        assert _copy_project(copy) == 'city.nimbyrails5'
+
+
 def test_version_hint_tracks_overwritten_save_before_readiness(tmp_path, monkeypatch):
     from toolkit_binary import SAVE_1204
     monkeypatch.setattr(web, "SAVE_DIR", tmp_path)
