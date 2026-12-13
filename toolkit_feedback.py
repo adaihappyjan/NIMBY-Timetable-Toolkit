@@ -36,10 +36,11 @@ CODES = set("""
 """.split())
 NUMBERS = set("""
     model ms exit kind matches found expected first missing stations lines tags
-    track_nodes track_types nodes changes curves groups conflicts actual slot
+    track_nodes track_types nodes changes curves groups conflicts actual slot track_count
 """.split())
 FIELDS = {
     'action': ACTIONS, 'operation': OPERATIONS,
+    'track_direction': {'forward', 'reverse', 'left', 'right'},
     'phase': {'read', 'preview', 'write', 'request', 'startup', 'runtime'},
     'script': set('app startup autotrack demand iconpack linestyle livefiles locale metro metro-poster '
                   'stationnames tagtree tilecache tutorial ui-icons workspace'.split()),
@@ -110,6 +111,8 @@ def context(action, payload, save_dir=None):
         if action in ('workspace', 'autotrack'):
             info['operation'] = payload.get('operation')
         track_plan = action == 'autotrack' and payload.get('operation', 'preview') == 'preview'
+        if track_plan:
+            info.update(track_count=payload.get('track_count'), track_direction=payload.get('track_direction'))
         workspace_plan = action == 'workspace' and (
             payload.get('operation') == 'batch' or
             any(k in payload for k in ('selected', 'changes', 'icon_assignments', 'paths')))

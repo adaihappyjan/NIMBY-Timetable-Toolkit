@@ -18,9 +18,9 @@ test('player avoidance choice reaches backend, invalidates preview and disables 
 function harness(){
   const nodes=new Map(),calls=[];
   function element(){return {value:'',checked:false,disabled:false,textContent:'',files:[],events:{},children:[],
-    set id(value){nodes.set('#'+value,this);},
+    get id(){return this._id;},set id(value){this._id=value;nodes.set('#'+value,this);},
     addEventListener(type,fn){this.events[type]=fn;},replaceChildren(...items){this.children=items;},append(...items){this.children.push(...items);},setAttribute(){},click(){return this.events.click?.();}};}
-  function $(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);}
+  function $(id){if(!nodes.has(id)){const el=element();el._id=id.slice(1);nodes.set(id,el);}return nodes.get(id);}
   $('#save-select').value='source.nimbyrails5';$('#at-preset').value='vandry-dessane';$('#at-variant').value='6';$('#at-gap').value='50';$('#at-start').value='0';
   const context=vm.createContext({$,window:{},state:{taskActive:false},viewMeta:{},JSON,Math,Number,String,Error,SVG_NS:'svg',setTimeout,
     toast:()=>{},startTask:async(action,payload,ctx)=>{calls.push({action,payload,ctx});return true;},outputPath:()=> 'new.nimbyrails5',
@@ -30,6 +30,34 @@ function harness(){
   const result={coordinates:[[0,0],[.01,.01]],levels:[0,0],length_m:1000,nodes:4,bridge_nodes:0,start_m:0,end_m:1000,avoided_intervals:0,warnings:[],fingerprint:'token'};
   return {$,context,calls,result};
 }
+test('changing sides and track count invalidates previews and retains each selection',async()=>{
+  const h=harness(), $=h.$;
+  const change=(id,value)=>{$(id).value=value;$(id).events.change();};
+  async function preview(n,d){
+    await $('#at-preview').click();
+    const {payload,ctx}=h.calls.at(-1);
+    assert.equal(payload.track_count,n);assert.equal(payload.track_direction,d);
+    await h.context.window.autotrackResult({...h.result,track_count:n,track_direction:d},ctx);
+    assert.equal($('#at-download').disabled,false);
+    $('#at-accept').checked=true;$('#at-accept').events.change();
+    assert.equal($('#at-apply').disabled,false);
+  }
+  await preview(2,'left');
+  change('#at-direction','right');
+  assert.equal($('#at-map').children.length,0);assert.equal($('#at-accept').checked,false);
+  await preview(2,'right');
+  change('#at-tracks','1');
+  assert.equal($('#at-apply').disabled,true);assert.equal($('#at-download').disabled,true);
+  await preview(1,'forward');
+  change('#at-direction','reverse');
+  await preview(1,'reverse');
+  assert.match($('#at-summary').textContent,/单线 · 终点 → 起点/);
+  await $('#at-apply').click();
+  const write=h.calls.at(-1).payload;
+  assert.ok(write.apply);assert.equal(write.track_count,1);assert.equal(write.track_direction,'reverse');
+  change('#at-tracks','2');assert.equal($('#at-direction').value,'right');
+  change('#at-tracks','1');assert.equal($('#at-direction').value,'reverse');
+});
 test('summary shows route mileage by level independently of control count',async()=>{
   const h=harness();await h.$('#at-preview').click();
   await h.context.window.autotrackResult({...h.result,bridge_m:236,tunnel_m:123},h.calls[0].ctx);
@@ -76,6 +104,36 @@ test('first-open tutorial can be completed and reopened without starting writes'
   await h.$('[data-view="autotrack"]').click();assert.equal(h.$('#at-tutorial').hidden,true);
   await h.$('#at-help').click();assert.equal(h.$('#at-tutorial').hidden,false);
   assert.ok(h.calls.every(c=>c.payload.operation==='catalog'));
+});
+
+test('typed names match exact unique stops in preview and discovery without guessing missing or duplicate names',async()=>{
+  const h=await autoHarness(), $=h.$;
+  const stations=[{id:'east',name:'益阳东'},{id:'center',name:'益阳'},{id:'west',name:'益阳西'}];
+  const load=()=>h.context.window.autotrackResult({operation:'catalog',stations,maps:['map'],routes:[],node_ready:true,
+    source_sha256:'catalog-hash'},{catalogSave:'source.nimbyrails5'});
+  await load();$('#at-from').value=' 益阳东 ';$('#at-to').value='益阳西';
+  await $('#at-add-via').click();$('#at-via-0').value='益阳 — center';
+  await $('#at-preview').click();
+  const plan=h.calls[0].payload;
+  assert.equal(plan.from_station,'east');assert.equal(plan.to_station,'west');
+  assert.equal(plan.station_source_sha256,'catalog-hash');
+  assert.equal(plan.via[0].station,'center');
+  assert.match($('#at-to-hint').textContent,/已匹配.*west/);
+  $('#at-via-0').value='益阳';await $('#at-discover').click();
+  assert.equal(h.calls[1].payload.operation,'discover');
+  assert.equal(h.calls[1].payload.via[0].station,'center');
+  stations.push({name:'益阳西',id:'another-west'});await load();
+  await $('#at-preview').click();
+  assert.equal(h.calls[2].payload.to_station,undefined);
+  assert.equal(h.calls[2].payload.to_name,'益阳西');
+  assert.match($('#at-to-hint').textContent,/同名站/);
+  $('#at-to').value='益阳西 — another-west';await $('#at-preview').click();
+  assert.equal(h.calls[3].payload.to_station,'another-west');
+  $('#at-to').value='益阳西北';await $('#at-discover').click();assert.equal(h.calls.length,4);
+  await $('#at-preview').click();assert.equal(h.calls[4].payload.to_name,'益阳西北');
+  assert.match($('#at-to-hint').textContent,/未读到/);
+  $('#at-to').value='益阳 — wrong';await $('#at-preview').click();
+  assert.equal(h.calls[5].payload.to_station,undefined);
 });
 
 async function autoHarness(){
@@ -142,6 +200,23 @@ test('mixed preview needs separate consent and writes only the fingerprinted pla
   await h.context.window.autotrackResult({...result,partial_output:true,output_save:'new.nimbyrails5'});
   assert.match(h.$('#at-output').textContent,/跳过 1 个区间.*B → C/);
   assert.equal(h.$('#at-partial-accept').checked,false);
+});
+
+test('a confirmed parallel approach shows the map and blueprint offsets separately',async()=>{
+  const h=await autoHarness(), $=h.$;
+  await $('#at-preview').click();
+  const routing={snap_m:[0.8,20.8],approach_adjustments:[{endpoint:1,old_snap_m:2,snap_m:20.8,blueprint_gap_m:645}]};
+  const result={...h.result,multi_station:true,requires_snap_confirmation:true,successful_legs:1,failed_legs:0,
+    waypoints:[{index:0,label:'A',coord:[30,20]},{index:1,label:'B',coord:[30.02,20]}],
+    legs:[{index:0,from_index:0,to_index:1,from_name:'A',to_name:'B',status:'ok',preview:{...h.result,routing}}]};
+  await h.context.window.autotrackResult(result,h.calls[0].ctx);
+  const note=$('#at-leg-results').children[0].children[2];
+  assert.match(note.textContent,/B .*2 → 20\.8 米.*蓝图端点距站点约 645 米/);
+  $('#at-accept').checked=true;$('#at-accept').events.change();
+  assert.equal($('#at-apply').disabled,true);
+  $('#at-snap-accept').checked=true;$('#at-snap-accept').events.change();
+  assert.equal($('#at-apply').disabled,false);
+  await $('#at-apply').click();assert.equal(h.calls[1].payload.allow_snap,true);
 });
 
 test('editing geometry clears partial consent and output permission',async()=>{

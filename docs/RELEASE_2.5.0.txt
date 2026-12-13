@@ -1,0 +1,16 @@
+NIMBY Timetable Toolkit v2.5.0
+自动铺轨支持单线和方向选择
+
+• 选择单线，沿中心线从起点铺到终点，或从终点铺回起点。反向时保留原站序、里程和桥隧位置。
+• 选择双线，从起点面向终点决定正向轨道位于左侧还是右侧。默认沿用左侧，双线间距 5 米。
+• 预览图以白色箭头显示铺设方向。切换方式或方向后请重新预览。生成时会回读检查连接顺序和配对信息。
+• 可直接输入完整站名，重名时按编号选站。修复部分站前折返引起的双线自交，预览会标注改用的相连股道及蓝图端点距离。核对并确认后才能生成。
+• 只写入新副本。请在游戏中暂停检查接轨、桥隧和信号。铺设方向不会自动限制列车通行。
+
+Single track and direction controls for Auto Track
+
+• Follow the centerline from start to end or in reverse. Reversing the track keeps the original stop order, mileage, bridges and tunnels in place.
+• For double track, face the destination from the start and choose the forward side. The default remains left with 5 m spacing.
+• White arrows show the layout. Preview again after changing either setting. The toolkit checks connections and track pairings before saving.
+• Type a full station name or choose an ID for names shared by multiple stops. To avoid a reversal near a station, Auto Track can suggest a connected parallel track. Check the blueprint endpoint distance and confirm the change before generating.
+• Only a new copy is written. Pause in game to check connections, bridges, tunnels and signals. Blueprint direction does not enforce one-way running.

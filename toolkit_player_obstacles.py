@@ -126,7 +126,7 @@ def avoid(selected,levels,base_levels,nodes,projected,stations,scale,request,ori
     segments=[{'segment':i,'reasons':sorted({r['reason'] for r in rows}),
                'object_ids':sorted({ident for r in rows for ident in r['ids']})[:12],
                'adjusted':any(result[j]!=levels[j] for j in (i,i+1))} for i,rows in hits]
-    return result,{'mode':mode,'station_radius_m':radius,'changed_nodes':sum(a!=b for a,b in zip(levels,result))*2,
+    return result,{'mode':mode,'station_radius_m':radius,'changed_nodes':sum(a!=b for a,b in zip(levels,result))*request.get('track_count',2),
                    'track_segments':sum(any(r['reason']=='player_track' for r in rows) for _,rows in hits),
                    'station_segments':sum(any(r['reason']=='player_station' for r in rows) for _,rows in hits),
                    'planned_track_segments':sum(any(r['reason']=='player_track' and r['planned'] for r in rows) for _,rows in hits),

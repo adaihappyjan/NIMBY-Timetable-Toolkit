@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.5.0](docs/RELEASE_2.5.0.txt)
+
+- 自动铺轨支持正向或反向单线，也可选择双线正向轨道的左右位置。预览图显示方向箭头，写入新副本前核对轨道配对和节点顺序。
+- 自动铺轨可直接匹配唯一站名。修复部分站前折返导致的双线自交，调整股道时显示吸附距离和实际蓝图端点距离，并要求单独确认。
+- Auto Track supports either direction on a single track and either forward side on double track. Preview arrows show the layout. Connections and pairings are checked before saving a new copy.
+- Auto Track matches unique full station names and can avoid self-intersections near turnouts. Review the snap and blueprint distances before accepting an alternate approach.
+
 ## [v2.4.2](docs/RELEASE_2.4.2.txt)
 
 - 支持读取带标签的车站，修复部分存档无法改站名、读取自动铺轨站点和配对车库图标的问题。补充 1.20.4 客流曲线格式支持。

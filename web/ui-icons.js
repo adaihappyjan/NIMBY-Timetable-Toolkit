@@ -14,6 +14,7 @@
     realnet: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
     map: 'M7 5h9a3.5 3.5 0 1 1 0 7H8a3.5 3.5 0 1 0 0 7h9 M7 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M21 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     autotrack: 'M8 3 5 21M16 3l3 18M6 5h12M5 9h14M4 14h16M3 19h18',
+    direction: 'M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4',
     analytics: 'M3 20h18M6 16v-5m6 5V4m6 12V8',
     history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
     accounting: 'M3 20v-9h6v9m0 0V5h6v15m0 0v-6h6v6zM3 20h18',

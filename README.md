@@ -10,6 +10,8 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
+[v2.5.0](docs/RELEASE_2.5.0.txt) adds single track and direction controls to Auto Track. Choose a forward side for double track and check the arrows before generating a blueprint.
+
 [v2.4.2](docs/RELEASE_2.4.2.txt) supports tagged stations. To report a problem, use **Copy feedback log** in the error panel or **Line workspace → Tasks and verification**. You can also download a TXT file. The last 100 entries stay on this device until you choose to share them.
 
 In [v2.4.1](docs/RELEASE_2.4.1.txt), press **Ctrl+K** to search 33 commands. In a narrow window, hover over a sidebar icon to see its name or use the toggle at the top to expand the menu.

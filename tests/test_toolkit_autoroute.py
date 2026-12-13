@@ -16,6 +16,86 @@ def feature(points,subclass='rail',brunnel=None,layer=0):
 def ll(x,y):return route.lonlat((8192*4096+x,8192*4096+y))
 
 
+def station_yard():
+    # The nearest siding is only accessible from the other direction. The
+    # shortest walk backs through two turnouts despite a parallel approach.
+    return [feature([(100,1000),(1400,1000)]),
+            feature([(1400,1000),(1200,1020),(2200,1035),(3900,1035)])]
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+def test_connected_yard_approach_traces_real_edges_and_requires_confirmation(tmp_path,monkeypatch,reverse):
+    features=station_yard()+[feature([(1400,1000),(2000,1000),(3800,1000)])]
+    endpoints=[ll(200,1000),ll(3000,1035)]
+    if reverse:endpoints.reverse()
+    data,info=route.route_graph(features,*endpoints)
+    change,=info['approach_adjustments']
+    assert change['endpoint']==(0 if reverse else 1)
+    assert change['old_snap_m']==0 and 20<change['snap_m']<22
+    assert change['coord']==pytest.approx(ll(3000,1000),abs=1e-9)
+    assert 1600<info['route_length_m']<1700
+    assert all(abs(route.tile_point(p)[1]-route.tile_point(ll(0,1000))[1])<1e-5
+               for p in data['features'][0]['geometry']['coordinates'])
+    monkeypatch.setattr(route,'automatic_route',lambda *a,**kw:(data,info))
+    req=dict(save=str(save_fixture(tmp_path)),preset='auto',via=[],from_coord=endpoints[0],to_coord=endpoints[1])
+    result=at.dispatch(req)
+    assert result['requires_snap_confirmation'] and result['successful_legs']==1
+    tip=result['legs'][0]['preview']['routing']['approach_adjustments'][0]
+    assert tip['blueprint_gap_m']==pytest.approx(change['snap_m'],abs=.1)
+    output=tmp_path/'new.nimbyrails5'
+    write=dict(req,apply=True,output=str(output),fingerprint=result['fingerprint'])
+    with pytest.raises(ValueError,match='端点'):
+        at.dispatch(write)
+    assert not output.exists()
+    assert at.dispatch(dict(write,allow_snap=True))['appended_nodes']==result['nodes']
+
+
+@pytest.mark.parametrize('extra', [
+    [], [feature([(1450,1000),(3800,1000)])],  # no junction
+    [feature([(1400,1000),(3800,1000)],subclass='subway')],
+    [feature([(1400,1000),(3800,1000)],brunnel='bridge',layer=1)],
+    [feature([(1400,1000),(3800,950)])],  # outside the 30 m station radius
+    # Separate endpoints beyond the tile join tolerance, nearly equal gaps at the station.
+    [feature([(1400,1000),(3800,1000)]),feature([(1400,1000),(3700,1001)])],
+])
+def test_yard_approach_rejects_missing_incompatible_distant_or_ambiguous_tracks(extra):
+    data,info=route.route_graph(station_yard()+extra,ll(200,1000),ll(3000,1035))
+    assert 'approach_adjustments' not in info
+    assert info['snap_m']==[0,0]
+    assert data['features'][0]['geometry']['coordinates'][-1]==pytest.approx(ll(3000,1035))
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+def test_passed_station_on_both_ends_trims_only_the_yard_detours(reverse):
+    # The original path runs past both stops and reverses at each turnout.
+    features=[feature([(200,1000),(3800,1000)]),
+              feature([(200,1000),(400,1032),(1000,1035),(1620,1035)]),
+              feature([(3800,1000),(3600,1032),(3000,1035),(2400,1035)]),
+              feature([(200,1000),(100,1000)]),feature([(3800,1000),(3900,1000)])]
+    xs=[1100,2900]
+    if reverse:xs.reverse()
+    data,info=route.route_graph(features,*(ll(x,1035) for x in xs))
+    assert info['snap_m']==pytest.approx([20.9,20.9],abs=.1)
+    changes=sorted(info['approach_adjustments'],key=lambda c:c['endpoint'])
+    assert [c['endpoint'] for c in changes]==[0,1]
+    coords=data['features'][0]['geometry']['coordinates']
+    assert len(coords)==2
+    for point,change,x in zip(coords,changes,xs):
+        assert point==pytest.approx(ll(x,1000),abs=1e-9)
+        assert change['coord']==point
+    assert 1070<info['route_length_m']<1080
+    # A single connected path without the switches is ineligible.
+    _,unchanged=route.route_graph(features[:3],*(ll(x,1035) for x in xs))
+    assert unchanged['snap_m']==[0,0] and 'approach_adjustments' not in unchanged
+
+
+@pytest.mark.parametrize('direction',['forward','reverse','left','right'])
+def test_unresolved_yard_reversal_blocks_writing_for_either_layout(direction):
+    points=[(0,0),(300,0),(100,18)]
+    with pytest.raises(at.RouteConflict,match='折返'):
+        at.rail_paths(points,points,[0,0,0],direction)
+
+
 def test_continuous_route_split_same_edge():
     data,info=route.route_graph([feature([(0,100),(4000,100)])],ll(200,100),ll(3800,100))
     points=data['features'][0]['geometry']['coordinates']

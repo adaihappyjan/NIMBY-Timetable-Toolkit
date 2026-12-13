@@ -123,14 +123,14 @@
           <p id="at-catalog-state" role="status">Opening this page automatically reads stations, game map data and local routes.</p><button class="secondary-button" id="at-refresh" data-icon="refresh">Read again</button>
           <div class="form-grid">
             <label><span class="rail-label" data-icon="map">Route source</span><select id="at-preset"><option value="auto">Auto · Connect multiple stops in order</option><option value="file">Auto-detected local GeoJSON</option><option value="vandry-dessane">Vandry–Dessane · Reference route</option><option value="custom">Manual import (fallback)</option></select></label>
-            <label><span class="rail-label" data-icon="pin">Origin (search, or enter longitude,Latitude)</span><input id="at-from" list="at-stations" placeholder="Type a station name and select a complete result"></label>
+            <label><span class="rail-label" data-icon="pin">Origin (search, or enter longitude,Latitude)</span><input id="at-from" list="at-stations" placeholder="Enter the full station name or coordinates"><small id="at-from-hint" hidden></small></label>
             <div id="at-via-panel" class="at-wide">
               <h3>Intermediate stops · Connect from top to bottom</h3>
               <p>Origin → Intermediate stops 1 → Intermediate stops 2 → … → destination. Up to 40 stops; move entries up/down to reorder. Removing a stop changes only the plan, not the game station. Preview again after removal.</p>
               <div id="at-via-list"></div>
               <button type="button" class="secondary-button" id="at-add-via" data-icon="add">Add intermediate stop</button>
               <button type="button" class="secondary-button" id="at-discover" data-icon="search">Find intermediate stations between endpoints</button>
-              <p>Find only built or blueprint stations already in the save; never create stations. Select complete endpoint names first. Candidates follow the railway route, not a straight line. There is no endpoint-distance cap, but large map areas may need separate batches. Existing intermediate stops are not used in this search.</p>
+              <p>Type the full station name. For duplicates, select a station ID from the list. This search follows the railway between the endpoints and only lists built and planned stations saved in the game. Split large searches into batches. Existing intermediate stops are ignored.</p>
               <div id="at-discovery" hidden>
                 <p id="at-discovery-summary" role="status"></p>
                 <div id="at-discovery-list"></div>
@@ -138,12 +138,17 @@
                 <button type="button" class="secondary-button" id="at-use-discovery" data-icon="check" disabled>Use selected stations as intermediate stops</button>
               </div>
             </div>
-            <label><span class="rail-label" data-icon="flag">Destination (search, or enter longitude,Latitude)</span><input id="at-to" list="at-stations" placeholder="Type a station name and select a complete result"></label>
+            <label><span class="rail-label" data-icon="flag">Destination (search, or enter longitude,Latitude)</span><input id="at-to" list="at-stations" placeholder="Enter the full station name or coordinates"><small id="at-to-hint" hidden></small></label>
             <datalist id="at-stations"></datalist>
             <label><span class="rail-label" data-icon="autotrack">Real-world railway category</span><select id="at-rail-type"><option value="auto">Auto · All visible railway types</option><option value="rail">Railway rail</option><option value="light_rail">Light rail light_rail</option><option value="subway">Metro subway</option><option value="tram">Tram tram</option><option value="narrow_gauge">Narrow gauge narrow_gauge</option><option value="monorail">Monorail monorail</option><option value="funicular">Funicular funicular</option></select></label>
             <label><span class="rail-label" data-icon="folder">Local routes</span><select id="at-route-path"><option value="">Not read yet</option></select></label>
             <label><span class="rail-label" data-icon="realnet">Game vector map (auto-detected; path can be corrected)</span><input id="at-map-path" placeholder="Game directory/resources/maps/osm400.pmtiles"></label>
             <label><span class="rail-label" data-icon="import">Custom route file</span><input id="at-file" type="file" accept=".json,.geojson,application/json" disabled></label>
+            <div class="at-wide form-grid" id="at-layout">
+              <label><span class="rail-label" data-icon="autotrack">Track layout</span><select id="at-tracks"><option value="2">Double track</option><option value="1">Single track</option></select></label>
+              <label><span class="rail-label" data-icon="direction">Track direction</span><select id="at-direction" aria-describedby="at-direction-note"></select></label>
+              <small id="at-direction-note"></small>
+            </div>
             <label><span class="rail-label" data-icon="tilecache">Structure mode</span><select id="at-structure"><option value="auto">Auto · Ground by default; preserve mapped bridges and tunnels</option><option value="ground">All at ground level (ignore mapped bridges and tunnels)</option><option value="bridge">All elevated · Level +1</option><option value="tunnel">All tunnel · Level -1</option></select></label>
             <label><span class="rail-label" data-icon="water">Water / road avoidance</span><select id="at-obstacles"><option value="bridge">Raise potential conflicts by one level +1</option><option value="tunnel">Lower potential conflicts by one level -1</option><option value="off">Off · Keep only mapped bridges and tunnels</option></select><small>Applies only to automatic structures. Conservative estimates from map data may add extra bridges or tunnels. This is not an in-game collision check.</small></label>
             <label><span class="rail-label" data-icon="turnout">Player track / station avoidance</span><select id="at-player-obstacles"><option value="off">Off · Stop at existing player tracks</option><option value="bridge">Raise potential conflicts · +1 level</option><option value="tunnel">Lower potential conflicts · -1 level</option></select><small>Includes built and blueprint tracks and platforms; adjusts only new blueprints. Existing grade-separated crossings stay unchanged, and endpoint connection gaps remain. If the target level is occupied, generation stops instead of adding further height changes.</small></label>
@@ -153,7 +158,7 @@
               <label><span class="rail-label" data-icon="search">Filter mod tracks</span><input id="at-track-search" type="search" placeholder="Name, asset key, speed or ID"></label>
               <small id="at-track-count"></small>
               <button id="at-track-sync" data-icon="copy" type="button">Use the ground track for bridges and tunnels</button>
-              <p class="repair-note">Tracks already in use appear first. Filtering keeps your selections. Check all three structures before building. Double tracks are 5 m apart. Check special gauges and rolling stock in the game.</p>
+              <p class="repair-note">Tracks in use appear first. Filters keep your selections. Check all three track types before saving. Double track has 5 m spacing. Check gauge and vehicle compatibility in game.</p>
             </div><div class="form-grid"><label><span class="rail-label" data-icon="ground">Ground track type</span><select id="at-variant"><option value="6">Medium speed · 160 km/h (default)</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
             <label><span class="rail-label" data-icon="bridge">Bridge track type</span><select id="at-bridge-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
             <label><span class="rail-label" data-icon="tunnel">Tunnel track type</span><select id="at-tunnel-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
@@ -174,7 +179,7 @@
         </article>
         <article class="panel">
           <div class="panel-heading"><h3>③ Check alignment before generating</h3><span id="at-state" role="status" aria-live="polite">Waiting for preview</span></div>
-          <p id="at-summary">Preview length, nodes, bridges and avoidance results.</p>
+          <p id="at-summary">The preview shows direction, length, node counts and obstacle avoidance.</p>
           <div id="at-leg-results" aria-live="polite"></div>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="Offline route preview; cyan means ground level and orange means bridges" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>Cyan: ground level　Orange: bridges at level +1　Purple: tunnels at level -1. Red stops touch failed sections. Partial generation leaves these sections empty without connecting across them. Blueprints are written to a new test save; Export preview plan saves only a JSON report. No terrain is shown, so check gradients and clearance in game.</p>

@@ -339,6 +339,76 @@ def stitch_structure_tips(nodes,edges):
             if parent.get(a,a)!=parent.get(b,b)],joined
 
 
+def station_approach(nodes,adj,order,props,i,target,scale):
+    """Follow a real switch straight ahead instead of reversing into a yard.
+
+    Search only short ground approaches towards the same station. Every step
+    must already exist in the routed graph, including the final projection.
+    """
+    def ground(p):
+        return (p.get('subclass')==props[-1].get('subclass') and not p.get('brunnel')
+                and not p.get('layer') and p.get('service') in (None,'','siding'))
+    pivot=order[i+1]
+    origin=nodes[pivot][0]
+    if (len(adj[pivot])<3 or math.dist(origin,target)*scale>1500
+            or math.dist(nodes[order[-1]][0],target)*scale>30
+            or len(props)-i>128 or not all(ground(p) for p in props[i:])):
+        return None
+    def aligned(a,b,c):
+        dot=sum((b[k]-a[k])*(c[k]-b[k]) for k in (0,1))
+        return dot>0 and dot>=0.90*math.dist(a,b)*math.dist(b,c)
+    u,v=nodes[order[-2]][0],nodes[order[-1]][0]
+    def parallel(b,c):
+        dot=sum((v[k]-u[k])*(c[k]-b[k]) for k in (0,1))
+        return abs(dot)>=0.94*math.dist(u,v)*math.dist(b,c) and math.dist(u,v)>1e-6
+
+    # The route may already pass the stop on its way to the switch. Prefer
+    # cutting this same connected track back to the stop over taking a branch.
+    passed=[]
+    walked=0
+    for j in range(i,max(-1,i-33),-1):
+        b,c=nodes[order[j]][0],nodes[order[j+1]][0]
+        length=math.dist(b,c)
+        if not ground(props[j]) or walked*scale>1500 or length<1e-6:break
+        t,q=projection(target,b,c)
+        gap=math.dist(q,target)*scale
+        if (gap<=30 and t*length*scale>=0.05 and (walked+(1-t)*length)*scale<=1500
+                and math.dist(q,nodes[order[0]][0])*scale>=100 and parallel(b,c)):
+            passed.append((gap,j,q))
+        walked+=length
+        if j and not aligned(nodes[order[j-1]][0],b,c):break
+    if passed:
+        passed.sort()
+        if len(passed)>1 and passed[1][0]-passed[0][0]<0.5:return None
+        gap,j,q=passed[0]
+        return gap,order[:j+1],props[:j+1],q
+    blocked=set(order)
+    stack=[(order[i],pivot,[],[],0)]
+    candidates=[]
+    for _ in range(256):
+        if not stack:break
+        prev,node,path,links,length=stack.pop()
+        a,b=nodes[prev][0],nodes[node][0]
+        for other,distance,edge in adj[node]:
+            c=nodes[other][0]
+            if other in blocked or other in path or not ground(edge) or not aligned(a,b,c):
+                continue
+            t,q=projection(target,b,c)
+            gap=math.dist(q,target)*scale
+            if gap<=30 and t>0 and distance*t*scale>=0.05 and (length+t*distance)*scale<=1500:
+                if parallel(b,c):
+                    candidates.append((gap,length+t*distance,path,links+[edge],q))
+            if (t>=1 and len(path)<32 and (length+distance)*scale<1500
+                    and math.dist(c,target)<math.dist(b,target)):
+                stack.append((node,other,path+[other],links+[edge],length+distance))
+    if stack or not candidates:return None
+    candidates.sort(key=lambda x:x[:2])
+    if len(candidates)>1 and candidates[1][0]-candidates[0][0]<0.5:
+        return None
+    gap,_,path,links,q=candidates[0]
+    return gap,order[:i+2]+path,props[:i+1]+links,q
+
+
 def route_graph(features,start,end,rail_type='auto'):
     if rail_type!='auto' and rail_type not in RAIL_TYPES:raise ValueError('未知铁路线路类型')
     nodes=[];buckets=defaultdict(list);edges=[];seen=set();seams=[]
@@ -423,10 +493,11 @@ def route_graph(features,start,end,rail_type='auto'):
         before,props=previous[order[-1]];order.append(before);properties.append(props)
     order.reverse();properties.reverse()
     # A terminal on the far side of a paired alignment can make the
-    # shortest graph path fold back on itself. Only trim to a projection on
-    # this very path, before the fold and within 12 m of the requested stop.
-    # Never stitch new graph edges. The caller requires separate acceptance.
+    # shortest graph path fold back on itself. Prefer trimming on the same
+    # path within 12 m. Otherwise try a connected parallel approach at the
+    # switch. Both adjustments require separate acceptance.
     trimmed = []
+    approaches = []
     for reverse, endpoint in ((False,end),(True,start)):
         if reverse:
             order.reverse()
@@ -435,17 +506,35 @@ def route_graph(features,start,end,rail_type='auto'):
         target_pos=tile_point(endpoint)
         for i,(a,b,c) in enumerate(zip(points,points[1:],points[2:])):
             denom=math.dist(a,b)*math.dist(b,c)
-            if denom<1e-9 or sum((b[j]-a[j])*(c[j]-b[j]) for j in (0,1)) > -0.99*denom:
-                continue
+            if denom<1e-9:continue
+            cosine=sum((b[j]-a[j])*(c[j]-b[j]) for j in (0,1))/denom
+            if cosine > -0.985:continue
             choices=[]
-            for j in range(i+1):
+            # Preserve the 12 m general trim rule for reversals over 172°.
+            # A slightly wider turn needs the ground turnout checks below.
+            for j in range(i+1 if cosine<=-0.99 else 0):
                 if properties[j].get('subclass')!=properties[-1].get('subclass'):continue
+                if points[j]==points[j+1]:continue
                 t,q=projection(target_pos,points[j],points[j+1])
                 distance=math.dist(q,target_pos)*scale
                 if distance>12 or math.dist(q,points[0])*scale<100:continue
                 if math.dist(q,points[j])*scale<.05:q=points[j]
                 choices.append((distance,j,q))
-            if not choices:continue
+            if not choices:
+                alternative=station_approach(nodes,adj,order,properties,i,target_pos,scale)
+                if alternative is None:continue
+                gap,path,links,q=alternative
+                segment_points=[nodes[k][0] for k in path]+[q]
+                new_length=sum(math.dist(x,y) for x,y in zip(segment_points,segment_points[1:]))
+                if (cost[target]-new_length)*scale<100:continue
+                index=0 if reverse else 1
+                approaches.append(dict(endpoint=index,old_snap_m=snap[index],snap_m=round(gap,1),coord=lonlat(q)))
+                snap[index]=round(gap,1)
+                order=path+[len(nodes)]
+                nodes.append((q,(),True))
+                properties=links
+                cost[target]=new_length
+                break
             _,j,q=min(choices)
             new_length=sum(math.dist(x,y) for x,y in zip(points[:j],points[1:j+1]))+math.dist(points[j],q)
             if (cost[target]-new_length)*scale<100:continue
@@ -480,7 +569,8 @@ def route_graph(features,start,end,rail_type='auto'):
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
                 'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins+high_joins,
-                **({'trimmed_terminals':trimmed} if trimmed else {})}
+                **({'trimmed_terminals':trimmed} if trimmed else {}),
+                **({'approach_adjustments':approaches} if approaches else {})}
 
 
 def choose_route(features,start,end,rail_type='auto'):

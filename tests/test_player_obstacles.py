@@ -26,6 +26,8 @@ def test_built_and_planned_crossings(state,mode,target):
     result,report=run([((0,-100),(0,100),0,0,state)],player_obstacle_mode=mode)
     assert result==[target,target] and report['changed_nodes']==4
     assert report['planned_track_segments']==state and not report['game_validated']
+    single,report=run([((0,-100),(0,100),0,0,state)],player_obstacle_mode=mode,track_count=1)
+    assert single==result and report['changed_nodes']==2
 
 
 def test_occupied_target_refuses_and_other_direction_works():

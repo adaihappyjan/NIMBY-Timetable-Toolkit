@@ -1,5 +1,8 @@
 #view-autotrack .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px; margin:24px 0; }
 #view-autotrack .form-grid label { display:flex; flex-direction:column; min-width:0; }
+#view-autotrack #at-layout { margin:0; gap:10px 18px; background:#102632; }
+#at-direction-note { grid-column:1/-1; color:#c1d2dc; line-height:1.65; }
+#at-map .at-arrow { pointer-events:none; fill:#fff; stroke:#0b1e2c; stroke-width:2px; stroke-linejoin:round; }
 #view-autotrack [hidden] { display:none !important; }
 #view-autotrack #at-tutorial { border:1px solid #33ccb9; background:linear-gradient(120deg,#10382f,#152b3e); }
 #view-autotrack .form-grid input:not([type=checkbox]), #view-autotrack .form-grid select { width:100%; min-width:0; }
@@ -8,8 +11,13 @@
 #view-autotrack #at-output { overflow-wrap:anywhere; color:#6ae6cd; line-height:1.7; }
 #view-autotrack #at-accept { width:18px; height:18px; vertical-align:middle; margin-right:8px; accent-color:#2dd4bf; }
 #view-autotrack #at-summary { line-height:1.8; }
+#view-autotrack .at-station-hint { color:#79ddcd; margin-top:4px; overflow-wrap:anywhere; line-height:1.55; }
+#view-autotrack .at-station-hint[hidden] { display:block !important; visibility:hidden; min-height:1.55em; }
+#view-autotrack input[aria-invalid=true] { border-color:#ff9689; }
+#view-autotrack input[aria-invalid=true]+.at-station-hint { color:#ffa194; }
+#view-autotrack .at-approach { color:#ffd18a; }
 #view-autotrack .at-wide { grid-column:1/-1; border:1px solid #36505e; border-radius:12px; padding:16px; }
-#view-autotrack .at-via-row { display:flex; gap:10px; align-items:end; margin:12px 0; flex-wrap:wrap; }
+#view-autotrack .at-via-row { display:flex; gap:10px; align-items:center; margin:12px 0; flex-wrap:wrap; }
 #view-autotrack .at-via-row label { flex:1 1 240px; }
 #view-autotrack .at-via-row button { min-height:44px; }
 #view-autotrack .at-leg { border-left:3px solid #53decc; background:#102632; padding:12px 16px; margin:10px 0; border-radius:6px; overflow-wrap:anywhere; }

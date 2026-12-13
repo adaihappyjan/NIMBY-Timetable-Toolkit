@@ -10,7 +10,7 @@
   const tutorialReady=api('/api/workspace/state',{method:'POST',body:JSON.stringify({key:tutorialKey})}).then(r=>{if(!tutorialTouched)tutorialSeen=r.value?.seen===true;}).catch(()=>{});
   const lessons=[
     ['先选存档，再自动读取','在总览选择刚保存的文件。打开本页会自动读取站名、Steam 底图和本地路线。自动寻路需要 Node.js 22+；缺少时会提示，不会静默安装。'],
-    ['手动添加或识别沿途站','选好存档中的完整首尾站名，可点“识别首尾之间的沿途站”，勾选路径附近的已建站 / 蓝图站并确认替换途经站。不会创建现实车站；平行线须手动核对，最多共 40 站。首尾不设公里数上限，底图范围过大时仍须分批。也可手动添加途经站、输入坐标和调整站序。'],
+    ['手动添加或识别沿途站','直接输入存档中的完整站名。遇到重名，请从列表选带编号的站名。点“识别首尾之间的沿途站”，勾选路径附近的已建站或蓝图站，核对后替换途经站。也可手动添加途经站、输入坐标或调整站序，最多共 40 站。'],
     ['结构和预避让分别设置','自动模式保留底图桥隧，可分别选择水域/道路、玩家轨道/车站避让向上或向下。玩家设施包括已建和蓝图；车站另按可调的地面中心保护圈近似，不代表建筑轮廓。只改新蓝图，目标层占用则停止。首尾仍须手动接站；三种结构可分别选择内置或模组轨道，层级不是地形高程。'],
     ['可只生成通过的区间','检查每段结果。有失败区间时，可勾选“仅生成通过区间”保留其余蓝图，失败段留空、不自动补连；全部失败则不能生成。也可删除相关站点或修改类型后重新预览。蓝图写入新测试存档；游戏内需手动接站、处理缺口和设置信号，不覆盖正式档。']
   ];
@@ -29,6 +29,28 @@
   $('#at-tutorial-next').addEventListener('click',()=>{if(lesson===lessons.length-1)closeLesson();else{lesson++;showLesson();}});
   $('#at-tutorial-close').addEventListener('click',closeLesson);
   function option(label,value){const element=document.createElement('option');element.textContent=label;element.value=value;return element;}
+  const trackSelect=$('#at-tracks'), directionSelect=$('#at-direction');
+  const remembered={1:'forward',2:'left'};
+  function syncDirection(){
+    const single=trackSelect.value==='1';
+    const choices=single ? [option('起点 → 终点','forward'),option('终点 → 起点','reverse')]
+      : [option('正向在左侧','left'),option('正向在右侧','right')];
+    directionSelect.replaceChildren(...choices);
+    directionSelect.value=remembered[single?1:2];
+    $('#at-direction-note').textContent=single
+      ? '沿中心线铺设。反向时保留原站序和里程，单向行车需另设信号。'
+      : '从起点面向终点判断左右。另一侧反向铺设，间距 5 米，行车信号需另设。';
+  }
+  trackSelect.addEventListener('change',()=>{syncDirection();invalidate();});
+  directionSelect.addEventListener('change',()=>{
+    remembered[trackSelect.value||2]=directionSelect.value;
+    invalidate();
+  });
+  syncDirection();
+  function layoutLabel(result){
+    return {left:'双线 · 正向在左侧',right:'双线 · 正向在右侧',
+      forward:'单线 · 起点 → 终点',reverse:'单线 · 终点 → 起点'}[result.track_direction]||'';
+  }
   const materialInputs=['#at-variant','#at-tunnel-variant','#at-bridge-variant'];
   const builtins=materialInputs.map(id=>Array.from($(id).children));
   function showMaterials(reset=false){
@@ -65,12 +87,50 @@
     invalidate();
   });
   function stationLabel(s){return `${s.name.replace(/[\r\n\t]+/g,' ')} — ${s.id}`;}
-  function endpoint(value,key){
-    const station=catalog?.stations.find(s=>stationLabel(s)===value);
-    if(station)return {[`${key}_station`]:station.id};
-    const match=value.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)$/);
-    if(match)return {[`${key}_coord`]:[Number(match[1]),Number(match[2])]};
-    throw new Error('请从建议列表选择完整站名，或输入 经度,纬度');
+  const stationKey=text=>text.normalize('NFC').trim().replace(/\s+/gu,' ');
+  function indexStations(stations){
+    const labels=new Map(),names=new Map();
+    for(const station of stations){
+      labels.set(stationKey(stationLabel(station)),station);
+      const name=stationKey(station.name);
+      if(name)names.set(name,names.has(name)?null:station);
+    }
+    return {labels,names};
+  }
+  function endpoint(input,show=false){
+    const value=stationKey(input.value);
+    const selected=catalog.labels.get(value);
+    const match=value.match(/^(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)$/);
+    const station=selected||(!match&&catalog.names.get(value));
+    const issue=station||match?'':!value?'请填写站名或经纬度'
+      :catalog.names.has(value)?'存在同名站，请从列表选择带编号的站名'
+      :'当前存档未读到这个站名。请核对保存进度并重新读取，或输入经纬度';
+    if(show){
+      const hint=$('#'+input.id+'-hint');
+      input.setAttribute('aria-invalid',String(!!issue));
+      hint.textContent=issue||(station?'已匹配 · '+stationLabel(station):'使用经纬度');
+      hint.hidden=false;
+    }
+    if(station)return {station:station.id};
+    if(match)return {coord:[Number(match[1]),Number(match[2])]};
+    return {name:value};
+  }
+  function bindStationInput(input,hint,viaIndex){
+    hint.className='at-station-hint';hint.hidden=true;
+    input.setAttribute('aria-describedby',hint.id);
+    input.addEventListener('input',()=>{
+      if(viaIndex!==undefined)viaValues[viaIndex]=input.value;
+      hint.textContent='';hint.hidden=true;input.setAttribute('aria-invalid','false');invalidate();
+    });
+    input.addEventListener('blur',()=>{if(catalog)endpoint(input,true);});
+  }
+  for(const key of ['from','to'])bindStationInput($('#at-'+key),$('#at-'+key+'-hint'));
+  function refreshStationHints(){
+    for(const id of ['at-from','at-to',...viaValues.map((_,i)=>'at-via-'+i)]){
+      const input=$('#'+id);
+      if(catalog&&input.value)endpoint(input,true);
+      else{const hint=$('#'+id+'-hint');hint.textContent='';hint.hidden=true;input.setAttribute('aria-invalid','false');}
+    }
   }
   function syncVia(){viaValues=viaValues.map((value,i)=>$(`#at-via-${i}`).value);}
   function renderVia(){
@@ -78,9 +138,10 @@
       const row=document.createElement('div');row.className='at-via-row';
       const label=document.createElement('label');label.textContent=`途经站 ${i+1}`;
       const input=document.createElement('input');input.id=`at-via-${i}`;input.value=value;
-      input.setAttribute('list','at-stations');input.placeholder='选择完整站名；或输入 经度,纬度';
-      input.addEventListener('input',()=>{viaValues[i]=input.value;invalidate();});
-      label.append(input);row.append(label);
+      input.setAttribute('list','at-stations');input.placeholder='输入完整站名或经纬度';
+      const hint=document.createElement('small');hint.id=input.id+'-hint';
+      bindStationInput(input,hint,i);
+      label.append(input,hint);row.append(label);
       [['上移',-1],['下移',1],['删除',0]].forEach(([name,delta])=>{
         const button=document.createElement('button');button.type='button';button.className='text-button';button.textContent=name;
         button.setAttribute('data-icon',delta<0?'up':delta?'down':'cleanup');
@@ -93,6 +154,7 @@
       });return row;
     });
     $('#at-via-list').replaceChildren(...rows);$('#at-add-via').disabled=viaValues.length>=38;
+    refreshStationHints();
   }
   function removeStation(index){
     syncVia();const all=[$('#at-from').value,...viaValues,$('#at-to').value];
@@ -107,6 +169,7 @@
     const save=$('#save-select').value;if(!save)return;
     if(state.taskActive){toast('请等待当前后台任务完成，再重新自动读取。',true);return;}
     invalidate();catalog=null;$('#at-track-search').value='';showMaterials(true);discoveredSource=null;$('#at-catalog-state').textContent='正在后台读取站点、游戏底图与本地路线…';
+    refreshStationHints();
     await startTask('autotrack',{save,operation:'catalog'},{catalogSave:save,sourceRevision:state.saveRevision});
   }
   function updateMode(){
@@ -117,7 +180,7 @@
     $('#at-route-path').disabled=mode!=='file';$('#at-file').disabled=mode!=='custom';
     ['#at-from','#at-to','#at-map-path','#at-rail-type','#at-route-path','#at-file'].forEach(id=>{const label=$(id).closest?.('label');if(label)label.hidden=$(id).disabled;});
   }
-  let focus=[450,160], zoom=1, contacts=[], contactIndex=0, editableParts=[];
+  let focus=[450,160], zoom=1, contacts=[], contactIndex=0, editableParts=[], arrows=[];
   const points=$('#at-points'), undoPoints=[], redoPoints=[];
   let previous='';
   function updatePoints(value,record=true){
@@ -166,6 +229,7 @@
   $('#at-clone-route').addEventListener('click',()=>copyPart(editableParts[+$('#at-leg-choice').value]));
   function zoomMap(factor,center=focus){
     zoom=Math.min(80,Math.max(1,zoom*factor));focus=zoom===1?[450,160]:center;
+    for(const arrow of arrows)arrow.setAttribute('transform','scale('+(1/zoom)+')');
     $('#at-map').setAttribute('viewBox',`${focus[0]-450/zoom} ${focus[1]-160/zoom} ${900/zoom} ${320/zoom}`);
   }
   $('#at-zoom-in').addEventListener('click',()=>zoomMap(2));
@@ -176,7 +240,7 @@
   });
   function invalidate() {
     revision++; preview = null;
-    contacts=[];contactIndex=0;editableParts=[];zoomMap(0);
+    contacts=[];contactIndex=0;editableParts=[];arrows=[];zoomMap(0);
     $('#at-leg-choice').replaceChildren();$('#at-clone-route').disabled=$('#at-conflict').disabled=true;
     $('#at-snap-wrap').hidden=true;$('#at-snap-accept').checked=false;
     $('#at-overlap-wrap').hidden=true;$('#at-overlap-accept').checked=false;
@@ -198,7 +262,7 @@
       (!!preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)||
       (!!preview.result.requires_partial_confirmation&&!$('#at-partial-accept').checked);
   }
-  function request() {
+  function request(showHints=false) {
     const save = $('#save-select').value;
     if (!save) throw new Error('请先在总览选择存档');
     const preset = $('#at-preset').value;
@@ -208,12 +272,11 @@
       if(!catalog||catalog.save!==save)throw new Error('请先完成当前存档的自动读取');
       if(!catalog.node_ready)throw new Error('未找到 Node.js；请安装 Node.js 22+ 后重开工具箱，或选择本地 GeoJSON');
       syncVia();
-      // Keep malformed entries in the plan so the backend can report all bad
-      // stations together rather than failing at the first incomplete input.
-      const parse=value=>{try{const e=endpoint(value,'point');return e.point_station?{station:e.point_station}:{coord:e.point_coord};}catch{return {station:null,coord:null};}};
-      const from=parse($('#at-from').value),to=parse($('#at-to').value);
-      extra={from_station:from.station,from_coord:from.coord,to_station:to.station,to_coord:to.coord,
-        via:viaValues.map(parse),map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
+      const from=endpoint($('#at-from'),showHints),to=endpoint($('#at-to'),showHints);
+      const via=viaValues.map((_,i)=>endpoint($('#at-via-'+i),showHints));
+      extra={from_station:from.station,from_coord:from.coord,from_name:from.name,
+        to_station:to.station,to_coord:to.coord,to_name:to.name,via,
+        station_source_sha256:catalog.source_sha256,map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
     const usesMods=materialInputs.some(id=>Number($(id).value)>6);
@@ -223,17 +286,45 @@
       obstacle_mode:$('#at-structure').value==='auto'?($('#at-obstacles')?.value||'off'):'off',
       player_obstacle_mode:($('#at-structure').value||'auto')==='auto'?($('#at-player-obstacles').value||'off'):'off',
       player_station_radius_m:Number($('#at-player-radius').value||60),
+      track_count:Number(trackSelect.value||2),track_direction:directionSelect.value,
       variant:Number($('#at-variant').value), start_m:preset==='auto'&&viaValues.length?0:Number($('#at-start').value),
       end_m:preset==='auto'&&viaValues.length?null:($('#at-end').value === '' ? null : Number($('#at-end').value)), gap_m:Number($('#at-gap').value)};
   }
+  function drawArrows(svg,positions,direction){
+    // Space the arrows by screen distance, independent of control point density.
+    const lengths=positions.slice(1).map(([x,y],i)=>Math.hypot(x-positions[i][0],y-positions[i][1]));
+    const total=lengths.reduce((sum,n)=>sum+n,0);
+    if(total<32)return;
+    const count=Math.min(6,Math.max(1,Math.round(total/165)));
+    const paired=direction==='left'||direction==='right';
+    const offset=direction==='left'?-10:10;
+    let i=0,start=0;
+    for(let n=0;n<count;n++){
+      const at=total*(n+0.5)/count;
+      while(start+lengths[i]<at)start+=lengths[i++];
+      const [x,y]=positions[i],dx=positions[i+1][0]-x,dy=positions[i+1][1]-y;
+      const t=(at-start)/lengths[i];
+      const group=document.createElementNS(SVG_NS,'g');
+      group.setAttribute('transform',`translate(${x+t*dx} ${y+t*dy}) rotate(${Math.atan2(dy,dx)*180/Math.PI})`);
+      const symbol=document.createElementNS(SVG_NS,'g');
+      for(const reverse of paired?[false,true]:[direction==='reverse']){
+        const arrow=document.createElementNS(SVG_NS,'path');
+        arrow.setAttribute('class','at-arrow');
+        arrow.setAttribute('d','M-10 -8 L11 0 L-10 8 L-5 0 Z');
+        arrow.setAttribute('transform',`translate(0 ${paired?(reverse?-offset:offset):0}) rotate(${reverse?180:0})`);
+        symbol.append(arrow);
+      }
+      arrows.push(symbol);group.append(symbol);svg.append(group);
+    }
+  }
   function draw(result) {
     const svg = $('#at-map'); svg.replaceChildren();
-    contacts=[];contactIndex=0;zoomMap(0);
+    contacts=[];contactIndex=0;arrows=[];zoomMap(0);
     const legs=result.multi_station?result.legs.filter(l=>l.preview||l.conflict):[];
     const parts=result.multi_station?legs.map(l=>l.preview||l.conflict):[result];
     editableParts=parts;
     $('#at-clone-route').disabled=!parts.length;
-    $('#at-leg-choice').replaceChildren(...parts.map((_,i)=>option(legs[i]?`${legs[i].index+1} · ${legs[i].from_name} → ${legs[i].to_name}`:'当前路线',String(i))));
+    $('#at-leg-choice').replaceChildren(...parts.map((_,i)=>option(legs[i]?`${legs[i].index+1} · ${legs[i].from_name} ${result.track_direction==='reverse'?'←':result.track_count===2?'⇄':'→'} ${legs[i].to_name}`:'当前路线',String(i))));
     const stations=result.multi_station?result.waypoints.filter(p=>Array.isArray(p.coord)&&p.coord.every(Number.isFinite)):[];
     const coords=parts.flatMap(p=>p.coordinates).concat(stations.map(p=>p.coord));
     if(!coords.length)return;
@@ -243,7 +334,7 @@
     const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
     const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys);
     const scale=Math.min(820/Math.max(maxX-minX,1e-9),240/Math.max(maxY-minY,1e-9));
-    const position=coord=>{const p=project(coord);return [40+(p[0]-minX)*scale,40+(p[1]-minY)*scale];};
+    const position=coord=>{const p=project(coord);return [450+(p[0]-(minX+maxX)/2)*scale,160+(p[1]-(minY+maxY)/2)*scale];};
     parts.forEach(part=>{
       const positions=part.coordinates.map(position);
       const repairs=new Map(), conflicts=new Set(part.conflicts), overlaps=new Set(part.overlap_segments);
@@ -270,6 +361,7 @@
         svg.append(segment);
       });
       });
+      if(part.can_apply!==false)drawArrows(svg,positions,result.track_direction);
     });
     $('#at-conflict').disabled=!contacts.length;
     const markers=result.multi_station?stations.map(s=>[s.coord,`${s.index+1} · ${s.label}`,s.status]):
@@ -284,24 +376,48 @@
   }
   function renderLegs(result){
     const root=$('#at-leg-results');root.replaceChildren();if(!result.multi_station)return;
-    const intro=document.createElement('p');intro.textContent='按站序逐段检查。选择部分生成时，未通过区间整段跳过、不会补连；不是删除站点。删除站点则会重新连接它前后的站，须再次预览。';root.append(intro);
+    if(result.failed_legs){
+      const intro=document.createElement('p');
+      intro.textContent='只生成通过的区间时，未通过的区间会留空。删除站点会重新连接前后站，请再次预览。';
+      root.append(intro);
+    }
     for(const leg of result.legs){
       const row=document.createElement('div');row.className=`at-leg ${leg.status==='ok'?'':'at-leg-error'}`;
-      const title=document.createElement('strong');title.textContent=`${leg.status==='ok'?'✓ 通过':'✕ 未通过'} · ${leg.index+1}：${leg.from_name} → ${leg.to_name}`;
+      const arrow=result.track_direction==='reverse'?'←':result.track_count===2?'⇄':'→';
+      const title=document.createElement('strong');title.textContent=`${leg.status==='ok'?'✓ 通过':'✕ 未通过'} · ${leg.index+1} · ${leg.from_name} ${arrow} ${leg.to_name}`;
       const detail=document.createElement('p');
       detail.textContent=leg.status==='ok'?`${(leg.preview.length_m/1000).toFixed(2)} 公里 · ${leg.preview.nodes} 节点 · 吸附距离 ${leg.preview.routing.snap_m?.join(' / ')||'—'} 米`:leg.error;
       row.append(title,detail);
+      for(const change of leg.preview?.routing?.approach_adjustments||[]){
+        const note=document.createElement('p');note.className='at-approach';
+        const name=change.endpoint===0?leg.from_name:leg.to_name;
+        note.textContent=`${name} · 为避开折返改用相连股道，底图吸附距离 ${change.old_snap_m} → ${change.snap_m} 米。`;
+        if(Number.isFinite(change.blueprint_gap_m))note.textContent+=` 蓝图端点距站点约 ${change.blueprint_gap_m} 米，请在游戏中核对接轨位置。`;
+        row.append(note);
+      }
       if(leg.status!=='ok'&&leg.conflict?.track_contact){
         const location=document.createElement('small');
         const [lon,lat]=leg.conflict.track_contact.coord;
         location.textContent=`经度 ${lon.toFixed(6)} · 纬度 ${lat.toFixed(6)}`;
         row.append(location);
       }
-      if(leg.status!=='ok')for(const index of [leg.from_index,leg.to_index]){
+      if(leg.status==='ok') {root.append(row);continue;}
+      const ends=[leg.from_index,leg.to_index];
+      const invalid=ends.filter(i=>result.waypoints[i].status==='invalid');
+      for(const index of invalid.length?invalid:ends){
+        if(result.waypoints[index].status==='invalid'){
+          const edit=document.createElement('button');edit.type='button';edit.className='text-button';
+          edit.setAttribute('data-icon','search');edit.textContent=`修改站点 ${index+1}`;
+          edit.addEventListener('click',()=>{
+            const input=$(index===0?'#at-from':index===result.waypoints.length-1?'#at-to':'#at-via-'+(index-1));
+            input.focus();input.select();
+          });
+          row.append(edit);
+        }
         const button=document.createElement('button');button.type='button';button.className='text-button';
         button.setAttribute('data-icon','cleanup');
         const label=result.waypoints[index].label;
-        button.textContent=`删除第 ${index+1} 站`+(label===`第 ${index+1} 站`?'':`：${label}`);button.disabled=result.waypoints.length<=2;
+        button.textContent=`删除站点 ${index+1}`+(label===`第 ${index+1} 站`?'':`：${label}`);button.disabled=result.waypoints.length<=2;
         button.addEventListener('click',()=>removeStation(index));row.append(button);
       }
       root.append(row);
@@ -311,7 +427,8 @@
     if(result.operation==='catalog'){
       if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
       const changed=catalog?.source_sha256!==result.source_sha256;
-      catalog=result;catalog.save=$('#save-select').value;
+      catalog={...result,...indexStations(result.stations),save:$('#save-select').value};
+      refreshStationHints();
       const mods=showMaterials(changed);
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
       $('#at-route-path').replaceChildren(...(result.routes.length?result.routes.map(r=>option(r.name,r.path)):[option('未发现路线文件','')]));
@@ -338,7 +455,7 @@
       $('#at-partial-accept').checked=false;$('#at-partial-wrap').hidden=true;
       $('#at-state').textContent = result.partial_output?'部分蓝图已生成 · 存在缺口，等待游戏验收':'新副本已生成 · 等待游戏验收';
       const skipped=result.partial_output?` 已生成 ${result.successful_legs} 个区间，跳过 ${result.failed_legs} 个区间：${result.skipped_legs.map(l=>`${l.index+1}：${l.from_name} → ${l.to_name}`).join('；')}。缺口未补连，详细原因已记录在同名清单中。`:'';
-      $('#at-output').textContent = `游戏加载此文件：${result.output_save}。原存档没有修改。${skipped}`;
+      $('#at-output').textContent = layoutLabel(result)+'　'+`游戏加载此文件：${result.output_save}。原存档没有修改。${skipped}`;
       toast(result.partial_output?'通过区间的蓝图已生成；请在游戏内检查断开处。':'自动铺轨副本已生成，请先在游戏中暂停检查。');
       return;
     }
@@ -354,9 +471,10 @@
     $('#at-apply').textContent=result.requires_partial_confirmation?`仅生成 ${result.successful_legs} 个通过区间的新测试存档`:'生成新的测试存档';
     $('#at-state').textContent = result.can_apply===false?'没有可生成区间 · 已禁止写入':result.requires_partial_confirmation?'部分区间未通过 · 可确认仅生成通过区间':'预览完成 · 尚未写入';
     $('#at-summary').textContent = result.multi_station?
-      `${result.waypoints.length} 站 / ${result.legs.length} 个区间 · 通过 ${result.successful_legs} / 失败 ${result.failed_legs} · 可用区间 ${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个双轨节点`:
-      `${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个双轨节点 · 桥梁 ${result.bridge_nodes} / 隧道 ${result.tunnel_nodes||0} 节点 · 区间 ${result.start_m}–${result.end_m} 米 · 避让记录 ${result.avoided_intervals}`+(result.routing?.snap_m?` · 两站到底图的吸附距离 ${result.routing.snap_m.join(' / ')} 米 · 读取 ${result.routing.tiles} 瓦片 · 底图类型 ${result.routing.rail_types.join(' / ')}`:'');
+      `${result.waypoints.length} 站 / ${result.legs.length} 个区间 · 通过 ${result.successful_legs} / 失败 ${result.failed_legs} · 可用区间 ${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个轨道节点`:
+      `${(result.length_m/1000).toFixed(2)} 公里 · ${result.nodes} 个轨道节点 · 桥梁 ${result.bridge_nodes} / 隧道 ${result.tunnel_nodes||0} 节点 · 区间 ${result.start_m}–${result.end_m} 米 · 避让记录 ${result.avoided_intervals}`+(result.routing?.snap_m?` · 两站到底图的吸附距离 ${result.routing.snap_m.join(' / ')} 米 · 读取 ${result.routing.tiles} 瓦片 · 底图类型 ${result.routing.rail_types.join(' / ')}`:'');
     if(result.can_apply===false&&!result.multi_station)$('#at-summary').textContent=result.warnings[0];
+    if(layoutLabel(result))$('#at-summary').textContent=layoutLabel(result)+'　'+$('#at-summary').textContent;
     if(result.can_apply!==false&&Number.isFinite(result.bridge_m)&&Number.isFinite(result.tunnel_m)){
       $('#at-summary').textContent+=` · 高架约 ${(result.bridge_m/1000).toFixed(2)} 公里 · 隧道约 ${(result.tunnel_m/1000).toFixed(2)} 公里`;
     }
@@ -385,7 +503,8 @@
   $('#at-discover').addEventListener('click',async()=>{
     try{
       if(state.taskActive)throw new Error('请等待当前后台任务完成');
-      invalidate();const payload=request();
+      invalidate();const payload=request(true);
+      if(payload.from_name!==undefined||payload.to_name!==undefined)throw new Error('请先核对起点和终点下方的站名提示');
       if(payload.preset!=='auto'||!payload.from_station||!payload.to_station)throw new Error('请先选择存档中的完整起点站和终点站，不能只输入坐标');
       const started=await startTask('autotrack',{...payload,operation:'discover'},{revision,signature:JSON.stringify(payload)});
       if(started)$('#at-state').textContent='正在后台寻路并识别沿途站…';
@@ -403,7 +522,7 @@
     }catch(e){toast(e.message,true);}
   });
   $('#at-preview').addEventListener('click',async()=>{
-    try { invalidate(); const payload=request(); const started=await startTask('autotrack',payload,{revision,signature:JSON.stringify(payload)}); if(started)$('#at-state').textContent='正在后台检查…'; }
+    try { invalidate(); const payload=request(true); const started=await startTask('autotrack',payload,{revision,signature:JSON.stringify(payload)}); if(started)$('#at-state').textContent='正在后台检查…'; }
     catch(e){toast(e.message,true);}
   });
   $('#at-apply').addEventListener('click',async()=>{
@@ -430,7 +549,7 @@
   $('#at-accept').addEventListener('change',syncApply);
   $('#at-partial-accept').addEventListener('change',syncApply);
   ['#at-variant','#at-bridge-variant','#at-tunnel-variant','#at-structure','#at-from','#at-to','#at-map-path','#at-route-path','#at-rail-type','#at-start','#at-end','#at-gap','#save-select'].forEach(id=>$(id).addEventListener('change',invalidate));
-  ['#at-from','#at-to','#at-map-path'].forEach(id=>$(id).addEventListener('input',invalidate));
+  $('#at-map-path').addEventListener('input',invalidate);
   $('#at-preset').addEventListener('change',()=>{invalidate();updateMode();});
   window.autotrackWaypoints=points=>{
     if(!Array.isArray(points)||points.length<2||points.length>40||points.some(p=>!Array.isArray(p)||p.length<2||

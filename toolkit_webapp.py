@@ -560,7 +560,7 @@ class TaskManager:
 
     def _build_args(self, action: str, payload: dict) -> list[str]:
         if action == 'autotrack':
-            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'track_source_sha256', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256') if k in payload}
+            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'track_source_sha256', 'track_count', 'track_direction', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'from_name', 'to_name', 'station_source_sha256', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256') if k in payload}
             request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             request['apply'] = payload.get('apply') is True
             if request['apply']:

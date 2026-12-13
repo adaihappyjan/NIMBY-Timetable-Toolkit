@@ -76,7 +76,7 @@ def touches(a,b,o):
 LOCAL_STEP_M = 50
 
 
-def apply_features(coords,levels,features,mode,*,deadline=None,splits=None):
+def apply_features(coords,levels,features,mode,*,deadline=None,splits=None,track_count=2):
     """When splits is supplied, return new controls as (edge, fraction) pairs.
 
     Callers with fixed geometry can omit it to classify the original edges.
@@ -141,7 +141,7 @@ def apply_features(coords,levels,features,mode,*,deadline=None,splits=None):
         result.append(adjusted[i])
         changed_count+=int(i in changed)
         distance=0
-    return result,{'changed_nodes':changed_count*2,'segments':hits,
+    return result,{'changed_nodes':changed_count*track_count,'segments':hits,
         'water_segments':sum('water' in h['reasons'] for h in hits),'road_segments':sum('road' in h['reasons'] for h in hits),
         'mode':mode,'game_validated':False}
 
@@ -168,7 +168,8 @@ def avoid(coords,levels,request,*,splits=None):
         size+=decoded['bytesRead'];features.extend(decoded['features'])
         json_size+=len(json.dumps(decoded))
         if len(features)>100000 or size>256*1024*1024 or json_size>30_000_000:raise ValueError('沿线障碍数据过大，请分段')
-    result,report=apply_features(coords,levels,features,mode,deadline=deadline,splits=splits)
+    result,report=apply_features(coords,levels,features,mode,deadline=deadline,splits=splits,
+                                 track_count=request.get('track_count',2))
     after=path.stat()
     if signature!=(after.st_size,after.st_mtime_ns):raise RuntimeError('障碍底图在读取期间变化，请重新预览全部区间')
     report.update(map_path=str(path),map_size=before.st_size,map_mtime_ns=before.st_mtime_ns,tiles=len(required))

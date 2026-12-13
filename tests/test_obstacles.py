@@ -94,6 +94,11 @@ def test_long_edge_localizes_crossings_and_preserves_all_surface_clearance(tmp_p
     obstacles=[ob.obstacle(f,scale) for f in features]
     report=preview['obstacle_avoidance']
     assert report['inserted_nodes']==16 and report['changed_nodes']==8
+    single=at.prepare(raw,dict(req,track_count=1,track_direction='reverse'))
+    assert single[0]['levels']==preview['levels'] and single[0][field]==preview[field]
+    assert single[0]['obstacle_avoidance']['inserted_nodes']==8
+    assert single[0]['obstacle_avoidance']['changed_nodes']==4
+    assert len(at.layout(at.patch(raw,single))[0])==len(at.layout(raw)[0])+10
     assert {item['segment'] for item in report['segments']}=={2,6}
     for i,(a,b) in enumerate(zip(pts,pts[1:])):
         for p,q,level in halves(a,b,*preview['levels'][i:i+2]):

@@ -123,14 +123,14 @@
           <p id="at-catalog-state" role="status">打开此页后自动读取站点、游戏底图与本地路线。</p><button class="secondary-button" id="at-refresh" data-icon="refresh">重新自动读取</button>
           <div class="form-grid">
             <label><span class="rail-label" data-icon="map">路线来源</span><select id="at-preset"><option value="auto">自动 · 按顺序连接多个站点</option><option value="file">自动发现的本地 GeoJSON</option><option value="vandry-dessane">Vandry–Dessane · 原型参考路线</option><option value="custom">手动导入（备用）</option></select></label>
-            <label><span class="rail-label" data-icon="pin">起点站（可搜索；或输入 经度,纬度）</span><input id="at-from" list="at-stations" placeholder="输入站名筛选，选择完整结果"></label>
+            <label><span class="rail-label" data-icon="pin">起点站（可搜索；或输入 经度,纬度）</span><input id="at-from" list="at-stations" placeholder="输入完整站名或经纬度"><small id="at-from-hint" hidden></small></label>
             <div id="at-via-panel" class="at-wide">
               <h3>途经站 · 按从上到下的顺序连接</h3>
               <p>起点 → 途经站 1 → 途经站 2 → … → 终点。最多共 40 站；上下移动可调整站序。删除仅从铺轨方案移除，不会删除游戏内车站；删除后需重新预览。</p>
               <div id="at-via-list"></div>
               <button type="button" class="secondary-button" id="at-add-via" data-icon="add">添加途经站</button>
               <button type="button" class="secondary-button" id="at-discover" data-icon="search">识别首尾之间的沿途站</button>
-              <p>仅识别存档中的已建站 / 蓝图站，不创建车站。先选完整首尾站名；按铁路路径找候选，不按直线找站。首尾不设公里数上限，底图范围过大时仍须分批。已有途经站不参与本次识别。</p>
+              <p>输入完整站名即可匹配。重名时，请从列表选择带编号的站名。沿途站按起终点之间的铁路路径查找，只列出存档中的已建站和蓝图站。范围过大时请分批识别。已有途经站不参与本次识别。</p>
               <div id="at-discovery" hidden>
                 <p id="at-discovery-summary" role="status"></p>
                 <div id="at-discovery-list"></div>
@@ -138,12 +138,17 @@
                 <button type="button" class="secondary-button" id="at-use-discovery" data-icon="check" disabled>将勾选站填入途经站</button>
               </div>
             </div>
-            <label><span class="rail-label" data-icon="flag">终点站（可搜索；或输入 经度,纬度）</span><input id="at-to" list="at-stations" placeholder="输入站名筛选，选择完整结果"></label>
+            <label><span class="rail-label" data-icon="flag">终点站（可搜索；或输入 经度,纬度）</span><input id="at-to" list="at-stations" placeholder="输入完整站名或经纬度"><small id="at-to-hint" hidden></small></label>
             <datalist id="at-stations"></datalist>
             <label><span class="rail-label" data-icon="autotrack">沿哪类现实铁路寻路</span><select id="at-rail-type"><option value="auto">自动 · 所有可见铁路类型</option><option value="rail">铁路 rail</option><option value="light_rail">轻轨 light_rail</option><option value="subway">地铁 subway</option><option value="tram">有轨电车 tram</option><option value="narrow_gauge">窄轨 narrow_gauge</option><option value="monorail">单轨 monorail</option><option value="funicular">缆索铁路 funicular</option></select></label>
             <label><span class="rail-label" data-icon="folder">本地路线</span><select id="at-route-path"><option value="">尚未读取</option></select></label>
             <label><span class="rail-label" data-icon="realnet">游戏矢量底图（自动发现；可修正路径）</span><input id="at-map-path" placeholder="游戏目录/resources/maps/osm400.pmtiles"></label>
             <label><span class="rail-label" data-icon="import">自定义路线文件</span><input id="at-file" type="file" accept=".json,.geojson,application/json" disabled></label>
+            <div class="at-wide form-grid" id="at-layout">
+              <label><span class="rail-label" data-icon="autotrack">铺轨方式</span><select id="at-tracks"><option value="2">双线</option><option value="1">单线</option></select></label>
+              <label><span class="rail-label" data-icon="direction">铺轨方向</span><select id="at-direction" aria-describedby="at-direction-note"></select></label>
+              <small id="at-direction-note"></small>
+            </div>
             <label><span class="rail-label" data-icon="tilecache">结构模式</span><select id="at-structure"><option value="auto">自动 · 默认地面，保留底图桥隧</option><option value="ground">全部地面（忽略底图桥隧）</option><option value="bridge">全部高架 +1 层</option><option value="tunnel">全部隧道 -1 层</option></select></label>
             <label><span class="rail-label" data-icon="water">水域 / 道路预避让</span><select id="at-obstacles"><option value="bridge">冲突候选路段升高一格 +1</option><option value="tunnel">冲突候选路段降低一格 -1</option><option value="off">关闭 · 仅保留底图原有桥隧</option></select><small>只用于自动结构。按底图近似保守处理，可能多建桥隧；不是游戏内冲突验收。</small></label>
             <label><span class="rail-label" data-icon="turnout">玩家轨道 / 车站预避让</span><select id="at-player-obstacles"><option value="off">关闭 · 中途遇到玩家轨道时停止</option><option value="bridge">冲突候选路段向上 · +1 层</option><option value="tunnel">冲突候选路段向下 · -1 层</option></select><small>包含已建和蓝图轨道、站台；只调整新蓝图。已分层交叉保持不变，首尾接站仍留缺口。目标层被占用则停止，不会继续升降。</small></label>
@@ -153,7 +158,7 @@
               <label><span class="rail-label" data-icon="search">筛选模组轨道</span><input id="at-track-search" type="search" placeholder="名称、资源键、速度或编号"></label>
               <small id="at-track-count"></small>
               <button id="at-track-sync" data-icon="copy" type="button">桥隧沿用地面轨道</button>
-              <p class="repair-note">优先列出已有轨道。筛选保留当前选择，生成前请核对三种结构的轨道。双轨间距固定为 5 米，特殊轨距和车辆适配需在游戏中检查。</p>
+              <p class="repair-note">优先列出已有轨道。筛选保留当前选择，生成前请核对三种结构的轨道。双线间距固定为 5 米，特殊轨距和车辆适配需在游戏中检查。</p>
             </div><div class="form-grid"><label><span class="rail-label" data-icon="ground">地面轨道类型</span><select id="at-variant"><option value="6">中速 · 160 km/h（默认）</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label><span class="rail-label" data-icon="bridge">桥梁轨道类型</span><select id="at-bridge-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label><span class="rail-label" data-icon="tunnel">隧道轨道类型</span><select id="at-tunnel-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
@@ -170,11 +175,11 @@
             <div class="button-row"><button id="at-use-route" data-icon="preview">使用坐标并预览</button><button id="at-export-route" data-icon="import">下载 GeoJSON</button></div>
           </details>
           <button class="primary-button" id="at-preview" data-icon="preview">② 检查冲突并预览</button>
-          <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个双轨节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。可在高级设置中选择存档内已启用且通过校验的模组轨道。</p>
+          <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个轨道节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。可在高级设置中选择存档内已启用且通过校验的模组轨道。</p>
         </article>
         <article class="panel">
           <div class="panel-heading"><h3>③ 检查线形，再生成</h3><span id="at-state" role="status" aria-live="polite">等待预览</span></div>
-          <p id="at-summary">将显示长度、节点数、桥梁与避让结果。</p>
+          <p id="at-summary">将显示铺轨方向、长度、节点数和避让结果。</p>
           <div id="at-leg-results" aria-live="polite"></div>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="离线路线预览；青色为地面，橙色为桥梁" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>青色：地面　橙色：桥梁 +1 层　紫色：隧道 -1 层。红色站点关联未通过的区间；确认部分生成后，这些失败区间仍留空、不补连。蓝图生成到新测试存档；“导出预览方案”仅保存 JSON 报告。此图无地形底图，不能代替游戏内净空和坡度检查。</p>

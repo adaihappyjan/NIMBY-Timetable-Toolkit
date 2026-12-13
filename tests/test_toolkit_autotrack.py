@@ -51,6 +51,89 @@ def test_planned_opt_in_and_table_layout():
     assert raw[end]==1
 
 
+@pytest.mark.parametrize('direction', ['forward', 'reverse'])
+def test_single_is_unpaired_and_keeps_structure_chainage(tmp_path, direction):
+    source=save_fixture(tmp_path)
+    points=[[30+i*.002,20] for i in range(8)]
+    def feature(coords, **props):
+        return dict(type='Feature',properties=props,geometry=dict(type='LineString',coordinates=coords))
+    geo=dict(type='FeatureCollection',features=[feature(points),
+        feature(points[1:3],kind='structure',brunnel='bridge'),
+        feature(points[4:7],kind='structure',brunnel='tunnel')])
+    req=dict(save=str(source),geojson=geo,track_count=1,track_direction=direction,bridge_variant=2,tunnel_variant=4)
+    plan=at.dispatch(req)
+    assert (plan['nodes'],plan['spacing_m'],plan['bridge_nodes'],plan['tunnel_nodes'])==(8,0,2,3)
+    assert plan['levels']==[0,2,2,0,1,1,1,0]
+    assert all('双轨' not in warning for warning in plan['warnings'])
+    dst=tmp_path/'track.nimbyrails5'
+    at.dispatch(dict(req,apply=True,fingerprint=plan['fingerprint'],output=str(dst)))
+    assert json.loads(dst.with_suffix('.manifest.json').read_text('utf8'))['track_direction']==direction
+    data=at.Zstd().decompress(at.split_save(dst)[1])
+    ids,_,end,found=at.layout(data)
+    chain=ids[4:]
+    assert len(chain)==8
+    for i,ident in enumerate(chain):
+        node=found[ident]
+        j=i if direction=='forward' else 7-i
+        assert (node.lon,node.lat)==pytest.approx(points[j],abs=1e-8)
+        assert (node.level_code,node.variant)==(plan['levels'][j],plan['variants'][j])
+        assert node.connections==(chain[i-1] if i else None,chain[i+1] if i<7 else None)
+        stop=found[chain[i+1]].position if i<7 else end
+        assert stop-node.position==(94 if i in (0,7) else 101)
+        assert data[stop-44:stop]==bytes.fromhex(
+            '000000010001000000000000000000000000000000000000000000000000020000a040000000000000000040')
+
+
+@pytest.mark.parametrize('direction', ['left','right'])
+@pytest.mark.parametrize('end', [[30.005,20],[30,20.005],[29.995,20],[30,19.995]])
+def test_double_primary_side_relative_to_travel_and_pair_bytes(direction,end):
+    raw=fixture_raw()
+    route=dict(geojson=dict(type='LineString',coordinates=[[30,20],end]))
+    prep=at.prepare(raw,dict(route,track_direction=direction))
+    assert (prep[0]['nodes'],prep[0]['spacing_m'],prep[0]['track_count'])==(4,5,2)
+    data=at.patch(raw,prep)
+    if direction=='left':
+        assert data==at.patch(raw,at.prepare(raw,route))
+    ids,_,stop,found=at.layout(data)
+    a,b,c,d=[found[ident] for ident in ids[4:]]
+    assert a.connections==(None,c.ident) and b.connections==(d.ident,None)
+    assert c.connections==(a.ident,None) and d.connections==(None,b.ident)
+    cross=(c.lon-a.lon)*(b.lat-a.lat)-(c.lat-a.lat)*(b.lon-a.lon)
+    assert (cross<0)==(direction=='left')
+    for start,finish in [(a.position,c.position),(c.position,stop)]:
+        assert data[finish-14]==(2 if direction=='left' else 1)
+        assert data[finish-27:finish-19]==data[start:start+8]
+        assert data[finish-113:finish-105]==data[finish-101:finish-93]
+    damaged=bytearray(data)
+    damaged[stop-14]=0
+    with pytest.raises(ValueError,match='配对'):
+        at.verify_track_links(damaged,ids[4:],found,stop,2,direction)
+
+
+@pytest.mark.parametrize('count,direction', [(1,'left'),(2,'forward'),(1,None),(True,'forward'),
+                                             (1.0,'forward'),(3,'left'),('2','right'),(1,[])])
+def test_layout_errors_are_not_skippable(tmp_path,multi_route,count,direction):
+    with pytest.raises(ValueError,match='单线或双线'):
+        at.dispatch(dict(multi_request(tmp_path),track_count=count,track_direction=direction,allow_partial=True))
+    assert not multi_route
+
+
+def test_reverse_waypoints_preserve_preview_order_and_invalidate_approval(tmp_path,multi_route):
+    req=dict(multi_request(tmp_path),track_count=1,track_direction='reverse')
+    plan=at.dispatch(req)
+    assert plan['track_direction']=='reverse' and plan['nodes']==4 and plan['successful_legs']==2
+    assert [leg['preview']['track_direction'] for leg in plan['legs']]==['reverse']*2
+    dst=tmp_path/'out.nimbyrails5'
+    write=dict(req,output=str(dst),apply=True,fingerprint=plan['fingerprint'])
+    for args in [dict(track_direction='forward'),dict(track_count=2,track_direction='right')]:
+        with pytest.raises(ValueError,match='重新预览'):
+            at.dispatch(dict(write,**args))
+        assert not dst.exists()
+    at.dispatch(write)
+    nodes=list(at.layout(at.Zstd().decompress(at.split_save(dst)[1]))[3].values())[4:]
+    assert nodes[0].lon>nodes[1].lon and nodes[2].lon>nodes[3].lon>nodes[0].lon
+
+
 def test_append_preserves_source_and_blocks_repeat(tmp_path):
     source=save_fixture(tmp_path); original=source.read_bytes()
     request={'save':str(source),'preset':'vandry-dessane'}
@@ -123,8 +206,10 @@ def test_web_task_request_and_output_guard(tmp_path,monkeypatch):
     value=json.loads(Path(args[-1]).read_text('utf-8'))
     assert value['apply'] is False
     via = [{'coord': [30.005, 20]}]
-    multi_args = web.TaskManager()._build_args('autotrack', {**request, 'preset': 'auto', 'via': via})
-    assert json.loads(Path(multi_args[-1]).read_text('utf-8'))['via'] == via
+    multi_args = web.TaskManager()._build_args('autotrack', {**request, 'preset': 'auto', 'via': via,
+                                                              'track_count':1, 'track_direction':'reverse'})
+    payload=json.loads(Path(multi_args[-1]).read_text('utf-8'))
+    assert (payload['via'],payload['track_count'],payload['track_direction'])==(via,1,'reverse')
     with pytest.raises(RuntimeError,match='预览'):
         web.TaskManager()._build_args('autotrack',{**request,'apply':True,'output':str(tmp_path/'new.nimbyrails5')})
     with pytest.raises(RuntimeError,match='存档目录'):
@@ -212,6 +297,24 @@ def test_bad_middle_station_reports_both_legs_but_keeps_other_preview(tmp_path, 
     assert not output.exists() and not list(tmp_path.glob('*.partial'))
     request['via'].pop(0)
     assert at.dispatch(request)['can_apply']
+
+
+def test_typed_station_names_do_not_guess_or_create_missing_stops(tmp_path,multi_route,monkeypatch):
+    stations=[dict(name='益阳东',id='east',lon=30,lat=20),dict(name='益阳',id='center',lon=30.005,lat=20)]
+    monkeypatch.setattr(at,'station_catalog',lambda raw:stations)
+    source=save_fixture(tmp_path)
+    req=dict(save=str(source),preset='auto',from_name=' 益阳东 ',via=[{'name':'益阳'}],to_name='益阳西')
+    plan=at.dispatch(req)
+    assert plan['successful_legs']==1 and plan['requires_partial_confirmation']
+    assert plan['waypoints'][0]['station_id']=='east' and plan['waypoints'][1]['station_id']=='center'
+    assert plan['legs'][1]['to_name']=='益阳西' and '未读到' in plan['legs'][1]['error']
+    assert len(multi_route)==1
+    stations.extend([dict(name='益阳西',id='west',lon=30.01,lat=20),
+                     dict(name='益阳西',id='west2',lon=30.02,lat=20)])
+    assert '同名站' in at.dispatch(req)['legs'][1]['error']
+    assert at.dispatch(dict(req,to_name=None,to_station='west'))['successful_legs']==2
+    with pytest.raises(ValueError,match='重新自动读取'):
+        at.dispatch(dict(req,station_source_sha256='a'*64))
 
 
 def test_route_failure_is_local_and_does_not_skip_a_station(tmp_path, multi_route, monkeypatch):

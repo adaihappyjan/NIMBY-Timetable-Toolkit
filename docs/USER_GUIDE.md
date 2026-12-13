@@ -129,7 +129,9 @@ Local game map data is discovered from Steam. Custom GeoJSON can be placed in th
 save folder, its `routes` subfolder or the toolkit's `routes` folder. The portable
 release includes Node.js; source installations require Node.js 22+.
 
-In Advanced, search verified mod tracks by name, asset key, speed or ID. Reload the list when the save changes. Check the 5 m spacing and vehicle compatibility in the game.
+Choose **Single track** to build along the centerline in either direction. With **Double track**, face the destination from the start and choose which side runs forward. The default is the left side. White arrows show the blueprint direction. Changing the layout requires a new preview. Set any one-way restrictions with signals in the game.
+
+In Advanced, search verified mod tracks by name, asset key, speed or ID. Reload the list when the save changes. Check the 5 m double-track spacing and vehicle compatibility in the game.
 Set ground, bridge and tunnel track types separately. Avoidance can raise or lower
 new blueprint sections around water, roads and player facilities. Station-center
 protection circles approximate the area, not its building outline. Layers are not

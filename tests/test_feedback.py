@@ -11,6 +11,12 @@ import toolkit_webapp as web
 from test_compatibility_1204 import HEADER, depot_network
 
 
+def test_track_layout_log_omits_route_and_unrecognized_directions():
+    info=feedback.context('autotrack',dict(track_count=1,track_direction='reverse',from_station='secret'))
+    assert info==dict(action='autotrack',phase='preview',track_count=1,track_direction='reverse')
+    assert 'track_direction' not in feedback.context('autotrack',dict(track_direction='secret'))
+
+
 def test_player_data_never_enters_log_or_export(tmp_path):
     secret = 'private-station-name'
     path = tmp_path / (secret + '.nimbyrails5')
