@@ -1,0 +1,22 @@
+NIMBY Timetable Toolkit v2.6.0
+车站接轨、往返延伸和死锁排查
+
+• 自动铺轨把“已纳入路线”和“已验证接入站台”分开显示。可按方向核对股道、空隙和偏角，选择接入站台。默认保留空隙。只在新副本修改连接。
+• 山区寻路遇到唯一的同坐标桥隧断点时，显示位置和夹角。确认后才分段接续。红圈标出直接跨两层的位置，按自定层高估算坡度。
+• 线路工作台新增“车站发车”。用游戏时刻表 JSON 查看分方向、排班、时区和运营日的首末班及分时班距，排除单站片段。
+• “延伸线路”支持已验证的独立对称往返模板，可选去返股道、镜像返程、检查折返路径、停靠长度、停站索引和每周班次。
+• 闭环周期计入末站回首站时间。长线显示 84 小时余量，每周只剩一圈时提示复核。
+• “死锁排查”读取 1.20.4 存档，画出列车占用、待走进路和受阻点。可从四车示例开始，区分等待链和疑似循环。
+
+请先在游戏里加载新副本检查。连接回读只能核对存档结构，坡度、停靠、进路与周班次仍需游戏重算。
+
+Station connections, route extensions and deadlock diagnostics
+
+• Preview platform access separately from via stops. Inspect gaps and choose a track for each direction. Connections are opt-in and only affect a new copy.
+• Review isolated bridge/tunnel breaks before joining sections. Locate direct two-level changes and estimate gradients with a configurable level height.
+• Count weekly passenger departures from a timetable JSON by station, next stop, schedule, time zone and service day. Includes hourly headways.
+• Extend eligible mirrored round trips with explicit platforms, return stops, turnout and stop length checks, and weekly frequency estimates.
+• Cycle times include verified closing legs. Review the 84-hour margin on long lines.
+• Visualize waiting chains and possible deadlocks in 1.20.4 saves. Includes a four-train example.
+
+Load the new copy in the game to check routing, clearance, gradients, dwell and recalculated service frequency.

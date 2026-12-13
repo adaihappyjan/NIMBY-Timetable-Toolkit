@@ -59,7 +59,7 @@ def _track_nodes(raw):
 
 
 WARNINGS = [
-    '仅生成待建轨道，不自动接站、不添加信号或安排列车。',
+    '默认仅生成区间蓝图。可选接站，不添加信号或安排列车。',
     '冲突检查基于轨道节点与直线近似，不代表曲线、地形、坡度或净空验收。',
     '桥梁按 +1、隧道按 -1 层预置；不是地形高程。加载成功不等于建造与行车通过。',
     '请保存当前游戏进度，加载新副本暂停检查；不要覆盖正式存档。',
@@ -520,7 +520,24 @@ def prepare(raw, request, *, stations=None):
     if obstacle_report:preview['obstacle_avoidance']=obstacle_report
     if player_report:preview['player_obstacle_avoidance']=player_report
     if any(structure_trim.values()):preview['structure_trim']=structure_trim
+    grade_check(preview, request)
     return preview,(ids,start,end,nodes),selected,scale
+
+
+def grade_check(preview, request):
+    from toolkit_savereader import _haversine_m
+    height = number(request.get('level_height_m', 5), 0.1, 50, '层高')
+    changes = []
+    coords, levels = preview['coordinates'], preview['levels']
+    for i, (a, b) in enumerate(zip(levels, levels[1:])):
+        if {a,b} == {1,2}:
+            meters = _haversine_m(*coords[i], *coords[i+1])
+            changes.append(dict(index=i, coord=coords[i], meters=round(meters, 2),
+                                slope=round(2000*height/max(.01,meters),1)))
+    if changes:
+        preview['grade_changes'] = changes
+        preview['requires_grade_confirmation'] = True
+        preview['warnings'].append(f"桥隧直接跨两层 {len(changes)} 处，最短 {min(x['meters'] for x in changes)} 米。按每层 {height:g} 米估算，请在游戏内复核坡度。")
 
 
 def record(ident, neighbors, point, level, pair, secondary, variant=6, *, primary_right=False):
@@ -685,7 +702,7 @@ def station_key(text):
 def waypoint_plan(raw, request, stations, progress=None):
     """Stage independent legs in memory; never silently skip failed sections."""
     alignment = track_layout(request)
-    from toolkit_autoroute import automatic_route, tile_point
+    from toolkit_autoroute import automatic_route, tile_point, LayerBreak
     via = request.get('via')
     check(isinstance(via, list) and len(via) <= MAX_WAYPOINTS-2, f'最多添加 {MAX_WAYPOINTS-2} 个途经站（共 {MAX_WAYPOINTS} 站）')
     check(not via or (request.get('start_m', 0) == 0 and request.get('end_m') is None),
@@ -738,7 +755,8 @@ def waypoint_plan(raw, request, stations, progress=None):
             invalid = [p for p in (a, b) if p['status'] == 'invalid']
             check(not invalid, '；'.join(f"第 {p['index']+1} 站：{p['validation_error']}" for p in invalid))
             single = {k: v for k, v in request.items() if k not in ('via', 'from_station', 'to_station', 'from_coord', 'to_coord', 'from_name', 'to_name')}
-            single.update(from_coord=a['coord'], to_coord=b['coord'],
+            single.update(approved_break=request.get('layer_breaks', {}).get(str(index)),
+                          from_coord=a['coord'], to_coord=b['coord'],
                           from_via=index>0, to_via=index<len(waypoints)-2)
             geojson, info = automatic_route(single, stations, progress=progress) if progress else automatic_route(single, stations)
             signature = tuple(info.get(k) for k in ('map_path', 'map_size', 'map_mtime_ns'))
@@ -750,6 +768,9 @@ def waypoint_plan(raw, request, stations, progress=None):
             single['geojson'] = geojson
             prepared = prepare(candidate, single, stations=stations)
             detail = dict(prepared[0]); detail['routing'] = info
+            if info.get('layer_break'):
+                detail['requires_grade_confirmation'] = True
+                detail['warnings'].append('已按确认位置接续两侧铁路，请在游戏内复核桥隧过渡。')
             # Snapping locates the reference track. The actual blueprint may
             # stop much earlier to stay clear of the station and existing rails.
             for change in info.get('approach_adjustments',[]):
@@ -776,6 +797,8 @@ def waypoint_plan(raw, request, stations, progress=None):
                 detail['warnings'].append(f"本区间沿铁路分块搜索，实际检查 {info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。")
             leg.update(status='ok', preview=detail)
         except (ValueError, OSError) as exc:
+            if isinstance(exc, LayerBreak):
+                leg['layer_break'] = exc.detail
             if isinstance(exc,RouteConflict):
                 leg['conflict'] = {**exc.detail, **alignment}
             leg['error'] = str(exc)
@@ -786,7 +809,8 @@ def waypoint_plan(raw, request, stations, progress=None):
     good = [leg['preview'] for leg in legs if leg['status'] == 'ok']
     failed = len(legs)-len(good)
     warnings = list(dict.fromkeys(message for detail in good for message in detail['warnings'])) or list(WARNINGS)
-    warnings.append('逐段生成待建轨道，各站附近可能保留接轨空隙，不会自动连接站台。')
+    if not request.get('connect_platforms'):
+        warnings.append('逐段生成待建轨道，各站附近可能保留接轨空隙，不会自动连接站台。')
     if failed:
         warnings.append(f'{failed} 个区间未通过；确认跳过后可仅生成 {len(good)} 个通过区间，缺口不会自动补连。' if good else '没有通过检查的区间，不能生成蓝图。请调整站点或路线后重新预览。')
     skipped = [{k: leg[k] for k in ('index', 'from_index', 'to_index', 'from_name', 'to_name', 'error')}
@@ -802,6 +826,11 @@ def waypoint_plan(raw, request, stations, progress=None):
         result['requires_snap_confirmation']=True
     if any(p.get('requires_overlap_confirmation') for p in good):
         result['requires_overlap_confirmation']=True
+    if any(p.get('requires_grade_confirmation') for p in good):
+        result['requires_grade_confirmation']=True
+    if good and (request.get('inspect_platforms') or request.get('connect_platforms')):
+        from toolkit_platforms import connections
+        candidate = connections(candidate, result, request)
     return result, candidate
 
 
@@ -927,11 +956,13 @@ def _dispatch(request, progress=None):
         result['warnings']=result['warnings']+[f"沿铁路分块搜索，实际检查 {route_info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。"]
     # Approval is not a geometry setting: it is given after inspecting the
     # fingerprinted success/skip list and is rechecked on every write.
-    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial','allow_overlap','allow_snap')}
+    settings={k:v for k,v in request.items() if k not in ('apply','output','fingerprint','save','allow_partial','allow_overlap','allow_snap','allow_grade')}
     token=digest(json.dumps({'save':source_hash,'settings':settings,'preview':result},sort_keys=True,allow_nan=False).encode())
     result.update(action='autotrack',fingerprint=token,source_sha256=source_hash)
     if not request.get('apply'): return result
     check(request.get('fingerprint')==token,'存档或参数已变化，请重新预览后再生成')
+    check(not result.get('requires_grade_confirmation') or request.get('allow_grade') is True,
+          '请先核对桥隧接续位置及估算坡度。')
     check(result.get('can_apply', True), '没有通过检查的区间，未写入任何存档。请调整站点或路线后重新预览')
     check(not result.get('requires_partial_confirmation') or request.get('allow_partial') is True,
           '仍有失败区间，未写入任何存档。请确认“仅生成通过区间，保留缺口”后再生成')

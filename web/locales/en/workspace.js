@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible" data-icon="select">Select filtered results</button><button id="ws-select-none" data-icon="none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['departures',"Station departures"],['extendLine',"Extend line"],['deadlock',"Deadlock check"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>Batch presets · Preview before writing</h3><p>Change only specified fields in selected timetables. Blank fields retain their values; depot loops can be limited to one run.</p>
       <div class="ws-fields"><label>Operating days<select id="ws-days"><option value="">Leave unchanged</option><option value="127">Every day</option><option value="31">Monday–Friday</option><option value="15">Monday–Thursday</option><option value="96">Saturday and Sunday</option><option value="custom">Enable manually</option></select></label>
@@ -80,6 +80,16 @@
         <div class="ws-scroll" id="dc-changes" hidden></div>
       </div>
       <p id="dc-status" role="alert"></p>
+    </article>
+    <article class="ws-panel" data-ws-panel="departures" hidden></article>
+    <article class="ws-panel" data-ws-panel="extendLine" hidden></article>
+    <article class="ws-panel" data-ws-panel="deadlock" hidden>
+      <div class="dl-toolbar">
+        <button id="dl-read" data-icon="read" class="primary-button">Check selected save</button>
+        <button id="dl-demo">View four-train example</button>
+        <span id="dl-source"></span>
+      </div>
+      <div id="dl-content"></div>
     </article>
     <article class="ws-panel" data-ws-panel="accounting" hidden><h3>Operating issues ranked</h3><p>View new passengers by company or station. Transfers count as additional boardings. The latest period may be incomplete.</p><p>Uses the game's Accounting TSV export, not timetable JSON. Export statistics from the game's accounting/statistics interface, place the TSV in the save directory and refresh. If unavailable, skip this without affecting other tools. These are historical statistics, not live monitoring.</p>
       <div class="ws-fields"><label>Accounting export<select id="ws-account-file"></select></label><label>Objects<select id="ws-kind"><option value="line">Lines</option><option value="company">Whole company</option><option value="station">Stations</option><option value="train">Trains</option></select></label><label>Cycle<select id="ws-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label><label>Date / timestamp<select id="ws-account-stamp"><option value="">Latest cycle</option></select></label><label>Metrics<select id="ws-metric"><option value="trains_signal_stop_time">Total signal waiting time</option><option value="trains_late_arrival_time">Total arrival delay</option><option value="pax_new">New passengers</option><option value="pax_spawned">Spawned passengers</option><option value="pax_boarded">Boardings</option><option value="pax_reached_transfer">Transfer arrivals</option><option value="pax_reached_destination">Destination arrivals</option><option value="pax_waited_too_long">Passengers exceeding wait limit</option><option value="pax_lost">Lost passengers</option><option value="train_departed_full">Full-capacity departures</option><option value="full_departure_ratio">Share of full-capacity departures</option></select></label></div>
@@ -385,6 +395,7 @@
     $('#ws-source').hidden=$('#ws-load').hidden=!needs;
     $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
     if(['tasks','accounting','diagnostic'].includes(tab))files();
+    if(tab==='deadlock')window.deadlockOpen?.();
     if(needs&&!W.catalog&&window.canAutoRead('workspace/catalog'))$('#ws-load').click();
     if(tab==='demand'&&$('#dc-controls').hidden&&window.canAutoRead('workspace/demand'))$('#dc-save').click();
     if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
@@ -510,8 +521,26 @@
     if(!OPR.draft||!OPR.original)return;
     $('#oprule-diff-body').innerHTML=orderDiff(OPR.original,OPR.draft);
   };
+  window.runNetworkTool=run;
   window.workspaceFailure=message=>status(message,true);
+  $('#dl-read').onclick=()=>{
+    if(!$('#save-select').value)return toast("Select a save first.",true);
+    if(!state.taskActive&&!state.sourceChanged)window.deadlockReset?.();
+    run('deadlock');
+  };
   window.workspaceResult=async (r,context)=>{
+    if(['departures','extendLine'].includes(r.operation)){
+      if(context?.save!==$('#save-select').value||state.sourceChanged)return status("Inputs changed. Calculate again.");
+      status("Completed.");
+      window.networkResult(r,context.payload);
+      if(r.output_save){acceptance(r);await refreshFileLists();await files();}
+      return;
+    }
+    if(r.operation==='deadlock'){
+      if(context?.save!==$('#save-select').value||state.sourceChanged)return status("Inputs changed. Calculate again.");
+      status("Completed.");
+      return window.deadlockResult(r);
+    }
     if((r.operation==='accounting'&&context?.accountingRevision!==W.accountingRevision)||
        (r.operation==='corridor'&&context?.corridorRevision!==W.corridorRevision)||
        (['audit','timeline'].includes(r.operation)&&context?.auditRevision!==W.auditRevision))return status("Inputs changed. Calculate again.");

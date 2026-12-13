@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.3';
+const APP_BUILD = '2.6.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2220,6 +2220,8 @@ const taskRoutes={
   stations:['dashboard','修改站名','stationname-panel'],maker:['linestyle','制作图标包','ic-studio'],
   audit:['workspace','七天接续与车库'],corridor:['workspace','共线协调'],batch:['workspace','批量排班'],
   demand:['workspace','客流与出行需求'],accounting:['workspace','运营排行与统计 TSV'],
+  departures:['workspace','车站发车'], extendLine:['workspace','延伸线路'],
+  deadlock:['workspace','死锁排查'],
   diagnostic:['workspace','模组安装与诊断'],tasks:['workspace','任务与验收']
 };
 function goTask(id){
@@ -2798,7 +2800,21 @@ function ttdWriteCollectList(){
   return inputs.map(inp=>{ const v=inp.value.trim(); return v===''? null : Number(v); });
 }
 function ttdCurrentRoute(){ const i=+($('#ttd-line')?.value); return Number.isInteger(i)?TTD.routes[i]:null; }
-function ttdSyncRun(){ const r=ttdCurrentRoute(); const el=$('#ttd-run'); if(!r){ if(el) el.value='0'; return; } const dwellStr=($('#ttd-dwell')?.value||'').trim(); const stops=(dwellStr!=='' && +dwellStr>=0)?ttdApplyUniformDwell(r.stops,+dwellStr):r.stops; const run=stops[stops.length-1].arrival - stops[0].departure; if(el) el.value=(run/60).toFixed(1); }
+function cycleNote(r){
+  const note=$('#ttd-cycle-check');
+  if(!note)return;
+  note.hidden=!r || r.minimum_seconds==null || !r.stops.length;
+  if(note.hidden)return;
+  const last=r.stops.at(-1).departure, full=r.cycle_seconds, min=r.minimum_seconds;
+  const fmt=n=>[Math.floor(n/3600),Math.floor(n/60)%60,Math.floor(n%60)].map(x=>String(x).padStart(2,'0')).join(':');
+  const loops=Math.floor(604800/full), delta=302400-min;
+  note.textContent=`末站发车 ${fmt(last)} · 回首站 ${fmt(full-last)} · 闭环周期 ${fmt(full)} · 估算最低周期 ${fmt(min)} · 每车每周 ${loops} 圈 · 每站分摊约 ${Math.round((full-min)/r.stops.length)} 秒`;
+  if(full>=172800||loops<=1){
+    note.textContent+=` · 84 h 余量 ${delta<0?'−':''}${fmt(Math.abs(delta))}`;
+    if(delta<3600||loops<=1)note.textContent+=' · 周期余量不足或只剩每周一圈，请优先复核。';
+  }
+}
+function ttdSyncRun(){ const r=ttdCurrentRoute(); cycleNote(r); const el=$('#ttd-run'); if(!r){ if(el) el.value='0'; return; } const dwellStr=($('#ttd-dwell')?.value||'').trim(); const stops=(dwellStr!=='' && +dwellStr>=0)?ttdApplyUniformDwell(r.stops,+dwellStr):r.stops; const run=stops[stops.length-1].arrival - stops[0].departure; if(el) el.value=(run/60).toFixed(1); }
 function ttdTime(str){ const m=/^(\d{1,2}):(\d{2})$/.exec((str||'').trim()); if(!m || +m[2]>59 || +m[1]>47) return null; return (+m[1])*3600+(+m[2])*60; }
 function ttdWindows(str){
   const out=[];

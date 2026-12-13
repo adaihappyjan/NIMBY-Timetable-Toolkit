@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">等待读取</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible" data-icon="select">勾选筛选结果</button><button id="ws-select-none" data-icon="none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>尚未读取。</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['departures','车站发车'],['extendLine','延伸线路'],['deadlock','死锁排查'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>批量预设 · 先预览，再写入</h3><p>只改勾选表中的指定字段。留空即保留原值；车库循环可固定为一次。</p>
       <div class="ws-fields"><label>运营日<select id="ws-days"><option value="">保持原样</option><option value="127">每天</option><option value="31">周一至周五</option><option value="15">周一至周四</option><option value="96">周六、周日</option><option value="custom">自行勾选</option></select></label>
@@ -80,6 +80,16 @@
         <div class="ws-scroll" id="dc-changes" hidden></div>
       </div>
       <p id="dc-status" role="alert"></p>
+    </article>
+    <article class="ws-panel" data-ws-panel="departures" hidden></article>
+    <article class="ws-panel" data-ws-panel="extendLine" hidden></article>
+    <article class="ws-panel" data-ws-panel="deadlock" hidden>
+      <div class="dl-toolbar">
+        <button id="dl-read" data-icon="read" class="primary-button">排查所选存档</button>
+        <button id="dl-demo">查看四车示例</button>
+        <span id="dl-source"></span>
+      </div>
+      <div id="dl-content"></div>
     </article>
     <article class="ws-panel" data-ws-panel="accounting" hidden><h3>实际运营问题排行</h3><p>建议按公司全网或车站查看新增乘客。换乘会重复计算上车人次。最新周期可能尚未结束。</p><p>使用游戏导出的会计统计表（Accounting TSV），不是时刻表 JSON。先在游戏会计/统计界面执行统计数据导出，将 TSV 放入当前存档目录，再刷新列表。若游戏未提供该导出或没有统计数据，可跳过此项，不影响其他工具；这里显示历史统计，不是实时监控。</p>
       <div class="ws-fields"><label>会计导出<select id="ws-account-file"></select></label><label>对象<select id="ws-kind"><option value="line">线路</option><option value="company">公司全网</option><option value="station">车站</option><option value="train">列车</option></select></label><label>周期<select id="ws-period"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label><label>日期 / 时间戳<select id="ws-account-stamp"><option value="">最新周期</option></select></label><label>指标<select id="ws-metric"><option value="trains_signal_stop_time">信号等待累计</option><option value="trains_late_arrival_time">到达晚点累计</option><option value="pax_new">新增乘客</option><option value="pax_spawned">生成乘客</option><option value="pax_boarded">上车人次</option><option value="pax_reached_transfer">到达换乘站人次</option><option value="pax_reached_destination">到达目的地人次</option><option value="pax_waited_too_long">候车超时人数</option><option value="pax_lost">流失乘客</option><option value="train_departed_full">满载发车次数</option><option value="full_departure_ratio">满载发车比例</option></select></label></div>
@@ -385,6 +395,7 @@
     $('#ws-source').hidden=$('#ws-load').hidden=!needs;
     $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
     if(['tasks','accounting','diagnostic'].includes(tab))files();
+    if(tab==='deadlock')window.deadlockOpen?.();
     if(needs&&!W.catalog&&window.canAutoRead('workspace/catalog'))$('#ws-load').click();
     if(tab==='demand'&&$('#dc-controls').hidden&&window.canAutoRead('workspace/demand'))$('#dc-save').click();
     if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
@@ -510,8 +521,26 @@
     if(!OPR.draft||!OPR.original)return;
     $('#oprule-diff-body').innerHTML=orderDiff(OPR.original,OPR.draft);
   };
+  window.runNetworkTool=run;
   window.workspaceFailure=message=>status(message,true);
+  $('#dl-read').onclick=()=>{
+    if(!$('#save-select').value)return toast('请先选择存档。',true);
+    if(!state.taskActive&&!state.sourceChanged)window.deadlockReset?.();
+    run('deadlock');
+  };
   window.workspaceResult=async (r,context)=>{
+    if(['departures','extendLine'].includes(r.operation)){
+      if(context?.save!==$('#save-select').value||state.sourceChanged)return status('输入已变化，请重新计算。');
+      status('已完成。');
+      window.networkResult(r,context.payload);
+      if(r.output_save){acceptance(r);await refreshFileLists();await files();}
+      return;
+    }
+    if(r.operation==='deadlock'){
+      if(context?.save!==$('#save-select').value||state.sourceChanged)return status('输入已变化，请重新计算。');
+      status('已完成。');
+      return window.deadlockResult(r);
+    }
     if((r.operation==='accounting'&&context?.accountingRevision!==W.accountingRevision)||
        (r.operation==='corridor'&&context?.corridorRevision!==W.corridorRevision)||
        (['audit','timeline'].includes(r.operation)&&context?.auditRevision!==W.auditRevision))return status('输入已变化，请重新计算。');

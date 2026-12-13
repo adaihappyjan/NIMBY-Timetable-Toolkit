@@ -59,6 +59,8 @@ if(typeof window!=='undefined')(() => {
         invalidateCleanup();
         if(kind==='save'){
           state.sourceChanged=true;
+          window.deadlockReset?.();
+          window.resetOperations?.();
           state.saveHealth=null;
           clearTheory();clearOffsetPlan();refreshHeadways();analyticsSource();
           $('#source-changed').hidden=false;

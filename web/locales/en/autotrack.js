@@ -3,7 +3,7 @@
   'use strict';
   viewMeta.autotrack = ['TRACK BLUEPRINTS', "Automatic track laying"];
   let imported = null, preview = null, revision = 0, catalog = null;
-  let viaValues=[];
+  let viaValues=[],pins={},breaks={};
   let discovery=null, discoveredSource=null;
   const tutorialKey='nimby.autotrack.tutorial.v6';
   let tutorialSeen=false,tutorialTouched=false;
@@ -240,6 +240,8 @@
   });
   function invalidate() {
     revision++; preview = null;
+    $('#at-grade-wrap').hidden=true;$('#at-grade-accept').checked=false;
+    $('#at-ports').replaceChildren();
     contacts=[];contactIndex=0;editableParts=[];arrows=[];zoomMap(0);
     $('#at-leg-choice').replaceChildren();$('#at-clone-route').disabled=$('#at-conflict').disabled=true;
     $('#at-snap-wrap').hidden=true;$('#at-snap-accept').checked=false;
@@ -259,6 +261,7 @@
   function syncApply(){
     $('#at-apply').disabled=!!state.taskActive||!preview||preview.result.can_apply===false||!$('#at-accept').checked||
       (!!preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)||
+      (!!preview.result.requires_grade_confirmation&&!$('#at-grade-accept').checked)||
       (!!preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)||
       (!!preview.result.requires_partial_confirmation&&!$('#at-partial-accept').checked);
   }
@@ -274,14 +277,14 @@
       syncVia();
       const from=endpoint($('#at-from'),showHints),to=endpoint($('#at-to'),showHints);
       const via=viaValues.map((_,i)=>endpoint($('#at-via-'+i),showHints));
-      extra={from_station:from.station,from_coord:from.coord,from_name:from.name,
+      extra={inspect_platforms:true,connect_platforms:$('#at-connect').checked,platform_pins:{...pins},layer_breaks:{...breaks},from_station:from.station,from_coord:from.coord,from_name:from.name,
         to_station:to.station,to_coord:to.coord,to_name:to.name,via,
         station_source_sha256:catalog.source_sha256,map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
     const usesMods=materialInputs.some(id=>Number($(id).value)>6);
     if(usesMods&&(!catalog?.source_sha256||catalog.save!==save))throw new Error("Choose a verified mod track from the current save");
-    return {save, preset, map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
+    return {save, preset, level_height_m:Number($('#at-height').value), map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
       bridge_variant:Number($('#at-bridge-variant').value||6),tunnel_variant:Number($('#at-tunnel-variant').value||6),structure_mode:$('#at-structure').value||'auto',
       obstacle_mode:$('#at-structure').value==='auto'?($('#at-obstacles')?.value||'off'):'off',
       player_obstacle_mode:($('#at-structure').value||'auto')==='auto'?($('#at-player-obstacles').value||'off'):'off',
@@ -326,7 +329,9 @@
     $('#at-clone-route').disabled=!parts.length;
     $('#at-leg-choice').replaceChildren(...parts.map((_,i)=>option(legs[i]?`${legs[i].index+1} · ${legs[i].from_name} ${result.track_direction==='reverse'?'←':result.track_count===2?'⇄':'→'} ${legs[i].to_name}`:"Current route",String(i))));
     const stations=result.multi_station?result.waypoints.filter(p=>Array.isArray(p.coord)&&p.coord.every(Number.isFinite)):[];
-    const coords=parts.flatMap(p=>p.coordinates).concat(stations.map(p=>p.coord));
+    const layerPoints=(result.legs||[]).filter(l=>l.layer_break).map(l=>l.layer_break.coord)
+      .concat(parts.flatMap(p=>(p.grade_changes||[]).map(g=>g.coord)));
+    const coords=parts.flatMap(p=>p.coordinates).concat(stations.map(p=>p.coord),layerPoints);
     if(!coords.length)return;
     const lat = coords.reduce((sum,p) => sum+p[1],0)/coords.length;
     const project=p=>[p[0]*Math.cos(lat*Math.PI/180),-p[1]];
@@ -363,6 +368,17 @@
       });
       if(part.can_apply!==false)drawArrows(svg,positions,result.track_direction);
     });
+    for(const pair of result.connectors||[]){
+      const [[x1,y1],[x2,y2]]=pair.map(position);
+      const link=document.createElementNS(SVG_NS,'line');
+      for(const [key,value] of Object.entries({x1,y1,x2,y2,stroke:'#7ff6a0','stroke-width':5,'vector-effect':'non-scaling-stroke'}))link.setAttribute(key,value);
+      svg.append(link);
+    }
+    for(const point of layerPoints){
+      const p=position(point), ring=document.createElementNS(SVG_NS,'circle');
+      for(const [key,value] of Object.entries({cx:p[0],cy:p[1],r:6,fill:'none',stroke:'#ff866d','stroke-width':2,'vector-effect':'non-scaling-stroke'}))ring.setAttribute(key,value);
+      contacts.push(p);svg.append(ring);
+    }
     $('#at-conflict').disabled=!contacts.length;
     const markers=result.multi_station?stations.map(s=>[s.coord,`${s.index+1} · ${s.label}`,s.status]):
       [[result.coordinates[0],"Origin",'ready'],[result.coordinates[result.coordinates.length-1],"Destination",'ready']];
@@ -373,6 +389,31 @@
       text.setAttribute('text-anchor',p[0]>600?'end':'start');text.setAttribute('font-size','12');
       text.textContent=name;svg.append(circle,text);
     });
+  }
+  function renderPorts(result){
+    const root=$('#at-ports');
+    root.replaceChildren();
+    $('#at-grade-wrap').hidden=!result.requires_grade_confirmation;
+    if(!result.interfaces?.length && !result.grade_changes?.length && !result.legs?.some(x=>x.preview?.grade_changes?.length))return;
+    const esc=escapeHtml;
+    const risks=(result.legs||[{preview:result,index:0}]).flatMap(x=>(x.preview?.grade_changes||[]).map(r=>
+      `<li>Section ${x.index+1} · #${r.index+1} · ${esc(r.coord.join(', '))} · ${r.meters} m · ≈ ${r.slope}‰</li>`));
+    if(risks.length)root.innerHTML=`<details open><summary>Bridge/tunnel transitions · ${risks.length}</summary><ul>${risks.join('')}</ul></details>`;
+    if(!result.interfaces?.length)return;
+    const box=document.createElement('details');box.open=true;
+    const table=`<table><thead><tr><th>Section</th><th>Stations</th><th>Direction</th><th>Platform · endpoint · level · gap · angle</th><th>Check</th></tr></thead><tbody>`;
+    box.innerHTML=`<summary>${result.connected?"Platform access verified":"Included in preview · not connected"} · ${result.interfaces.length} track</summary>
+      <div style="overflow:auto">${table}${result.interfaces.map(x=>`<tr><td>${x.leg+1}</td><td>${esc(x.station)}</td>
+      <td>${x.outbound?"Outbound":"inbound"}</td><td><select data-pin="${x.key}"><option value="">Auto-match</option>${x.options.map(p=>
+      `<option value="${p.id}" ${!p.ok?'disabled':''} ${p.id===pins[x.key]?'selected':''}>#${p.number} · ${p.tip} · L${p.level} · ${p.gap} m · ${p.angle}°</option>`).join('')}</select></td>
+      <td>${x.selected?`#${x.selected.number} · ${x.selected.gap} m`:"Check the track or leave a gap"}</td></tr>`).join('')}</tbody></table></div>`;
+    box.querySelectorAll('select').forEach(s=>s.onchange=()=>{
+      pins[s.dataset.pin]=s.value;
+      box.querySelector('summary').textContent="Parameters changed; preview again";
+      preview=null;revision++;syncApply();$('#at-download').disabled=true;
+      $('#at-state').textContent="Parameters changed; preview again";
+    });
+    root.append(box);
   }
   function renderLegs(result){
     const root=$('#at-leg-results');root.replaceChildren();if(!result.multi_station)return;
@@ -388,6 +429,18 @@
       const detail=document.createElement('p');
       detail.textContent=leg.status==='ok'?`${(leg.preview.length_m/1000).toFixed(2)} km · ${leg.preview.nodes} nodes · Snapping distance ${leg.preview.routing.snap_m?.join(' / ')||'—'} m`:leg.error;
       row.append(title,detail);
+      if(leg.layer_break){
+        const button=document.createElement('button');
+        button.textContent="Confirm break and preview joined sections";
+        button.onclick=()=>{breaks[leg.index]=leg.layer_break;$('#at-preview').click();};
+        row.append(button);
+      }
+      if(leg.preview?.routing?.layer_break){
+        const button=document.createElement('button');
+        button.textContent="Undo layer join";
+        button.onclick=()=>{delete breaks[leg.index];invalidate();};
+        row.append(button);
+      }
       for(const change of leg.preview?.routing?.approach_adjustments||[]){
         const note=document.createElement('p');note.className='at-approach';
         const name=change.endpoint===0?leg.from_name:leg.to_name;
@@ -464,7 +517,7 @@
     if (context?.revision !== revision || context?.signature !== JSON.stringify(request())) {
       invalidate(); toast("Parameters or save selection changed during preview; preview again.",true); return;
     }
-    preview = {result, request:request()}; draw(result);renderLegs(result);
+    preview = {result, request:request()}; draw(result);renderLegs(result);renderPorts(result);
     $('#at-snap-wrap').hidden=!result.requires_snap_confirmation;$('#at-snap-accept').checked=false;
     $('#at-overlap-wrap').hidden=!result.requires_overlap_confirmation;
     $('#at-overlap-accept').checked=false;
@@ -537,7 +590,7 @@
       if(JSON.stringify(request())!==JSON.stringify(preview.request)){invalidate();throw new Error("Parameters changed; preview again");}
       // The explicit acknowledgement checkbox above is the confirmation; avoid
       // a second blocking browser dialog in the native desktop webview.
-      const started=await startTask('autotrack',{...preview.request,apply:true,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
+      const started=await startTask('autotrack',{...preview.request,apply:true,allow_grade:$('#at-grade-accept').checked,allow_snap:!!preview.result.requires_snap_confirmation&&$('#at-snap-accept').checked,allow_overlap:!!preview.result.requires_overlap_confirmation&&$('#at-overlap-accept').checked,allow_partial:!!preview.result.requires_partial_confirmation&&$('#at-partial-accept').checked,fingerprint:preview.result.fingerprint,output:outputPath('Autotrack')});
       if(started)$('#at-apply').disabled=true;
     }catch(e){toast(e.message,true);}
   });
@@ -581,6 +634,13 @@
   });
   $('#at-choose-save').addEventListener('click',()=>document.querySelector('[data-view="dashboard"]').click());
   $('#at-refresh').addEventListener('click',readCatalog);
+  $('#at-grade-accept').addEventListener('change',syncApply);
+  $('#at-height').addEventListener('input',invalidate);
+  $('#at-connect').addEventListener('change',invalidate);
+  $('#at-via-list')?.addEventListener('input',()=>{pins={};breaks={};});
+  for(const id of ['#save-select','#at-map-path','#at-from','#at-to','#at-preset','#at-rail-type']){
+    $(id).addEventListener('change',()=>{pins={};breaks={};});
+  }
   $('#at-obstacles')?.addEventListener('change',invalidate);
   function syncAvoidance(){
     const forced=($('#at-structure').value||'auto')!=='auto';

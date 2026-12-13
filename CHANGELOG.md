@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.6.0](docs/RELEASE_2.6.0.txt)
+
+- 工作台新增死锁进路图、车站客运发车统计和对称往返线路延伸。闭环时间计入末站回首站区间。
+- 自动铺轨可核对站台端头并选择接站。新增桥隧断点确认和跳层坡度提示。
+- Inspect waiting trains, count station departures, extend mirrored services and verify full-cycle times.
+- Review and connect station tracks, inspect bridge/tunnel breaks and check estimated grades.
+
 ## [v2.5.3](docs/RELEASE_2.5.3.txt)
 
 - 自动铺轨检查站场平行股道，孤立股道不再触发无效的远距离搜索。自动调整的端点需要确认。

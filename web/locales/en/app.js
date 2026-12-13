@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.3';
+const APP_BUILD = '2.6.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -2224,6 +2224,8 @@ const taskRoutes={
   stations:['dashboard',"Rename stations",'stationname-panel'],maker:['linestyle',"Create icon pack",'ic-studio'],
   audit:['workspace',"Weekly connections and depots"],corridor:['workspace',"Shared-track coordination"],batch:['workspace',"Batch scheduling"],
   demand:['workspace',"Passengers and demand"],accounting:['workspace',"Operations rankings and statistics TSV"],
+  departures:['workspace',"Station departures"], extendLine:['workspace',"Extend line"],
+  deadlock:['workspace',"Deadlock check"],
   diagnostic:['workspace',"Mod installation and diagnostics"],tasks:['workspace',"Tasks and verification"]
 };
 function goTask(id){
@@ -2802,7 +2804,21 @@ function ttdWriteCollectList(){
   return inputs.map(inp=>{ const v=inp.value.trim(); return v===''? null : Number(v); });
 }
 function ttdCurrentRoute(){ const i=+($('#ttd-line')?.value); return Number.isInteger(i)?TTD.routes[i]:null; }
-function ttdSyncRun(){ const r=ttdCurrentRoute(); const el=$('#ttd-run'); if(!r){ if(el) el.value='0'; return; } const dwellStr=($('#ttd-dwell')?.value||'').trim(); const stops=(dwellStr!=='' && +dwellStr>=0)?ttdApplyUniformDwell(r.stops,+dwellStr):r.stops; const run=stops[stops.length-1].arrival - stops[0].departure; if(el) el.value=(run/60).toFixed(1); }
+function cycleNote(r){
+  const note=$('#ttd-cycle-check');
+  if(!note)return;
+  note.hidden=!r || r.minimum_seconds==null || !r.stops.length;
+  if(note.hidden)return;
+  const last=r.stops.at(-1).departure, full=r.cycle_seconds, min=r.minimum_seconds;
+  const fmt=n=>[Math.floor(n/3600),Math.floor(n/60)%60,Math.floor(n%60)].map(x=>String(x).padStart(2,'0')).join(':');
+  const loops=Math.floor(604800/full), delta=302400-min;
+  note.textContent=`Last departure ${fmt(last)} · Return to origin ${fmt(full-last)} · Full cycle ${fmt(full)} · Estimated minimum cycle ${fmt(min)} · Per train per week ${loops} cycles · average extra dwell per stop ${Math.round((full-min)/r.stops.length)} s`;
+  if(full>=172800||loops<=1){
+    note.textContent+=` · 84 h Margin ${delta<0?'−':''}${fmt(Math.abs(delta))}`;
+    if(delta<3600||loops<=1)note.textContent+=" · Low margin or just one weekly cycle. Check in the game.";
+  }
+}
+function ttdSyncRun(){ const r=ttdCurrentRoute(); cycleNote(r); const el=$('#ttd-run'); if(!r){ if(el) el.value='0'; return; } const dwellStr=($('#ttd-dwell')?.value||'').trim(); const stops=(dwellStr!=='' && +dwellStr>=0)?ttdApplyUniformDwell(r.stops,+dwellStr):r.stops; const run=stops[stops.length-1].arrival - stops[0].departure; if(el) el.value=(run/60).toFixed(1); }
 function ttdTime(str){ const m=/^(\d{1,2}):(\d{2})$/.exec((str||'').trim()); if(!m || +m[2]>59 || +m[1]>47) return null; return (+m[1])*3600+(+m[2])*60; }
 function ttdWindows(str){
   const out=[];

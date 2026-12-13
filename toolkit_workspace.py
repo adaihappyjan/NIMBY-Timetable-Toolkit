@@ -705,6 +705,17 @@ def dispatch(request: dict, workers=1) -> dict:
             if cache:
                 atomic_store(cache, result)
             result['cache_hit'] = False
+    elif action == 'departures':
+        from toolkit_departures import dispatch as departures
+        result = departures(request)
+    elif action == 'extendLine':
+        from toolkit_extension import dispatch as extend
+        result = extend(path, request)
+    elif action == 'deadlock':
+        if request.get('apply'):
+            raise ValueError('死锁排查只读取存档。')
+        from toolkit_deadlock import diagnose
+        result = diagnose(path, lambda n, msg: emit_progress('workspace', n, 100, msg))
     elif action == 'demand':
         from toolkit_demand import dispatch as demand
         result = demand(path, request)

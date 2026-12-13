@@ -153,6 +153,32 @@ failed sections empty. Removing a stop is different: it changes adjacency and ne
 a new preview. The output is a new test save. Connect endpoint gaps and set signals
 and points manually. Original saves are not overwritten.
 
+## Station connections and mountain routes
+
+Via stops determine order. Review the direction, platform index, endpoint ID, gap and angle for each track in the preview. Save indices can differ from custom names. Enable platform connections and preview again. Select tracks individually when several are eligible. Green links are proposed connections.
+
+Only traceable two-node platforms with ground-level open ends are eligible. Connectors must be 12–1000 m long, within 28° and spaced 4.5–5.5 m apart for double track. Endpoints cannot be reused. Through tracks must match on both sides of each stop. Disable connections to leave gaps. Check the new copy in the game before building.
+
+Review the location before joining an isolated tunnel and bridge with coincident endpoints, layers −1 and +1 and a tangent difference of at most 15°. Red rings mark breaks and direct jumps. Grades use twice the assumed level height divided by horizontal distance. Check terrain and lengthen steep transitions in the game.
+
+## Station departures and route extensions
+
+Choose a timetable JSON on Overview, then filter Station departures by station, schedule and next stop. The default service day starts at 04:00 in each schedule's time zone. Choose UTC for multiple zones. Headways belong to the hour of the later departure. The first departure each day has no headway. Counts reflect scheduled service.
+
+Extend line supports standalone mirrored routes with one continuous cycle-based repeat order and reproducible station indices. Select a return platform at the former terminus and add 1–40 stops. Choose separate platforms for each direction except at the new terminus. Check turnouts, short platforms, stop selectors, fleet and weekly trips before creating a copy.
+
+Travel estimates use distances, bends and original line speed with assumed acceleration of 0.2 m/s² and braking at 0.5 m/s². Game recalculation may push a service over 84 hours, reducing two weekly cycles to one. Load and resave the copy, then check the timetable panel for full cycle, weekly loops, margin and distributed slack.
+
+## Deadlock check
+
+Save while traffic is stalled. Select the 1.20.4 save, open **Deadlock check** under operations analysis, then click **Check selected save**. The scan is read-only and requires no timetable export.
+
+1. Start with a possible loop. Solid arrows show train bodies and direction, dashes show routes ahead, and rings mark possible obstructions. Click a train or **Follow** to trace the queue. Search by train, nearest station or internal signal number.
+2. Check whether the route ends under another train’s tail or a stopped train blocks a crossing. In the four-train example, **Try moving signal 756** illustrates how shortening the blue train’s route can break a loop. The button changes only the example.
+3. Test changes in a copy, run the game for a few minutes, save again and scan the new file. A train ahead can indicate ordinary queuing. An unconfirmed wait means the scan could not identify a blocking train.
+
+The diagram rotates and expands local track spacing. Nearby stations are geographic hints only. Check estimated overlaps in the game, especially those below one metre. Daily totals cover all signal stops for that train. The last day may be incomplete.
+
 ## Maps and reference data
 
 Read the save directly or load a game timetable export. Send 2–40 ordered map

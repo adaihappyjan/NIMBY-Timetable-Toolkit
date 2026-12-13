@@ -305,8 +305,9 @@ class TimetableRecord:
     id: str
     name: str
     color: str | None
-    cycle_seconds: int  # last stop departure = full one-run duration (JSON-free)
+    cycle_seconds: int  # includes a verified last-to-first run when present
     stops: list[TimetableStop] = field(default_factory=list)
+    minimum_seconds: float | None = None
 
 
 # A complete route stores an indexed timing block for every stop, including
@@ -353,6 +354,37 @@ def _indexed_stop_fields(raw, start, end, count):
         if departure:
             previous = departure
     return rows if len(rows) == count else []
+
+
+def _cycle_summary(raw, rows, last_station, end):
+    """Match both redundant totals and the incoming leg on stop zero."""
+    if not rows:
+        return None
+    p = rows[-1][3][1]
+    def take():
+        nonlocal p
+        item = _try_uv(raw, p) if p < end else None
+        if not item or item[1] > end or raw[p:item[1]] != uvarint(item[0]):
+            raise ValueError
+        value, p = item
+        return value
+    try:
+        if take() or take() or take() <= 0 or take() != 2 * last_station:
+            return None
+        if [take() for _ in range(4)] != [1, 1, 0, 0]:
+            return None
+        a, b, base, open_run, cycle, last = [take() for _ in range(6)]
+    except ValueError:
+        return None
+    closing = cycle - last
+    _, dep, pos, (minimum, _) = rows[0]
+    if (a or b or last != 2*rows[-1][1] or closing != base-open_run or
+            closing % 2 or not 0 <= closing < 10**7 or 2*dep < minimum or base > cycle):
+        return None
+    header = b''.join(map(uvarint, (0, 1, closing, 0, 2*dep, 2*dep-minimum)))
+    if raw[pos-len(header):pos] == header:
+        return cycle//2, closing//2, p, base/2
+    return None
 
 
 def _manual_leg(raw, flag, after_times, end):
@@ -463,10 +495,13 @@ def read_line_timetables(raw: bytes) -> list[TimetableRecord]:
                      for k in range(m)]
         # Never turn the first few stops of an incomplete template into a cycle.
         cycle = times[m - 1][1] if m and m == len(stops) else 0
+        summary = _cycle_summary(raw, indexed, stops[-1], end)
+        if summary:
+            cycle = summary[0]
         out.append(TimetableRecord(
             id=hex(ident), name=name,
             color=("0x%08x" % color) if color else None,
-            cycle_seconds=cycle, stops=stop_recs,
+            cycle_seconds=cycle, stops=stop_recs, minimum_seconds=summary[3] if summary else None,
         ))
     return out
 

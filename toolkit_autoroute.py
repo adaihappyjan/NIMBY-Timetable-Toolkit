@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from collections import defaultdict
+from contextvars import ContextVar
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
@@ -569,6 +570,51 @@ def station_projections(nodes,edges,points,scale,coverage,via_sides):
     return nearest,{}
 
 
+class LayerBreak(ValueError):
+    def __init__(self, detail):
+        self.detail = detail
+        x, y = detail['coord']
+        super().__init__(f"桥隧层级断点 {x:.8f}, {y:.8f}，方向差 {detail['angle']}°。请核对后分段接续并检查坡度。")
+
+
+def layer_break(nodes, edges, adj, reached, target):
+    """Only suggest an exact, isolated pair bridging the two terminal components."""
+    far = {target}
+    queue = [target]
+    for i in queue:
+        for j, *_ in adj[i]:
+            if j not in far:
+                far.add(j)
+                queue.append(j)
+    tips = defaultdict(list)
+    for a, b, props in edges:
+        tips[tuple(nodes[a][0])].append((a, b, props))
+        tips[tuple(nodes[b][0])].append((b, a, props))
+    matches = []
+    for point, pair in tips.items():
+        if len(pair) != 2:
+            continue
+        (a, ap, left), (b, bp, right) = pair
+        if b in reached:
+            a, ap, left, b, bp, right = b, bp, right, a, ap, left
+        if a not in reached or b not in far or not nodes[a][2] or not nodes[b][2]:
+            continue
+        if left.get('subclass') != right.get('subclass'):
+            continue
+        if {(p.get('brunnel'), str(p.get('layer'))) for p in (left, right)} != {('bridge','1'),('tunnel','-1')}:
+            continue
+        u, v = nodes[ap][0], nodes[bp][0]
+        norm = math.dist(u, point)*math.dist(point, v)
+        if not norm:
+            continue
+        cos = sum((point[k]-u[k])*(v[k]-point[k]) for k in (0, 1))/norm
+        angle = math.degrees(math.acos(max(-1, min(cos, 1))))
+        if angle <= 15:
+            matches.append((a, b, left, dict(coord=list(lonlat(point)), angle=round(angle, 2),
+                            layers=[left['layer'], right['layer']])))
+    return matches[0] if len(matches) == 1 else None
+
+
 def route_graph(features,start,end,rail_type='auto',coverage=None,via_sides=()):
     if rail_type!='auto' and rail_type not in RAIL_TYPES:raise ValueError('未知铁路线路类型')
     nodes=[];buckets=defaultdict(list);edges=[];seen=set();seams=[]
@@ -635,16 +681,36 @@ def route_graph(features,start,end,rail_type='auto',coverage=None,via_sides=()):
         for (_,a),(_,b) in zip(sequence,sequence[1:]):
             distance=math.dist(nodes[a][0],nodes[b][0])
             adj[a].append((b,distance,props));adj[b].append((a,distance,props))
-    source,target=terminals;cost={source:0};previous={};queue=[(0,source)]
-    while queue:
-        distance,node=heapq.heappop(queue)
-        if distance!=cost.get(node):continue
-        if node==target:break
-        for neighbor,length,props in adj[node]:
-            candidate=distance+length
-            if candidate<cost.get(neighbor,float('inf')):
-                cost[neighbor]=candidate;previous[neighbor]=(node,props);heapq.heappush(queue,(candidate,neighbor))
-    if target not in cost:raise ValueError('两站之间没有连续铁路路径：可能底图断线、类型不一致或路线绕出范围；不会画直线代替')
+    source,target=terminals
+    cost={source:0}
+    previous={}
+    def search(start):
+        queue = [(cost[start], start)]
+        while queue:
+            distance, node = heapq.heappop(queue)
+            if node == target:
+                break
+            if distance != cost[node]:
+                continue
+            for neighbor, length, edge in adj[node]:
+                candidate = distance + length
+                if candidate < cost.get(neighbor, float('inf')):
+                    cost[neighbor] = candidate
+                    previous[neighbor] = (node, edge)
+                    heapq.heappush(queue, (candidate, neighbor))
+    search(source)
+    seam = None
+    if target not in cost:
+        match = layer_break(nodes, edges, adj, cost, target)
+        if not match:
+            raise ValueError('两站之间没有连续铁路路径：可能底图断线、类型不一致或路线绕出范围；不会画直线代替')
+        a, b, props, seam = match
+        if _approved_break.get() != seam:
+            raise LayerBreak(seam)
+        # Keep both vertices. This edge has zero length and never becomes a track.
+        previous[b] = (a, props)
+        cost[b] = cost[a]
+        search(b)
     order=[target];properties=[]
     while order[-1]!=source:
         before,props=previous[order[-1]];order.append(before);properties.append(props)
@@ -730,6 +796,7 @@ def route_graph(features,start,end,rail_type='auto',coverage=None,via_sides=()):
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
                 'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins+high_joins,
+                **({'layer_break':seam} if seam else {}),
                 **({'trimmed_terminals':trimmed} if trimmed else {}),
                 **({'approach_adjustments':approaches} if approaches else {})}
 
@@ -776,7 +843,18 @@ def unread_batches(bounds,previous=None):
                 yield [x,y,right,min(s,y+rows-1)]
 
 
+_approved_break = ContextVar('approved_break', default=None)
+
+
 def automatic_route(request,stations,progress=None):
+    token = _approved_break.set(request.get('approved_break'))
+    try:
+        return _automatic_route(request,stations,progress)
+    finally:
+        _approved_break.reset(token)
+
+
+def _automatic_route(request,stations,progress=None):
     via_sides=tuple(i for i,key in enumerate(('from_via','to_via')) if request.get(key) is True)
     endpoints=[]
     for key in ('from','to'):

@@ -10,6 +10,8 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
+[v2.6.0](docs/RELEASE_2.6.0.txt) Station connections, bridge/tunnel checks, route extensions, full cycle timing, weekly departures and deadlock diagrams.
+
 [v2.5.3](docs/RELEASE_2.5.3.txt) detects isolated tracks, preserves results across tabs, and supports batch selection and parallel express services on metro maps.
 
 [v2.4.2](docs/RELEASE_2.4.2.txt) supports tagged stations. To report a problem, use **Copy feedback log** in the error panel or **Line workspace → Tasks and verification**. You can also download a TXT file. The last 100 entries stay on this device until you choose to share them.

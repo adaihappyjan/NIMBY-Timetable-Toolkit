@@ -1751,6 +1751,7 @@ def command_line_timetable(args: argparse.Namespace) -> dict:
             "dwell_editable": editable,
             "default_seconds": timing.default.seconds if editable else None,
             "cycle_seconds": t.cycle_seconds, "stop_count": len(t.stops),
+            "minimum_seconds": t.minimum_seconds,
             "stops": stops,
         })
     rows.sort(key=lambda r: (-r["stop_count"], r["name"].casefold()))

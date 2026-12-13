@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/linestyle.css">
   <link rel="stylesheet" href="/ui-icons.css">
+  <link rel="stylesheet" href="/deadlock.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
@@ -55,6 +56,9 @@
         <button class="nav-item" data-view="analytics" title="Operating analysis"><span class="nav-label">Operating analysis</span></button>
         <button class="nav-item" data-view="history" title="History comparison"><span class="nav-label">History comparison</span></button>
         <button class="nav-sub" data-jump="accounting"><span class="nav-label">Operating rankings</span></button>
+        <button class="nav-sub" data-jump="departures"><span class="nav-label">Station departures</span></button>
+        <button class="nav-sub" data-jump="extendLine"><span class="nav-label">Extend line</span></button>
+        <button class="nav-sub" data-jump="deadlock"><span class="nav-label">Deadlock check</span></button>
         <button class="nav-sub" data-jump="demand"><span class="nav-label">Adjust travel demand</span></button>
         </details>
         <details class="nav-drawer"><summary>Mods and advanced tools</summary>
@@ -174,6 +178,11 @@
             <textarea rows="7" id="at-points" aria-label="Route coordinates" placeholder="121.4500,31.2300"></textarea>
             <div class="button-row"><button id="at-use-route" data-icon="preview">Use coordinates and preview</button><button id="at-export-route" data-icon="import">Download GeoJSON</button></div>
           </details>
+          <div class="ws-tools">
+            <label><input id="at-connect" type="checkbox">Connect to platforms (automatic routes only)</label>
+            <label>Estimated height per level (m)<input type="number" id="at-height" min="0.1" max="50" step="0.1" value="5"></label>
+          </div>
+          <p>Via stops only define the order. Joining modifies open ends in a copy and requires verified access at each station.</p>
           <button class="primary-button" id="at-preview" data-icon="preview">② Check conflicts and preview</button>
           <p class="repair-note">Choose stations from the save or enter coordinates. Endpoints must be at least 100 m apart. Long routes use a bidirectional rail search with a 16,384 tile budget. You can split the route at intermediate stations. Up to 40 stops and 8,000 track nodes per plan. Keep routes on one side of the date line. Advanced settings list verified mod tracks from the current save.</p>
         </article>
@@ -181,6 +190,8 @@
           <div class="panel-heading"><h3>③ Check alignment before generating</h3><span id="at-state" role="status" aria-live="polite">Waiting for preview</span></div>
           <p id="at-summary">The preview shows direction, length, node counts and obstacle avoidance.</p>
           <div id="at-leg-results" aria-live="polite"></div>
+          <div id="at-ports"></div>
+          <label id="at-grade-wrap" hidden><input id="at-grade-accept" type="checkbox">I reviewed the join and estimated gradient and will check the copy.</label>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="Offline route preview; cyan means ground level and orange means bridges" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>Cyan: ground level　Orange: bridges at level +1　Purple: tunnels at level -1. Red stops touch failed sections. Partial generation leaves these sections empty without connecting across them. Blueprints are written to a new test save; Export preview plan saves only a JSON report. No terrain is shown, so check gradients and clearance in game.</p>
           <div class="button-row"><button id="at-zoom-in" data-icon="zoomIn">Zoom in</button><button id="at-zoom-out" data-icon="zoomOut">Zoom out</button><button id="at-fit" data-icon="fit">Full route</button>
@@ -644,7 +655,7 @@
           <span class="phase-badge safe">Read-only analysis</span>
         </div>
           <article class="panel"><p id="analytics-source"></p>
-          <div class="job-links"><button id="analytics-read" data-icon="read">Read save overview</button><button data-jump="accounting">Operating rankings · TSV</button><button data-jump="history">Compare two exports</button><button data-jump="demand">Adjust travel demand</button><button data-jump="exports">Check timetable JSON</button></div></article>
+          <div class="job-links"><button id="analytics-read" data-icon="read">Read save overview</button><button data-jump="deadlock">Deadlock check</button><button data-jump="accounting">Operating rankings · TSV</button><button data-jump="history">Compare two exports</button><button data-jump="demand">Adjust travel demand</button><button data-jump="exports">Check timetable JSON</button></div></article>
           <div class="metric-grid" id="analytics-kpi"><div class="placeholder">Per-timetable operating details require a game timetable export. Open Overview & health › Need timetable data? Export it from the game first. Follow the steps to select and verify matching files. Headway estimates in the overview do not need an export.</div></div>
         <article class="panel" id="analytics-panel" hidden>
           <div class="panel-heading">
@@ -913,6 +924,7 @@
           <div class="ttd-layout">
             <div class="ttd-form">
               <label>Lines<select id="ttd-line" aria-label="Lines"><option value="">First select Read lines again (no JSON)”</option></select></label>
+              <div id="ttd-cycle-check" class="ws-notice" hidden></div>
               <label>Direction of travel
                 <select id="ttd-dir">
                   <option value="round" selected>Outbound template + symmetric return (estimate)</option>
@@ -1396,6 +1408,8 @@
   <script src="/tilecache.js"></script>
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
+  <script src="/deadlock.js"></script>
+  <script src="/operations.js"></script>
   <script src="/linestyle.js"></script>
   <script src="/tagtree.js"></script>
   <script src="/demand.js"></script>

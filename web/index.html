@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/linestyle.css">
   <link rel="stylesheet" href="/ui-icons.css">
+  <link rel="stylesheet" href="/deadlock.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
@@ -55,6 +56,9 @@
         <button class="nav-item" data-view="analytics" title="运营分析"><span class="nav-label">运营分析</span></button>
         <button class="nav-item" data-view="history" title="历史数据对比"><span class="nav-label">历史数据对比</span></button>
         <button class="nav-sub" data-jump="accounting"><span class="nav-label">运营排行</span></button>
+        <button class="nav-sub" data-jump="departures"><span class="nav-label">车站发车</span></button>
+        <button class="nav-sub" data-jump="extendLine"><span class="nav-label">延伸线路</span></button>
+        <button class="nav-sub" data-jump="deadlock"><span class="nav-label">死锁排查</span></button>
         <button class="nav-sub" data-jump="demand"><span class="nav-label">调整出行需求</span></button>
         </details>
         <details class="nav-drawer"><summary>模组与高级工具</summary>
@@ -174,6 +178,11 @@
             <textarea rows="7" id="at-points" aria-label="路线坐标" placeholder="121.4500,31.2300"></textarea>
             <div class="button-row"><button id="at-use-route" data-icon="preview">使用坐标并预览</button><button id="at-export-route" data-icon="import">下载 GeoJSON</button></div>
           </details>
+          <div class="ws-tools">
+            <label><input id="at-connect" type="checkbox">尝试接入站台（仅自动路线）</label>
+            <label>估算层高（米）<input type="number" id="at-height" min="0.1" max="50" step="0.1" value="5"></label>
+          </div>
+          <p>沿途站只决定区间顺序。接站会更改副本里的空端连接，须逐站回读通过。</p>
           <button class="primary-button" id="at-preview" data-icon="preview">② 检查冲突并预览</button>
           <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个轨道节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。可在高级设置中选择存档内已启用且通过校验的模组轨道。</p>
         </article>
@@ -181,6 +190,8 @@
           <div class="panel-heading"><h3>③ 检查线形，再生成</h3><span id="at-state" role="status" aria-live="polite">等待预览</span></div>
           <p id="at-summary">将显示铺轨方向、长度、节点数和避让结果。</p>
           <div id="at-leg-results" aria-live="polite"></div>
+          <div id="at-ports"></div>
+          <label id="at-grade-wrap" hidden><input id="at-grade-accept" type="checkbox">已核对桥隧接续位置和估算坡度，加载副本后会复查。</label>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="离线路线预览；青色为地面，橙色为桥梁" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>青色：地面　橙色：桥梁 +1 层　紫色：隧道 -1 层。红色站点关联未通过的区间；确认部分生成后，这些失败区间仍留空、不补连。蓝图生成到新测试存档；“导出预览方案”仅保存 JSON 报告。此图无地形底图，不能代替游戏内净空和坡度检查。</p>
           <div class="button-row"><button id="at-zoom-in" data-icon="zoomIn">放大</button><button id="at-zoom-out" data-icon="zoomOut">缩小</button><button id="at-fit" data-icon="fit">全线</button>
@@ -644,7 +655,7 @@
           <span class="phase-badge safe">只读分析</span>
         </div>
           <article class="panel"><p id="analytics-source"></p>
-          <div class="job-links"><button id="analytics-read" data-icon="read">读取存档概览</button><button data-jump="accounting">运营排行 · TSV</button><button data-jump="history">对比两份导出</button><button data-jump="demand">调整出行需求</button><button data-jump="exports">核对时刻表 JSON</button></div></article>
+          <div class="job-links"><button id="analytics-read" data-icon="read">读取存档概览</button><button data-jump="deadlock">死锁排查</button><button data-jump="accounting">运营排行 · TSV</button><button data-jump="history">对比两份导出</button><button data-jump="demand">调整出行需求</button><button data-jump="exports">核对时刻表 JSON</button></div></article>
           <div class="metric-grid" id="analytics-kpi"><div class="placeholder">逐表运营明细需要游戏导出的时刻表数据。请展开“总览与体检 › 需要时刻表数据？先在游戏内导出”，按步骤生成并选择文件，再核对存档与游戏导出。班距估算可直接在总览查看，无需导出。</div></div>
         <article class="panel" id="analytics-panel" hidden>
           <div class="panel-heading">
@@ -913,6 +924,7 @@
           <div class="ttd-layout">
             <div class="ttd-form">
               <label>线路<select id="ttd-line" aria-label="线路"><option value="">先点“重新直读线路（免 JSON）”</option></select></label>
+              <div id="ttd-cycle-check" class="ws-notice" hidden></div>
               <label>运行方向
                 <select id="ttd-dir">
                   <option value="round" selected>去程模板 + 对称返程（估算）</option>
@@ -1396,6 +1408,8 @@
   <script src="/tilecache.js"></script>
   <script src="/autotrack.js"></script>
   <script src="/workspace.js"></script>
+  <script src="/deadlock.js"></script>
+  <script src="/operations.js"></script>
   <script src="/linestyle.js"></script>
   <script src="/tagtree.js"></script>
   <script src="/demand.js"></script>
