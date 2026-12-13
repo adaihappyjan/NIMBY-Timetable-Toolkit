@@ -56,6 +56,10 @@
 .map-list-tools input[type=search],.map-list-tools select {padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);}
 .map-list-tools>label.map-toggle {flex-direction:row;align-items:center;padding-bottom:10px;}
 .map-selection-note,#map-selection-summary {font-size:12px;color:var(--muted);}
+.map-selection-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);}
+.map-selection-actions[hidden] {display:none;}
+.map-selection-actions .map-toggle {display:flex;align-items:center;gap:6px;}
+.map-selection-actions button:enabled + span {color:var(--aqua);}
 .map-list-tools input:focus-visible,.map-list-tools select:focus-visible {outline:2px solid var(--aqua);outline-offset:2px;}
 .map-branch-controls {margin:14px 0;padding:12px 16px;border:1px solid var(--line);border-radius:10px;font-size:13px;}
 .map-branch-controls summary {cursor:pointer;font-weight:600;}

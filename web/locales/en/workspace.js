@@ -385,8 +385,8 @@
     $('#ws-source').hidden=$('#ws-load').hidden=!needs;
     $('.ws-intro h2').textContent=$$('[data-ws-tab]').find(b=>b.dataset.wsTab===tab).textContent;
     if(['tasks','accounting','diagnostic'].includes(tab))files();
-    if(needs&&!W.catalog&&!state.taskActive&&$('#save-select').value)$('#ws-load').click();
-    if(tab==='demand'&&!state.taskActive&&$('#dc-controls').hidden&&$('#save-select').value)$('#dc-save').click();
+    if(needs&&!W.catalog&&window.canAutoRead('workspace/catalog'))$('#ws-load').click();
+    if(tab==='demand'&&$('#dc-controls').hidden&&window.canAutoRead('workspace/demand'))$('#dc-save').click();
     if(tab==='audit'&&!$('#export-select').value)$('#ws-pairs').innerHTML=exportHelp;
   };
   $$('[data-ws-tab]').forEach(b=>b.onclick=()=>window.openWorkspaceTool(b.dataset.wsTab));

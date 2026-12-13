@@ -391,7 +391,9 @@
       for(const change of leg.preview?.routing?.approach_adjustments||[]){
         const note=document.createElement('p');note.className='at-approach';
         const name=change.endpoint===0?leg.from_name:leg.to_name;
-        note.textContent=`${name} · Connected track selected to avoid a reversal. Map snap distance ${change.old_snap_m} → ${change.snap_m} m.`;
+        note.textContent=change.reason==='parallel'
+          ?`${name} · Using a parallel track to avoid a dead end or a reversal. Map snap distance ${change.old_snap_m} → ${change.snap_m} m.`
+          :`${name} · Connected track selected to avoid a reversal. Map snap distance ${change.old_snap_m} → ${change.snap_m} m.`;
         if(Number.isFinite(change.blueprint_gap_m))note.textContent+=` Approximate distance from station to blueprint endpoint ${change.blueprint_gap_m} m. Check the connection point in game.`;
         row.append(note);
       }
@@ -603,11 +605,11 @@
     if(waiting)clearTimeout(waiting);
     $('#at-save-name').textContent=$('#save-select').value.split(/[\\/]/).pop()||"Not selected";
     if(!catalog||catalog.save!==$('#save-select').value){
-      if(state.taskActive){
+      if(state.taskActive&&!state.readAttempts?.has('autotrack/catalog')){
         $('#at-catalog-state').textContent="Will load after the current task finishes…";
         waiting=setTimeout(()=>{if($('#view-autotrack').classList.contains('active'))window.openAutotrack();},400);return;
       }
-      readCatalog();
+      if(window.canAutoRead?.('autotrack/catalog')??true)readCatalog();
     }
     updateMode();
     await tutorialReady;if(!tutorialSeen){lesson=0;showLesson();}

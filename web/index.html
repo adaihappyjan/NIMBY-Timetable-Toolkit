@@ -187,7 +187,7 @@
           <button id="at-conflict" data-icon="warning" disabled>定位下一处冲突</button></div>
           <small>红色虚线为冲突，黄色虚线为疑似重复铺设。点击任意线段查看坐标并定位到编辑框。</small>
           <ul id="at-warnings"></ul>
-          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">已核对为避开折返而调整的端点位置。</label>
+          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">已核对自动调整的端点和接轨位置。</label>
           <label id="at-overlap-wrap" hidden><input id="at-overlap-accept" type="checkbox">已核对黄色虚线，我确认要沿既有轨道分层铺设。</label>
           <label id="at-partial-wrap" hidden><input id="at-partial-accept" type="checkbox">仅生成通过区间，跳过未通过区间；我知道缺口需要在游戏内手动处理，不会自动补连。</label>
           <label><input id="at-accept" type="checkbox">我会先保存游戏进度，在新副本内暂停检查，不覆盖正式存档。</label>
@@ -707,6 +707,11 @@
             <label class="map-toggle"><input id="map-only-selected" type="checkbox">只看已选</label>
             <p id="map-selection-summary" role="status">尚未载入线路</p>
           </div>
+          <div class="map-selection-actions" id="map-selection-actions" hidden>
+            <label class="map-toggle"><input id="map-auto-draw" type="checkbox" checked>勾选后自动重绘</label>
+            <button id="map-apply-selection" type="button" class="text-button mini" data-icon="map" disabled>更新线路图</button>
+            <span id="map-draw-hint" role="status"></span>
+          </div>
           <p class="map-selection-note">标签限定绘图和导出范围，清除筛选可恢复范围外的勾选。文字搜索和“只看已选”仅过滤列表。</p>
           <div id="map-line-list" class="map-line-grid"><div class="placeholder">选择存档后点“从存档绘图”。也可读取游戏导出的 Timetable Export JSON。</div></div>
           <details class="map-branch-controls">
@@ -736,6 +741,7 @@
               <label class="map-toggle" id="map-metro-theme-wrap" hidden>线网图版式<select id="map-metro-theme"><option value="metro">都市地铁 · 圆角 / 站名沿线</option><option value="atlas">铁路总览 · 紧凑 / 小站点</option></select><select id="map-metro-orientation" aria-label="线网图方向"><option value="h">横向海报</option><option value="v">纵向总览</option><option value="geo">保持大致地理方向</option></select></label>
               <label class="map-toggle" id="map-transfer-wrap" hidden>换乘站图标<select id="map-transfer-style"><option value="circle">大圆</option><option value="capsule">胶囊形（圆角长条）</option></select></label>
               <label class="map-toggle" id="map-layout-wrap" hidden>布局<select id="map-metro-layout"><option value="regular">常规线网</option><option value="grid">网格布局（水平 / 垂直）</option></select></label>
+              <label class="map-toggle" id="map-express-wrap" hidden><input id="map-parallel-express" type="checkbox" checked>跳站快车并排绘制（按停站和站位推断）</label>
               <label class="map-toggle" id="map-merge-wrap" hidden><input id="map-merge-branches" type="checkbox" checked>合并同线路分支（自动识别及手动分组）</label>
               <label class="map-toggle" id="map-orient-wrap" hidden>方向
                 <select id="map-orient">

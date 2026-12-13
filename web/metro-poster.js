@@ -1,9 +1,91 @@
 /* Corridor-level schematic layout. No station names are replaced by an index. */
+// A non-stop hop and an all-stops service can describe the same corridor.
+// Match one continuous, nearly straight stop sequence of a different service.
+// Do not infer a local service from a path assembled out of unrelated lines.
+function metroExpressLayout(graph,lines,raw) {
+  const key=(a,b)=>JSON.stringify(a<b?[a,b]:[b,a]);
+  const edges=new Map(graph.edges.map(e=>[key(e.a,e.b),e]));
+  const candidates=new Map(),ambiguous=new Set();
+  const fits=ids=>{
+    const a=raw[ids[0]],b=raw[ids.at(-1)],dx=b.x-a.x,dy=b.y-a.y;
+    const len=Math.hypot(dx,dy);
+    if(!len)return false;
+    let previous=0,distance=0;
+    const step=len/(ids.length-1);
+    for(let i=1;i<ids.length;i++){
+      const p=raw[ids[i]],q=raw[ids[i-1]];
+      const along=((p.x-a.x)*dx+(p.y-a.y)*dy)/len;
+      const off=Math.abs((p.x-a.x)*dy-(p.y-a.y)*dx)/len;
+      if(along-previous<step*0.08||off>Math.min(len*0.14,step*0.48))return false;
+      previous=along;
+      distance+=Math.hypot(p.x-q.x,p.y-q.y);
+    }
+    return distance<=len*1.08;
+  };
+  const neighbours=new Map();
+  for(const e of graph.edges)for(const [a,b] of [[e.a,e.b],[e.b,e.a]]){
+    if(!neighbours.has(a))neighbours.set(a,new Map());
+    neighbours.get(a).set(b,e);
+  }
+  lines.forEach((service,line)=>{
+    for(const stops of service.routes||[service.stops]){
+      const ids=[];
+      for(const value of stops){
+        const id=String(value);
+        if(!graph.nodes.has(id)){ids.length=0;continue;}
+        if(ids.at(-1)===id)continue;
+        const links=neighbours.get(id);
+        if(links?.size>1)for(let j=ids.length-2;j>=Math.max(0,ids.length-16);j--){
+          const edge=links.get(ids[j]);
+          if(!edge||edge.lines.has(line)||ambiguous.has(edge))continue;
+          const seq=ids.slice(j).concat(id);
+          if(edge.a!==seq[0])seq.reverse();
+          if(!fits(seq))continue;
+          const prior=candidates.get(edge);
+          // Nested patterns are fine. Distinct parallel local branches are ambiguous.
+          if(prior){
+            const [short,long]=prior.length<=seq.length?[prior,seq]:[seq,prior];
+            if(!short.every(stop=>long.includes(stop))){
+              candidates.delete(edge);ambiguous.add(edge);continue;
+            }
+            if(long===prior)continue;
+          }
+          candidates.set(edge,seq);
+        }
+        ids.push(id);
+      }
+    }
+  });
+  if(!candidates.size)return graph;
+  // Resolve nested skips before adding each passing colour. Never add a
+  // service to a station's actual stop set or to its source timetable.
+  const projected=new Map(),pinned=new Set();
+  for(const e of graph.edges)projected.set(e,{...e,lines:new Set(e.lines),passing:new Map()});
+  const length=e=>Math.hypot(raw[e.a].x-raw[e.b].x,raw[e.a].y-raw[e.b].y);
+  const ordered=[...candidates].sort(([a],[b])=>length(b)-length(a));
+  for(const [edge,ids] of ordered){
+    const pieces=ids.slice(1).map((id,i)=>edges.get(key(ids[i],id)));
+    if(pieces.some(e=>!projected.has(e))||!projected.has(edge))continue;
+    const source=projected.get(edge);
+    const via=ids.slice(1,-1);
+    if([...source.lines].some(line=>via.some(id=>graph.nodes.get(id).lines.has(line))||
+      pieces.some(piece=>projected.get(piece).lines.has(line))))continue;
+    for(const piece of pieces){
+      const target=projected.get(piece);
+      for(const line of source.lines){
+        target.lines.add(line);target.passing.set(line,source.passing.get(line)||edge);
+      }
+    }
+    pinned.add(edge.a);pinned.add(edge.b);
+    projected.delete(edge);
+  }
+  return {...graph,edges:[...projected.values()],pinned};
+}
 function metroChains(graph, raw) {
   const adj=new Map([...graph.nodes.keys()].map(id=>[id,[]]));
   graph.edges.forEach((e,i)=>{adj.get(e.a).push({id:e.b,edge:i});adj.get(e.b).push({id:e.a,edge:i});});
-  const signature=e=>[...e.lines].sort().join(',');
-  const junction=id=>{const a=adj.get(id);return a.length!==2||signature(graph.edges[a[0].edge])!==signature(graph.edges[a[1].edge]);};
+  const signature=e=>[...e.lines].sort().join(',')+'|'+[...(e.passing?.keys()||[])].sort().join(',');
+  const junction=id=>{const a=adj.get(id);return a.length!==2||graph.pinned?.has(id)||signature(graph.edges[a[0].edge])!==signature(graph.edges[a[1].edge]);};
   const seen=new Set(), chains=[];
   function walk(start,first) {
     const ids=[start], edges=[];let step=first;
@@ -12,7 +94,10 @@ function metroChains(graph, raw) {
       if(step.id===start||junction(step.id))break;
       step=adj.get(step.id).find(x=>!seen.has(x.edge));
     }
-    if(edges.length)chains.push({ids,lines:[...graph.edges[edges[0]].lines].sort((a,b)=>a-b)});
+    if(edges.length){
+      const edge=graph.edges[edges[0]];
+      chains.push({ids,lines:[...edge.lines].sort((a,b)=>a-b),passing:edge.passing});
+    }
   }
   [...adj.keys()].sort().filter(junction).forEach(id=>adj.get(id).forEach(e=>walk(id,e)));
   [...adj.keys()].sort().forEach(id=>adj.get(id).forEach(e=>walk(id,e)));
@@ -177,6 +262,66 @@ function metroOffset(points,offset) {
     return {x:p.x+n.x*offset/div,y:p.y+n.y*offset/div};
   });
 }
+// A transfer, bend anchor or grid cell can split one non-stop hop into
+// multiple pieces. Offset the whole run once, joining only at real stops.
+function metroPassingRoutes(express,positions,style,laneSpan,grid) {
+  const result=[];
+  for(const [edge,legs] of express){
+    const ports=new Map();
+    for(const leg of legs)for(const id of [leg.ids[0],leg.ids.at(-1)]){
+      if(!ports.has(id))ports.set(id,[]);
+      ports.get(id).push(leg);
+    }
+    const points=[],ids=[],seen=new Set();
+    let id=edge.a,clearance=style.radius,width=style.line,pitch=style.line+2.5;
+    while(id!==edge.b){
+      const leg=ports.get(id)?.find(l=>!seen.has(l));
+      if(!leg)break;
+      seen.add(leg);
+      const forward=leg.ids[0]===id;
+      const seq=forward?leg.ids:leg.ids.slice().reverse();
+      const coords=forward?leg.points:leg.points.slice().reverse();
+      for(const p of coords)if(!points.length||p.x!==points.at(-1).x||p.y!==points.at(-1).y)points.push(p);
+      for(const key of seq){
+        if(key!==ids.at(-1))ids.push(key);
+        if(key!==edge.a&&key!==edge.b)clearance=Math.max(clearance,positions[key].r);
+      }
+      pitch=Math.min(pitch,leg.pitch);
+      width=Math.min(width,leg.width);
+      clearance=Math.max(clearance,leg.localHalfWidth);
+      id=seq.at(-1);
+    }
+    if(id!==edge.b||points.length<2){
+      // Keep the original link if a degenerate route cannot be followed.
+      for(const line of edge.lines)result.push({points:[positions[edge.a],positions[edge.b]],line,ids:[edge.a,edge.b],width});
+      continue;
+    }
+    // Keep the local centred, with expresses below (vertical: right),
+    // independent of station IDs and direction of travel.
+    const dx=points.at(-1).x-points[0].x,dy=points.at(-1).y-points[0].y;
+    const side=(Math.abs(dx)>=Math.abs(dy)?Math.sign(dx):-Math.sign(dy))||1;
+    for(const line of edge.lines){
+      let lane=0;
+      while(legs.some(leg=>leg.used.has(lane)))lane++;
+      for(const leg of legs)leg.used.add(lane);
+      const offset=(clearance+width/2+3+Math.min(laneSpan,lane*pitch))*side;
+      const track=metroOffset(points,offset);
+      for(const end of [0,1]){
+        if(end)track.reverse();
+        const a=track[0],b=track[1],p=end?points.at(-1):points[0];
+        if(!grid){
+          const length=Math.hypot(b.x-a.x,b.y-a.y);
+          const run=Math.min(length*0.28,Math.abs(offset)*1.6,Math.hypot(dx,dy)*0.5/(ids.length-1));
+          if(length)track[0]={x:a.x+(b.x-a.x)*run/length,y:a.y+(b.y-a.y)*run/length};
+        }
+        track.unshift(p);
+        if(end)track.reverse();
+      }
+      result.push({points:track,line,ids,width});
+    }
+  }
+  return result;
+}
 function metroSampleAt(samples,fraction) {
   const lengths=samples.slice(1).map((p,i)=>Math.hypot(p.x-samples[i].x,p.y-samples[i].y));
   let remaining=lengths.reduce((a,b)=>a+b,0)*fraction;
@@ -217,6 +362,18 @@ function metroRouteParts(parts,positions,gap,gridStep=0) {
         for(const x of [Math.min(a.x,b.x)-distance,Math.max(a.x,b.x)+distance])candidates.push([a,{x,y:a.y},{x,y:b.y},b]);
         for(const y of [Math.min(a.y,b.y)-distance,Math.max(a.y,b.y)+distance])candidates.push([a,{x:a.x,y},{x:b.x,y},b]);
       }
+      // Both corners of a diagonal step can belong to other services.
+      // Approach the station from inside the cell to avoid drawing over them.
+      if(Math.abs(Math.abs(dx)-gridStep)<1e-5&&Math.abs(Math.abs(dy)-gridStep)<1e-5){
+        const inset=Math.min(0.18,12/gridStep);
+        for(const t of [inset,1-inset]){
+          candidates.push([a,{x:a.x+dx*t,y:a.y},{x:a.x+dx*t,y:b.y},b],
+            [a,{x:a.x,y:a.y+dy*t},{x:b.x,y:a.y+dy*t},b]);
+        }
+        const x=a.x+dx*inset,y=b.y-dy*inset,u=b.x-dx*inset,v=a.y+dy*inset;
+        candidates.push([a,{x,y:a.y},{x,y},{x:b.x,y},b],
+          [a,{x:a.x,y:v},{x:u,y:v},{x:u,y:b.y},b]);
+      }
       return candidates.map(clean);
     }
     const residual=Math.min(Math.abs(dx),Math.abs(dy),Math.abs(Math.abs(dx)-Math.abs(dy))/Math.SQRT2);
@@ -240,7 +397,14 @@ function metroRouteParts(parts,positions,gap,gridStep=0) {
     const points=choices[port.index][selected[port.index]],a=port.end?points.at(-1):points[0],b=port.end?points.at(-2):points[1];
     const len=Math.hypot(b.x-a.x,b.y-a.y)||1;return {x:(b.x-a.x)/len,y:(b.y-a.y)/len};
   };
-  const gridCells=new Map();
+  const gridCells=new Map(),occupiedDirections=new Map();
+  const arm=(a,b)=>[Math.round(a.x/gridStep),Math.round(a.y/gridStep),Math.sign(b.x-a.x),Math.sign(b.y-a.y)].join(',');
+  if(gridStep)for(const part of parts){
+    const a=positions[part.ids[0]],b=positions[part.ids.at(-1)];
+    if((a.x===b.x||a.y===b.y)&&Math.abs(Math.hypot(a.x-b.x,a.y-b.y)-gridStep)<1e-5){
+      occupiedDirections.set(arm(a,b),part);occupiedDirections.set(arm(b,a),part);
+    }
+  }
   if(gridStep)for(const [id,p] of Object.entries(positions)){
     gridCells.set(Math.round(p.x/gridStep)*1000003+Math.round(p.y/gridStep),id);
   }
@@ -248,8 +412,14 @@ function metroRouteParts(parts,positions,gap,gridStep=0) {
     let value=(pts.length-2)*0.08;
     if(gridStep){
       value+=(pts.slice(1).reduce((s,p,i)=>s+Math.hypot(p.x-pts[i].x,p.y-pts[i].y),0)/gridStep)*0.03;
+      for(const [a,b] of [[pts[0],pts[1]],[pts.at(-1),pts.at(-2)]]){
+        const other=occupiedDirections.get(arm(a,b));
+        if(other&&other!==parts[index])value+=20*Math.min(1,Math.hypot(b.x-a.x,b.y-a.y)/gridStep);
+      }
       for(let i=1;i<pts.length;i++){
-        const a=pts[i-1],b=pts[i],x=Math.round(a.x/gridStep),y=Math.round(a.y/gridStep);
+        const a=pts[i-1],b=pts[i];
+        if([a.x,a.y,b.x,b.y].some(v=>Math.abs(v/gridStep-Math.round(v/gridStep))>1e-5))continue;
+        const x=Math.round(a.x/gridStep),y=Math.round(a.y/gridStep);
         const dx=Math.round(b.x/gridStep)-x,dy=Math.round(b.y/gridStep)-y;
         for(let j=1;j<=Math.abs(dx)+Math.abs(dy);j++){
           const id=gridCells.get((x+j*Math.sign(dx))*1000003+y+j*Math.sign(dy));
@@ -294,10 +464,27 @@ function metroGridLayout(graph,raw,gap) {
     const samples=metroRounded(metroSegment(base.anchors[c.ids[0]],base.anchors[c.ids.at(-1)]),0).samples;
     c.ids.forEach((id,i)=>{if(!initial[id])initial[id]=metroSampleAt(samples,i/(c.ids.length-1));});
   });
+  // A pair of parallel rows can round into the very same cells when the
+  // network centre falls between them. Choose the grid origin before
+  // displacing individual stops, keeping the two rows aligned as a unit.
   const step=gap,occupied=new Set(),anchors={};
+  let bestCost=Infinity,originX=0,originY=0;
+  const coords=Object.values(initial);
+  for(const ox of [0,0.25,0.5,0.75])for(const oy of [0,0.25,0.5,0.75]){
+    const cells=new Set();
+    let cost=0;
+    for(const p of coords){
+      const x=p.x/step-ox,y=p.y/step-oy,ix=Math.round(x),iy=Math.round(y);
+      const cell=ix+','+iy;
+      if(cells.has(cell))cost+=4;
+      cells.add(cell);
+      cost+=(x-ix)**2+(y-iy)**2;
+    }
+    if(cost<bestCost){bestCost=cost;originX=ox*step;originY=oy*step;}
+  }
   const ids=[...graph.nodes.keys()].sort((a,b)=>graph.nodes.get(b).lines.size-graph.nodes.get(a).lines.size||a.localeCompare(b));
   ids.forEach(id=>{
-    const p=initial[id],x=Math.round(p.x/step),y=Math.round(p.y/step);
+    const p={x:initial[id].x-originX,y:initial[id].y-originY},x=Math.round(p.x/step),y=Math.round(p.y/step);
     let best=null;
     for(let ring=0;!best;ring++){
       const options=[];
@@ -309,7 +496,7 @@ function metroGridLayout(graph,raw,gap) {
     }
     occupied.add(`${best.x},${best.y}`);anchors[id]={x:best.x*step,y:best.y*step};
   });
-  return {anchors,parts:graph.edges.map(e=>({ids:[e.a,e.b],lines:[...e.lines].sort((a,b)=>a-b)})),gridStep:step};
+  return {anchors,parts:graph.edges.map(e=>({ids:[e.a,e.b],lines:[...e.lines].sort((a,b)=>a-b),passing:e.passing})),gridStep:step};
 }
 // Separate geometrically coincident corridors without changing the graph.
 // A corridor may include several bend anchors. Move those anchors together;
@@ -721,7 +908,8 @@ function drawMetroDiagram(lines,stations) {
     radius:(theme==='atlas'?3:4.2)*o.dotScale,gap:Math.max(42,o.gap)*(theme==='atlas'?0.84:1)};
   const ids=[...graph.nodes.keys()].sort(),meanLat=ids.reduce((s,id)=>s+graph.nodes.get(id).lat,0)/ids.length,k=Math.cos(meanLat*Math.PI/180);
   const raw={};ids.forEach(id=>{const n=graph.nodes.get(id);raw[id]={x:n.lon*k,y:-n.lat};});
-  const layout=grid?metroGridLayout(graph,raw,style.gap):metroCorridorLayout(graph,raw,style.gap);
+  const drawing=$('#map-parallel-express')?.checked===false?graph:metroExpressLayout(graph,lines,raw);
+  const layout=grid?metroGridLayout(drawing,raw,style.gap):metroCorridorLayout(drawing,raw,style.gap);
   const laneSigns=metroLaneSigns(layout.parts);
   const connected=new Set(layout.parts.flatMap(c=>c.ids));
   const isolated=ids.filter(id=>!connected.has(id));
@@ -744,7 +932,7 @@ function drawMetroDiagram(lines,stations) {
   let positions,paths,placement,expansion;
   for(const factor of factors){
     expansion=factor;positions={};paths=[];
-    const routes=[];
+    const routes=[],express=new Map();
     // Many services may share a single corridor. Narrow their strokes
     // before the bundle can swallow adjacent stations. Retain every ID.
     const laneSpan=Math.max(style.line*3,Math.min(42,style.gap*expansion*0.3));
@@ -753,21 +941,30 @@ function drawMetroDiagram(lines,stations) {
     layout.parts.forEach((c,partIndex)=>{
       const points=routedParts[partIndex];
       const central=metroRounded(points,grid?0:style.gap*0.4);
+      const local=c.passing?.size?c.lines.filter(l=>!c.passing.has(l)):c.lines;
       const pitch=Math.min(style.line+2.5,laneSpan/Math.max(1,c.lines.length-1));
       const width=Math.min(style.line,pitch*0.95);
       c.ids.forEach((id,i)=>{
         const point=metroSampleAt(central.samples,i/(c.ids.length-1));
-        const radius=graph.nodes.get(id).lines.size>1?Math.max(style.radius*1.85,(c.lines.length-1)*pitch/2+style.radius):style.radius;
+        const radius=graph.nodes.get(id).lines.size>1?Math.max(style.radius*1.85,(local.length-1)*pitch/2+style.radius):style.radius;
         if(!positions[id]||!layout.anchors[id])positions[id]={...point,r:radius};
         else {positions[id].r=Math.max(positions[id].r,radius);}
         const score=c.lines.length*10000+c.ids.length;
         if(!positions[id].axisScore||score>positions[id].axisScore)Object.assign(positions[id],{tx:point.tx,ty:point.ty,axisScore:score});
       });
-      c.lines.forEach((line,lane)=>{
-        const offset=(lane-(c.lines.length-1)/2)*pitch*laneSigns[partIndex];
+      local.forEach((line,lane)=>{
+        const offset=(lane-(local.length-1)/2)*pitch*laneSigns[partIndex];
         routes.push({points:metroOffset(points,offset),line,ids:c.ids,width});
       });
+      if(c.passing?.size){
+        const leg={points,ids:c.ids,width,pitch,localHalfWidth:style.radius+(local.length-1)*pitch/2,used:new Set()};
+        for(const edge of new Set(c.passing.values())){
+          if(!express.has(edge))express.set(edge,[]);
+          express.get(edge).push(leg);
+        }
+      }
     });
+    for(const route of metroPassingRoutes(express,positions,style,laneSpan,grid))routes.push(route);
     paths=grid?routes.map(r=>({...metroRounded(r.points,0),line:r.line,width:r.width})):metroJoinCorridors(routes,positions,graph,style);
     const last=factor===factors.at(-1);
     placement=metroPlaceLabels(positions,paths,style,plan,last);
@@ -815,5 +1012,5 @@ function drawMetroDiagram(lines,stations) {
   canvas.innerHTML='';canvas.appendChild(svg);state.mapSvg=svg;
   const absolute=Object.fromEntries(Object.entries(positions).map(([id,p])=>[id,{x:p.x+dx,y:p.y+dy}]));
   state.metroLayout={coordinate_space:'display-only',theme,layout:grid?'grid':'regular',merge_branches:mergeBranches,display_lines:lines.map(l=>({name:l.name,source_ids:l.source_ids,group_method:l.group_method})),grid_step:grid?layout.gridStep*expansion:null,grid_origin:grid?{x:dx,y:dy}:null,transfer_style:transferStyle,orientation,rotated:rotate,width:W,height:H,positions:absolute,
-    label_count:placement.labels.length,label_conflicts:placement.unplaced.length,label_halos:placement.halos,label_leaders:placement.leaderCount,expansion,missing_references:graph.missing};
+    express_hops:graph.edges.length-drawing.edges.length,label_count:placement.labels.length,label_conflicts:placement.unplaced.length,label_halos:placement.halos,label_leaders:placement.leaderCount,expansion,missing_references:graph.missing};
 }

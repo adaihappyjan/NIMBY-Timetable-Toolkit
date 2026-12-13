@@ -2,6 +2,15 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.5.3](docs/RELEASE_2.5.3.txt)
+
+- 自动铺轨检查站场平行股道，孤立股道不再触发无效的远距离搜索。自动调整的端点需要确认。
+- 线路图支持批量勾选和合并重绘。切回页面保留结果，已取消或失败的读取可手动重试。
+- Routing checks nearby parallel tracks and stops expanding searches from isolated tracks. Review adjusted endpoints before writing.
+- Batch line selections on large maps. Returning to a page keeps results and leaves failed or cancelled reads for manual retry.
+- 地铁线网图按普通线站序安排间距，跳站快车可在旁边连续通过，减少两条线路互相挤弯的情况。可关闭自动判断。
+- Metro maps use local stop spacing and draw express services alongside the local track, reducing unnecessary detours. You can turn this option off.
+
 ## [v2.5.2](docs/RELEASE_2.5.2.txt)
 
 - 线路图可按游戏线路标签和父分类筛选，支持任一或全部匹配。绘图、分组与导出使用同一范围。无名站默认保留站点并隐藏编号。

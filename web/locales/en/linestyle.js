@@ -260,10 +260,13 @@
     } catch (error) { status(error.message,true); }
     finally { if (data === snapshot) counts(); }
   }
+  function tagLibraryOnly(){
+    const version=state.readiness?.save===source.value ? state.readiness.game_version.save_release : state.bootstrap?.files.saves.find(f=>f.path===source.value)?.save_release;
+    return version==='1.19.10';
+  }
   function read() {
     if (!source.value || state.taskActive) return toast("Select a save and wait for the current task to finish.", true);
-    const version=state.readiness?.save===source.value ? state.readiness.game_version.save_release : state.bootstrap?.files.saves.find(f=>f.path===source.value)?.save_release;
-    if(version==='1.19.10'){
+    if(tagLibraryOnly()){
       status("You can manage the game tag library on this version. To assign icons or tags, save a copy in 1.20.4 and read it again.");
       $('#tt-panel').hidden?$('#tt-open').click():$('#tt-read').click();
       return;
@@ -455,7 +458,7 @@
       }
     }
     updateSources();
-    if(!data && source.value && !state.taskActive && $('#ls-save')) read();
+    if(!data && $('#ls-save') && window.canAutoRead(tagLibraryOnly()?'workspace/tag-tree':'workspace/line-style')) read();
   };
   field('new-tag').oninput=()=>{invalidate();counts();window.holdLiveInputs?.();};
   field('eligible').onclick=()=>{

@@ -105,7 +105,7 @@ def decode_request(request,*,timeout=90):
     return json.loads(proc.stdout)
 
 
-def network_route(path,endpoints,rail_type='auto',progress=None):
+def network_route(path,endpoints,rail_type='auto',progress=None,via_sides=()):
     """Explore railway-bearing tile borders, then verify the actual track graph.
 
     Coarse tile adjacency is only a read hint: neither geometric crossings nor
@@ -152,7 +152,7 @@ def network_route(path,endpoints,rail_type='auto',progress=None):
         graph_attempts+=1
         next_graph_at=len(visited)+max(256,len(visited)//2)
         try:
-            data,info=choose_route(features,*endpoints,rail_type)
+            data,info=choose_route(features,*endpoints,rail_type,visited,via_sides)
             check_inputs()
             info.update(map_path=str(path),map_size=before.st_size,map_mtime_ns=before.st_mtime_ns,
                         tiles=tiles,bytes_read=bytes_read,searched_tiles=len(visited),decode_batches=batches,
@@ -409,7 +409,167 @@ def station_approach(nodes,adj,order,props,i,target,scale):
     return gap,order[:i+2]+path,props[:i+1]+links,q
 
 
-def route_graph(features,start,end,rail_type='auto'):
+class IsolatedEndpoint(ValueError):
+    """No eligible track on one side can reach an unread tile."""
+
+
+def touches_unread(point, coverage):
+    # Allow for the widest seam correction, including diagonal tile corners.
+    x,y=point
+    for i in range(int((x-8)//4096),int((x+8)//4096)+1):
+        for j in range(int((y-8)//4096),int((y+8)//4096)+1):
+            if isinstance(coverage,set):
+                if (i,j) not in coverage:return True
+            elif not (coverage[0]<=i<=coverage[2] and coverage[1]<=j<=coverage[3]):
+                return True
+    return False
+
+
+def through_track(nodes,edges,options,choice,scale):
+    """A replacement siding may end in a buffer stop past the platform.
+
+    Prefer a parallel main track only if it shares a real, nearby turnout
+    with that siding. Never search other lines just because they run nearby.
+    """
+    _,idx,_,q=choice
+    u,v,props=edges[idx]
+    if props.get('service')!='siding' or props.get('brunnel') or props.get('layer'):return choice
+    def vector(i,j):
+        p,r=nodes[i][0],nodes[j][0]
+        return tuple((r[d]-p[d])/math.dist(p,r) for d in (0,1))
+    axis=vector(u,v)
+    mains=[]
+    for alt in options:
+        a,b,other=edges[alt[1]]
+        if other.get('service') or other.get('brunnel') or other.get('layer') or other['subclass']!=props['subclass']:continue
+        if not 0<alt[2]<1 or abs(sum(x*y for x,y in zip(axis,vector(a,b))))<0.98:continue
+        if math.dist(q,alt[3])*scale>150:continue
+        mains.append(alt)
+    if not mains:return choice
+    # Only traverse local, ground-level edges. Check distance along both
+    # branches to the same switch, not just component membership.
+    links=defaultdict(list)
+    for a,b,p in edges:
+        if p['subclass']!=props['subclass'] or p.get('layer') or p.get('brunnel') or p.get('service') not in (None,'','siding'):continue
+        if min(math.dist(q,nodes[i][0]) for i in (a,b))*scale>1500:continue
+        length=math.dist(nodes[a][0],nodes[b][0])*scale
+        links[a].append((b,length,bool(p.get('service'))))
+        links[b].append((a,length,bool(p.get('service'))))
+    def reach(candidate,siding):
+        a,b,_=edges[candidate[1]]
+        queue=[(math.dist(nodes[i][0],candidate[3])*scale,i) for i in (a,b)]
+        heapq.heapify(queue)
+        reached=set()
+        while queue:
+            length,node=heapq.heappop(queue)
+            if length>1500:break
+            if node in reached:continue
+            reached.add(node)
+            for nxt,d,side in links[node]:
+                if side==siding and nxt not in reached:heapq.heappush(queue,(length+d,nxt))
+        return reached
+    switches={i for i in reach(choice,True) if sum(not side for _,_,side in links[i])>=2}
+    if not switches:return choice
+    match=None
+    for m in mains:
+        if not switches.intersection(reach(m,False)):continue
+        if match is not None:return choice
+        match=m
+    return match or choice
+
+
+def station_projections(nodes,edges,points,scale,coverage,via_sides):
+    """Try nearby parallel platforms only when the nearest track is isolated.
+
+    Keep snaps separate from topology. No edges are added between tracks.
+    A track reaching unread tiles may be part of a longer detour.
+    """
+    nearby=[[],[]]
+    nearest=[None,None]
+    parent=list(range(len(nodes)))
+    def root(i):
+        while parent[i]!=i:
+            parent[i]=parent[parent[i]]
+            i=parent[i]
+        return i
+    for idx,(u,v,_) in enumerate(edges):
+        if coverage is not None:
+            parent[root(u)]=root(v)
+        for side,p in enumerate(points):
+            t,q=projection(p,nodes[u][0],nodes[v][0])
+            choice=(math.dist(p,q)*scale,idx,t,q)
+            if nearest[side] is None or choice<nearest[side]:nearest[side]=choice
+            if coverage is not None and choice[0]<=150:nearby[side].append(choice)
+    def component(choice):return root(edges[choice[1]][0])
+    if coverage is None or max(c[0] for c in nearest)>500:
+        return nearest,{}
+    def select(chosen):
+        # An intermediate stop needs a usable approach from both directions.
+        # Only leave a connected siding at a via, never at a requested terminus.
+        for side in via_sides:
+            if chosen[side][0]<=60:
+                chosen[side]=through_track(nodes,edges,nearby[side],chosen[side],scale)
+        return chosen,{side:round(c[0],1) for side,c in enumerate(nearest) if c!=chosen[side]}
+    if component(nearest[0])==component(nearest[1]):
+        return select(nearest.copy())
+    relevant={component(c) for options in nearby+[nearest] for c in options}
+    open_tracks=set()
+    bounds={k:[math.inf,math.inf,-math.inf,-math.inf] for k in relevant}
+    for i,(point,_,_) in enumerate(nodes):
+        k=root(i)
+        if k not in relevant or k in open_tracks:continue
+        if touches_unread(point,coverage):open_tracks.add(k)
+        box=bounds[k]
+        for d in (0,1):
+            box[d]=min(box[d],point[d])
+            box[d+2]=max(box[d+2],point[d])
+    def heading(choice):
+        a,b,props=edges[choice[1]]
+        if props.get('brunnel') or props.get('layer') or props.get('service') not in (None,'','yard','siding'):
+            return None
+        p,q=nodes[a][0],nodes[b][0]
+        length=math.dist(p,q)
+        return tuple((q[d]-p[d])/length for d in (0,1))
+    def candidates(side):
+        original=nearest[side]
+        key=component(original)
+        options={key:original}
+        axis=heading(original)
+        if key in open_tracks or not axis or math.dist(bounds[key][:2],bounds[key][2:])*scale>5000:return options
+        for c in nearby[side]:
+            k=component(c)
+            if k==key:continue
+            # A yard can span a whole block. Use the wider radius only
+            # between an explicitly marked siding and a parallel main.
+            yard=edges[original[1]][2].get('service') in ('siding','yard')
+            main=not edges[c[1]][2].get('service')
+            wide=yard and main and 0<c[2]<1
+            if c[0]>(80 if wide else 30) or c[0]>original[0]+(35 if wide else 25):continue
+            if edges[c[1]][2]['subclass']!=edges[original[1]][2]['subclass']:continue
+            other=heading(c)
+            if not other or abs(sum(a*b for a,b in zip(axis,other)))<0.96:continue
+            # A longitudinal gap at the end of an alignment is not a
+            # parallel track. Reject projections clamped beyond a rail tip.
+            delta=[(c[3][d]-original[3][d])*scale for d in (0,1)]
+            separation=math.hypot(*delta)
+            if separation<1 or separation>(60 if wide else 30) or abs(sum(a*b for a,b in zip(axis,delta)))>min(3,separation*.3):continue
+            if k not in options or c<options[k]:options[k]=c
+        return options
+    left,right=map(candidates,(0,1))
+    common=sorted((left[k][0]+right[k][0],k) for k in left.keys() & right.keys())
+    if common:
+        if len(common)>1 and common[1][0]-common[0][0]<0.5:
+            raise ValueError('附近有多组距离相近的平行股道，请用准确坐标指定接轨位置')
+        k=common[0][1]
+        return select([left[k],right[k]])
+    closed=[label for label,options in zip(('起点','终点'),(left,right)) if not open_tracks.intersection(options)]
+    if closed:
+        side='、'.join(closed)
+        raise IsolatedEndpoint(f'{side}附近的轨道在已读底图内结束，无法连到另一端。请检查站场侧线、线路类型或将端点移到正线附近。')
+    return nearest,{}
+
+
+def route_graph(features,start,end,rail_type='auto',coverage=None,via_sides=()):
     if rail_type!='auto' and rail_type not in RAIL_TYPES:raise ValueError('未知铁路线路类型')
     nodes=[];buckets=defaultdict(list);edges=[];seen=set();seams=[]
     # Endpoint snapping <= 2 z14 tile units, under 1.2 m even at equator.
@@ -455,12 +615,9 @@ def route_graph(features,start,end,rail_type='auto'):
     edges,structure_joins=stitch_structure_tips(nodes,edges)
     scale=40075016.686/N*math.cos(math.radians((start[1]+end[1])/2))
     splits=defaultdict(list);snap=[];terminals=[]
-    for endpoint in (start,end):
-        p=tile_point(endpoint)
-        choices=[]
-        for idx,(u,v,props) in enumerate(edges):
-            t,q=projection(p,nodes[u][0],nodes[v][0]);choices.append((math.dist(p,q),idx,t,q))
-        distance,idx,t,q=min(choices)
+    points=[tile_point(start),tile_point(end)]
+    projections,relocated=station_projections(nodes,edges,points,scale,coverage,via_sides)
+    for p,(_,idx,t,q) in zip(points,projections):
         # A station/waypoint rounded to decimal degrees may project a fraction
         # of a millimetre beside an existing vertex. Reuse that vertex instead
         # of emitting a tiny extra segment rejected by the blueprint writer.
@@ -566,6 +723,10 @@ def route_graph(features,start,end,rail_type='auto'):
                 structures[-1]['geometry']['coordinates'].append(coords[-1])
             else:structures.append({'type':'Feature','properties':{'kind':'structure','brunnel':brunnel},'geometry':{'type':'LineString','coordinates':[first,coords[-1]]}})
     coords=compact_alignment(coords,structures,scale)
+    for side,old in relocated.items():
+        approaches=[c for c in approaches if c['endpoint']!=side]
+        approaches.append(dict(endpoint=side,reason='parallel',old_snap_m=old,snap_m=snap[side],
+                               coord=coords[0 if side==0 else -1]))
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
                 'tile_seam_joins':seam_joins,'structure_tip_joins':structure_joins+high_joins,
@@ -573,22 +734,24 @@ def route_graph(features,start,end,rail_type='auto'):
                 **({'approach_adjustments':approaches} if approaches else {})}
 
 
-def choose_route(features,start,end,rail_type='auto'):
-    try:return route_graph(features,start,end,rail_type)
+def choose_route(features,start,end,rail_type='auto',coverage=None,via_sides=()):
+    try:return route_graph(features,start,end,rail_type,coverage,via_sides)
     except ValueError as original:
-        if rail_type!='auto' or '没有连续铁路路径' not in str(original):raise
+        if rail_type!='auto' or (not isinstance(original,IsolatedEndpoint) and '没有连续铁路路径' not in str(original)):raise
         # A metro and an adjacent regional line may be closer at opposite ends.
         # Retry a common family, never fabricate a link between those networks.
         candidates=[]
         families=sorted({f.get('properties',{}).get('subclass') for f in features} & RAIL_TYPES)
         if len(families)<2:raise original  # The sole-family graph is identical.
+        unresolved=original
         for kind in families:
             try:
-                data,info=route_graph(features,start,end,kind)
+                data,info=route_graph(features,start,end,kind,coverage,via_sides)
                 score=(max(info['snap_m']),sum(info['snap_m']),info['route_length_m'],kind)
                 candidates.append((score,data,info))
-            except ValueError:continue
-        if not candidates:raise original
+            except ValueError as exc:
+                if '没有连续铁路路径' in str(exc):unresolved=exc
+        if not candidates:raise unresolved
         _,data,info=min(candidates,key=lambda c:c[0])
         info['auto_family_fallback']=True
         return data,info
@@ -614,6 +777,7 @@ def unread_batches(bounds,previous=None):
 
 
 def automatic_route(request,stations,progress=None):
+    via_sides=tuple(i for i,key in enumerate(('from_via','to_via')) if request.get(key) is True)
     endpoints=[]
     for key in ('from','to'):
         ident=request.get(key+'_station')
@@ -643,7 +807,7 @@ def automatic_route(request,stations,progress=None):
         bounds=bounds_for(*endpoints,padding)
         requested_tiles=(bounds[2]-bounds[0]+1)*(bounds[3]-bounds[1]+1)
         if requested_tiles>MAX_SEARCH_TILES:
-            return network_route(p,endpoints,request.get('rail_type','auto'),progress)
+            return network_route(p,endpoints,request.get('rail_type','auto'),progress,via_sides)
         for batch in unread_batches(bounds,previous):
             check_inputs()
             decoded=decode(p,batch,timeout=max(0.001,min(90,deadline-time.monotonic())))
@@ -654,7 +818,7 @@ def automatic_route(request,stations,progress=None):
             features.extend(decoded['features']);tiles+=decoded['tiles'];batches+=1
         previous=bounds
         try:
-            data,info=choose_route(features,*endpoints,request.get('rail_type','auto'))
+            data,info=choose_route(features,*endpoints,request.get('rail_type','auto'),bounds,via_sides)
             check_inputs()
             info.update(map_path=str(p),map_size=before.st_size,map_mtime_ns=before.st_mtime_ns,
                         tiles=tiles,bytes_read=bytes_read,search_padding_m=padding,
@@ -663,4 +827,4 @@ def automatic_route(request,stations,progress=None):
         except ValueError as exc:
             if '没有连续铁路路径' not in str(exc):raise
             last=exc
-    return network_route(p,endpoints,request.get('rail_type','auto'),progress)
+    return network_route(p,endpoints,request.get('rail_type','auto'),progress,via_sides)

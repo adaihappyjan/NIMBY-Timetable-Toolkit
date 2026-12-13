@@ -53,7 +53,7 @@ if(typeof window!=='undefined')(() => {
       // Detect in-place replacement separately from automatic selection. Keep
       // drafts available for review, without allowing a stale write or export.
       if(old&&observed[kind]&&observed[kind]!==stamp){
-        clearExportResults();
+        clearExportResults(kind==='save');
         window.invalidateExportAudit?.();
         window.invalidateStationPreview?.();
         invalidateCleanup();

@@ -76,6 +76,70 @@ test('unnamed stations retain their marker and ID but no placeholder label by de
   assert.ok(c.mapStationHasName(id,'车站 0xabc'));
 });
 
+test('a skip-stop express shares the local alignment regardless of input order and direction',()=>{
+  const s={};
+  for(const [id,x,y] of [['a',0,0],['b',1,0.03],['c',2,0],['d',0,-1],['m',1,-1],['f',2,-1]]){
+    s[id]={name:id,lon:x,lat:y};
+  }
+  for(const grid of [false,true])for(const reversed of [false,true]){
+    const c=harness({'#map-metro-layout':grid?'grid':'regular','#map-metro-orientation':'geo'});
+    const rows=[['10','abc'],['Express','ac'],['12','dmf'],['19','ad'],['8','cf']]
+      .map(([id,seq])=>({id,name:id,stops:Array.from(reversed?seq.split('').reverse():seq)}));
+    if(reversed)rows.reverse();
+    const before=JSON.stringify(rows);
+    c.drawMetroDiagram(rows,s);
+    const {positions:p,express_hops}=c.state.metroLayout;
+    assert.equal(express_hops,1);
+    assert.ok(p.a.x<p.b.x&&p.b.x<p.c.x);
+    for(const [left,mid,right] of [['a','b','c'],['d','m','f']]){
+      for(const id of [left,right])assert.ok(Math.abs(p[mid].y-p[id].y)<0.01);
+    }
+    assert.ok(p.m.y>p.b.y+35);
+    assert.equal(JSON.stringify(rows),before);
+    const items=c.state.mapSvg.children.find(n=>n.tag==='g').children;
+    const marker=id=>items.find(n=>n.attrs['data-station']===id).attrs;
+    assert.equal(marker('a')['data-transfer'],'true');
+    assert.equal(marker('b')['data-transfer'],'false');
+    assert.equal(marker('c')['data-transfer'],'true');
+    const express=items.filter(n=>n.attrs['data-line']==='Express');
+    assert.equal(express.length,1);
+    const d=express[0].attrs.d;
+    const path=d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    const delta=Math.max(...path.filter((_,i)=>i%2===1))-marker('b')['data-y'];
+    assert.ok(delta>marker('b').r+3&&delta<20);
+    if(grid){
+      assert.doesNotMatch(d,/[CQ]/);
+      for(let i=2;i<path.length;i+=2)assert.ok(path[i]===path[i-2]||path[i+1]===path[i-1]);
+    }
+  }
+});
+test('nested express hops stay continuous past a skipped interchange',()=>{
+  const c=harness(),s=Object.fromEntries(Array.from('abcde', (id,lon)=>[id,{name:id,lon,lat:0}]));
+  s.x={name:'x',lon:1,lat:1};
+  const rows=['abcde','ace','ea','bx'].map((seq,i)=>({id:String(i),name:'Route '+i,stops:Array.from(seq)}));
+  c.drawMetroDiagram(rows,s);
+  const items=c.state.mapSvg.children.find(n=>n.tag==='g').children;
+  assert.equal(c.state.metroLayout.express_hops,3);
+  const full=items.filter(n=>n.attrs['data-line']==='2');
+  assert.equal(full.length,1);
+  assert.equal(items.filter(n=>n.attrs['data-line']==='1'&&n.attrs['data-station-join']==='c').length,1);
+  assert.equal(items.find(n=>n.attrs['data-station']==='d').attrs['data-transfer'],'false');
+  const get=c.$;
+  c.$=id=>id==='#map-parallel-express'?{checked:false}:get(id);
+  c.drawMetroDiagram(rows,s);
+  assert.equal(c.state.metroLayout.express_hops,0);
+});
+test('express alignment rejects detours, disjoint services, missing stations and ambiguous branches',()=>{
+  const c=harness();
+  const raw={a:{x:0,y:0},b:{x:1,y:0},c:{x:2,y:0},d:{x:1,y:1},e:{x:1,y:0.01}};
+  const s=Object.fromEntries(Object.entries(raw).map(([id,p])=>[id,{name:id,lon:p.x,lat:p.y}]));
+  for(const routes of [['adc','ac'],['ab','bc','ac'],['ab?c','ac'],['abc','aec','ac'],['abcac']]){
+    const rows=routes.map(seq=>({stops:Array.from(seq)})),g=c.metroTopology(rows,s);
+    const drawing=c.metroExpressLayout(g,rows,raw);
+    assert.equal(drawing.edges.length,g.edges.length);
+    assert.equal(drawing.edges.some(e=>e.passing?.size),false);
+  }
+});
 test('independent corridors sharing a hub separate their tracks and bend anchors',()=>{
   const c=harness(),parts=[{ids:['hub','a','bend'],lines:[0]},{ids:['bend','b','end'],lines:[0]},{ids:['hub','x','tip'],lines:[1]}];
   const p={hub:{x:0,y:0},bend:{x:0,y:-180},end:{x:0,y:-360},tip:{x:0,y:-300}};
@@ -160,6 +224,20 @@ test('adjacent through corridors do not double back on top of one another at Uni
   const a=routes[0].at(-2),b=routes[1][1],p=positions.union;
   const dot=((a.x-p.x)*(b.x-p.x)+(a.y-p.y)*(b.y-p.y))/(Math.hypot(a.x-p.x,a.y-p.y)*Math.hypot(b.x-p.x,b.y-p.y));
   assert.ok(dot<0.98);
+});
+test('a diagonal grid approach keeps neighbouring station markers clear',()=>{
+  const c=harness(),p={a:{x:0,y:0},b:{x:100,y:100},x:{x:100,y:0},y:{x:0,y:100}};
+  const parts=[['a','b'],['x','b'],['a','x'],['y','b'],['a','y']].map((ids,i)=>({ids,lines:[i]}));
+  const [express]=c.metroRouteParts(parts,p,100,100);
+  assert.ok(express.length>=4);
+  for(let i=1;i<express.length;i++){
+    const a=express[i-1],b=express[i];
+    assert.ok(a.x===b.x||a.y===b.y);
+    for(const q of [p.x,p.y]){
+      const distance=axis=>Math.max(0,Math.min(a[axis],b[axis])-q[axis],q[axis]-Math.max(a[axis],b[axis]));
+      assert.ok(Math.hypot(distance('x'),distance('y'))>=10);
+    }
+  }
 });
 test('grid layout places unique station markers on grid and emits only orthogonal segments',()=>{
   const c=harness({'#map-metro-layout':'grid'});c.drawMetroDiagram(lines,stations);

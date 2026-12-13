@@ -341,7 +341,10 @@ def report_snap(detail, info):
     if info.get('approach_adjustments'):
         detail['requires_snap_confirmation']=True
         a,b=info['snap_m']
-        detail['warnings'].append(f'为避开站前折返，改沿相连的平行股道进站。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对股道和接轨位置。')
+        if any(change.get('reason')=='parallel' for change in info['approach_adjustments']):
+            detail['warnings'].append(f'为避开断开的股道或站场折返，改用附近的平行股道。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对股道和接轨位置。')
+        else:
+            detail['warnings'].append(f'为避开站前折返，改沿相连的平行股道进站。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对股道和接轨位置。')
     if info.get('trimmed_terminals'):
         detail['requires_snap_confirmation']=True
         a,b=info['snap_m']
@@ -735,7 +738,8 @@ def waypoint_plan(raw, request, stations, progress=None):
             invalid = [p for p in (a, b) if p['status'] == 'invalid']
             check(not invalid, '；'.join(f"第 {p['index']+1} 站：{p['validation_error']}" for p in invalid))
             single = {k: v for k, v in request.items() if k not in ('via', 'from_station', 'to_station', 'from_coord', 'to_coord', 'from_name', 'to_name')}
-            single.update(from_coord=a['coord'], to_coord=b['coord'])
+            single.update(from_coord=a['coord'], to_coord=b['coord'],
+                          from_via=index>0, to_via=index<len(waypoints)-2)
             geojson, info = automatic_route(single, stations, progress=progress) if progress else automatic_route(single, stations)
             signature = tuple(info.get(k) for k in ('map_path', 'map_size', 'map_mtime_ns'))
             # A changed input invalidates the entire plan, not just one leg.
@@ -932,7 +936,7 @@ def _dispatch(request, progress=None):
     check(not result.get('requires_partial_confirmation') or request.get('allow_partial') is True,
           '仍有失败区间，未写入任何存档。请确认“仅生成通过区间，保留缺口”后再生成')
     check(not result.get('requires_snap_confirmation') or request.get('allow_snap') is True,
-          '请先确认折返处的端点调整')
+          '请先确认自动调整的端点位置')
     check(not result.get('requires_overlap_confirmation') or request.get('allow_overlap') is True,
           '请先确认长距离重叠区间')
     output=Path(request['output']).resolve()

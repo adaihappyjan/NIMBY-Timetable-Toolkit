@@ -187,7 +187,7 @@
           <button id="at-conflict" data-icon="warning" disabled>Locate next conflict</button></div>
           <small>Red dashes indicate conflicts. Yellow dashes indicate possible duplicates. Click a segment to see its coordinates in the editor.</small>
           <ul id="at-warnings"></ul>
-          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">I checked the adjusted endpoint positions.</label>
+          <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">I have checked the adjusted endpoints and connection locations.</label>
           <label id="at-overlap-wrap" hidden><input id="at-overlap-accept" type="checkbox">I checked the yellow dashes and intend to build along existing tracks on a separate level.</label>
           <label id="at-partial-wrap" hidden><input id="at-partial-accept" type="checkbox">Generate only sections that passed; skip failed sections. I understand gaps must be connected manually in game.</label>
           <label><input id="at-accept" type="checkbox">I will save my game first, inspect the new copy while paused and leave the main save untouched.</label>
@@ -707,6 +707,11 @@
             <label class="map-toggle"><input id="map-only-selected" type="checkbox">Selected only</label>
             <p id="map-selection-summary" role="status">No lines loaded</p>
           </div>
+          <div class="map-selection-actions" id="map-selection-actions" hidden>
+            <label class="map-toggle"><input id="map-auto-draw" type="checkbox" checked>Redraw after selection changes</label>
+            <button id="map-apply-selection" type="button" class="text-button mini" data-icon="map" disabled>Update map</button>
+            <span id="map-draw-hint" role="status"></span>
+          </div>
           <p class="map-selection-note">Tags filter the map and exports. Clear the filter to restore selections outside its scope. Text search and “Selected only” affect the list only.</p>
           <div id="map-line-list" class="map-line-grid"><div class="placeholder">Select a save and choose Draw from save. You can also load the game's Timetable Export JSON.</div></div>
           <details class="map-branch-controls">
@@ -736,6 +741,7 @@
               <label class="map-toggle" id="map-metro-theme-wrap" hidden>Network map layout<select id="map-metro-theme"><option value="metro">Urban metro · Rounded corners / labels along lines</option><option value="atlas">Railway overview · Compact / small markers</option></select><select id="map-metro-orientation" aria-label="Map orientation"><option value="h">Landscape poster</option><option value="v">Portrait overview</option><option value="geo">Preserve approximate geographic direction</option></select></label>
               <label class="map-toggle" id="map-transfer-wrap" hidden>Interchange markers<select id="map-transfer-style"><option value="circle">Large circle</option><option value="capsule">Capsule (rounded rectangle)</option></select></label>
               <label class="map-toggle" id="map-layout-wrap" hidden>Layout<select id="map-metro-layout"><option value="regular">Standard network</option><option value="grid">Grid layout (horizontal / vertical)</option></select></label>
+              <label class="map-toggle" id="map-express-wrap" hidden><input id="map-parallel-express" type="checkbox" checked>Draw express services alongside local lines (inferred from stops and coordinates)</label>
               <label class="map-toggle" id="map-merge-wrap" hidden><input id="map-merge-branches" type="checkbox" checked>Merge branches of the same line (automatic or manual grouping)</label>
               <label class="map-toggle" id="map-orient-wrap" hidden>Direction
                 <select id="map-orient">

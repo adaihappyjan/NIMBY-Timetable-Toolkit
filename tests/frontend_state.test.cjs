@@ -46,12 +46,65 @@ test('map JSON exports only selected lines and referenced original stations', ()
 
 test('map JSON export reports the actual path and errors without fake success', async () => {
   const c=harness();c.timestamp=()=>'test'; c.buildMapJsonData=()=>({schema:'test'});
-  vm.runInContext(between(app,'async function exportMapJson()', 'async function saveMapExportFolder'),c);
+  vm.runInContext(between(app,'function flushMapSelection()', 'function drawTransitMap()')+
+    between(app,'async function exportMapJson()', 'async function saveMapExportFolder'),c);
   c.api=async(route,request)=>{assert.equal(route,'/api/map/export');assert.equal(JSON.parse(request.body).format,'json');return {path:'D:/maps/test.json'};};
   await c.exportMapJson(); assert.match(c.$('#map-export-status').textContent,/D:\/maps\/test.json/);
   c.api=async()=>{throw Error('permission denied');};
   await c.exportMapJson();assert.match(c.messages.at(-1),/导出失败.*permission denied/);
 });
+test('changing lines coalesces redraws and manual mode flushes the latest selection for export',async()=>{
+  const c=harness(),timers=new Map(),rendered=[];
+  Object.assign(c.state,{network:{lines:[{id:'a'},{id:'b'}]},mapSelected:new Set(),mapListCount:2});
+  c.mapScopedLines=()=>c.state.network.lines;
+  c.$('#map-line-list').addEventListener=(type,fn)=>{c.toggle=fn;};
+  c.$('#map-auto-draw').checked=true;
+  c.setTimeout=fn=>{timers.set(fn,fn);return fn;};
+  c.clearTimeout=id=>timers.delete(id);
+  c.drawTransitMap=()=>{
+    rendered.push([...c.state.mapSelected]);
+    c.clearTimeout(c.state.mapRedrawTimer);c.state.mapRedrawTimer=null;c.state.mapDirty=false;
+  };
+  vm.runInContext(between(app,'function queueMapSelection()', 'function drawTransitMap()')+
+    between(app,'function mapSelectionSummary()', 'function renderMapLineList()')+
+    between(app,"$('#map-line-list').addEventListener('change'", "$('#realnet-cache-start').onclick")+
+    between(app,'async function exportMapJson()', 'async function saveMapExportFolder'),c);
+  const toggle=(value,checked)=>c.toggle({target:{value,checked,classList:{contains:()=>true}}});
+  toggle('a',true);toggle('b',true);toggle('a',false);
+  assert.equal(timers.size,1);assert.deepEqual(rendered,[]);
+  assert.match(c.$('#map-selection-summary').textContent,/已选 1 条/);
+  [...timers.values()][0]();assert.deepEqual(rendered,[['b']]);
+  c.$('#map-auto-draw').checked=false;
+  toggle('a',true);toggle('b',false);
+  assert.equal(timers.size,0);assert.equal(rendered.length,1);
+  c.timestamp=()=>'test';c.buildMapJsonData=()=>({lines:rendered.at(-1)});
+  let sent;c.api=async(_,r)=>{sent=JSON.parse(r.body);return {path:'test'};};
+  await c.exportMapJson();assert.deepEqual(sent.data.lines,['a']);
+  assert.equal(rendered.length,2);
+});
+
+test('switching views does not retry failed reads until manual retry or a new save', async()=>{
+  const c=saveHarness();
+  c.api=async()=>{throw Error('test failure');};
+  vm.runInContext(between(app,'window.canAutoRead=', 'function switchView(')+
+    between(app,'function finishTask()', 'const WRITE_ACTIONS')+
+    between(app,'async function startTask(', 'async function pollOnce()'),c);
+  assert.equal(c.window.canAutoRead('network-read'),true);
+  await c.startTask('network-read',{save:'save-A'});
+  assert.equal(c.window.canAutoRead('network-read'),false);
+  assert.equal(c.window.canAutoRead('autotrack/catalog'),true);
+  await c.startTask('autotrack',{operation:'catalog',save:'save-A'});
+  assert.equal(c.window.canAutoRead('autotrack/catalog'),false);
+  assert.equal(c.window.canAutoRead('workspace/catalog'),true);
+  let started=0;c.api=async()=>{++started;return {task_id:'test'};};
+  assert.equal(await c.startTask('network-read',{save:'save-A'}),true);
+  assert.equal(started,1);c.finishTask();
+  c.resetSaveViews();
+  assert.equal(c.window.canAutoRead('network-read'),true);
+  assert.equal(c.window.canAutoRead('autotrack/catalog'),true);
+  c.state.sourceChanged=true;assert.equal(c.window.canAutoRead('network-read'),false);
+});
+
 test('double click keeps the original task and context alive', async () => {
   const c = harness(); let resolve, requests = 0, polls = 0;
   c.api = () => {requests++; return new Promise(r=>resolve=r);};

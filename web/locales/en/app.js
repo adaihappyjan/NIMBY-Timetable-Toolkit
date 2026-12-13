@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.2';
+const APP_BUILD = '2.5.3';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -139,6 +139,10 @@ async function api(path, options = {}) {
     const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.error || "Operation failed"); return data;
   } finally { if (timer) clearTimeout(timer); }
 }
+// Auto-load at most once per reader and save revision. A failed, empty or
+// cancelled read must not run again just because the user switched tabs.
+window.canAutoRead=key=>!!$('#save-select').value && !state.sourceChanged && !state.taskActive &&
+  !state.updating && !state.cleanupBusy && !state.readAttempts?.has(key);
 function switchView(name, tab) {
   window.ToolkitIcons.mark(name,tab);
   $$('.view').forEach(el => el.classList.toggle('active', el.id === `view-${name}`));
@@ -149,9 +153,9 @@ function switchView(name, tab) {
   if (name === 'autotrack') window.openAutotrack?.();
   if(name==='analytics'){
     analyticsSource();
-    if(!state.saveHealth&&!state.analysis&&!state.taskActive&&$('#save-select').value)$('#scan-button').click();
+    if(!state.saveHealth&&!state.analysis&&window.canAutoRead('save-health'))$('#scan-button').click();
   }
-  if(name==='timetable'&&!state.lineTimetable&&!state.taskActive&&$('#save-select').value&&(!tab||['theory','stops'].includes(tab)))$('#ttd-read').click();
+  if(name==='timetable'&&!state.lineTimetable&&window.canAutoRead('line-timetable')&&(!tab||['theory','stops'].includes(tab)))$('#ttd-read').click();
   if (name === 'realnet') initRealnet();
   else if (typeof REALNET !== 'undefined' && REALNET.ormLayer) {
     REALNET.map.removeLayer(REALNET.ormLayer);
@@ -160,7 +164,7 @@ function switchView(name, tab) {
   if (name === 'tilecache') window.refreshTileCache?.();
   if (name === 'map') {
     if(state.pendingMap){renderMapData(state.pendingMap);state.pendingMap=null;}
-    else if(!state.network&&!state.taskActive&&$('#save-select').value)$('#load-map-save').click();
+    else if(!state.network&&window.canAutoRead('network-read'))$('#load-map-save').click();
     applyMapZoom();
   }
 }
@@ -350,7 +354,7 @@ async function applySaveDir(path) {
   } catch (e) { toast(e.message, true); }
 }
 function renderAnalysis(a) {
-  clearExportResults();
+  clearExportResults(true);
   state.analysis = a;
   const matched = a.compatible_schedule_count === a.expected_schedule_count && a.located_train_count === a.train_count;
   for(const id of ['add-extension','remove-extension','migrate-button','binder-write-garage']) $('#'+id).disabled=!matched||!a.game_version?.safe_to_write;
@@ -693,12 +697,12 @@ function renderMapTagSummary() {
   $('#map-tag-active').innerHTML=[...index.selected].map(id=>
     `<button type="button" value="${escapeHtml(id)}">${escapeHtml(index.entries.get(id).label)} ×</button>`).join('');
 }
-function updateMapTagScope() {
+function updateMapTagScope(initial=false) {
   renderMapTagSummary();
   renderMapLineList();
-  drawTransitMap();
+  if(initial)drawTransitMap();else queueMapSelection();
 }
-function resetMapTagFilter() {
+function resetMapTagFilter(initial=false) {
   const index=state.mapTags;
   if(!index)return;
   index.selected.clear();
@@ -707,7 +711,7 @@ function resetMapTagFilter() {
   $('#map-tag-descendants').checked=index.descendants=true;
   renderMapTagOptions();
   $('#map-tag-options').scrollTop=0;
-  updateMapTagScope();
+  updateMapTagScope(initial);
 }
 function renderMapData(result) {
   state.mapSvg = null; state.metroLayout = null;
@@ -721,7 +725,9 @@ function renderMapData(result) {
   state.mapTags=mapTagIndex(lines,result.tags||[]);
   $('#map-tag-expand').setAttribute('aria-expanded','true');
   $('#map-render-panel').hidden=!lines.length;
-  resetMapTagFilter();
+  $('#map-selection-actions').hidden=!lines.length;
+  $('#map-auto-draw').checked=state.mapAutoOverride??true;
+  resetMapTagFilter(true);
   if (!lines.length) { $('#map-line-list').innerHTML = "<div class=\"placeholder\">No drawable lines in this export.</div>"; return; }
   toast(`Loaded ${lines.length} lines, ${result.station_count} stations`);
 }
@@ -731,6 +737,7 @@ function filterMapLines(lines, stations, selected, query='', order='name-asc', o
   const count=line=>line.stop_count ?? (line.stops || []).length;
   return lines.filter(line=>{
     if(onlySelected&&!selected.has(String(line.id)))return false;
+    if(!words.length)return true;
     const text=[line.name,line.code,...(line.stops || []).map(id=>stations[id]?.name || '')].join(' ').toLocaleLowerCase();
     return words.every(word=>text.includes(word));
   }).sort((a,b)=>{
@@ -747,13 +754,17 @@ function visibleMapLines() {
   return filterMapLines(mapScopedLines(),state.network?.stations || {},state.mapSelected || new Set(),
     $('#map-line-search').value,$('#map-line-sort').value,$('#map-only-selected').checked);
 }
+function mapSelectionSummary() {
+  const scope=mapScopedLines(),selected=scope.reduce((n,l)=>n+Number(state.mapSelected.has(String(l.id))),0);
+  $('#map-selection-summary').textContent=`List ${state.mapListCount} / ${scope.length} lines · Selected in scope ${selected} items`;
+  return scope.length;
+}
 function renderMapLineList() {
   if(!state.network)return;
   const focused=document.activeElement?.classList.contains('map-line-check')?document.activeElement.value:null;
   const lines=visibleMapLines();
-  const selected=selectedMapLines().length,scope=mapScopedLines().length;
-  $('#map-selection-summary').textContent=`List ${lines.length} / ${scope} lines · Selected in scope ${selected} items`;
-  if(!scope){
+  state.mapListCount=lines.length;
+  if(!mapSelectionSummary()){
     $('#map-line-list').innerHTML="<div class=\"placeholder\">No matching lines. Change tags or switch to “Match any tag”.</div>";
     return;
   }
@@ -775,7 +786,7 @@ function selectVisibleMapLines(mode) {
     if(mode==='all'||(mode==='service'&&line.stop_count>1))state.mapSelected.add(id);
     else state.mapSelected.delete(id);
   });
-  renderMapLineList();drawTransitMap();
+  renderMapLineList();queueMapSelection();
 }
 function selectedMapLines() {
   return mapScopedLines().filter(l => state.mapSelected?.has(String(l.id)));
@@ -850,15 +861,38 @@ function mapOpts() {
     gap: Math.max(24, Math.min(200, mapNum('map-gap', 66))),
   };
 }
-let mapRedrawTimer;
+function queueMapSelection() {
+  if(!state.network)return;
+  clearTimeout(state.mapRedrawTimer);
+  state.mapRedrawTimer=null;
+  state.mapDirty=true;
+  $('#map-apply-selection').disabled=false;
+  const auto=$('#map-auto-draw').checked;
+  const hint=auto?"The map will refresh after you finish selecting lines.":"Selection changed. Click “Update map” to redraw once.";
+  $('#map-draw-hint').textContent=hint;
+  $('#map-render-status').textContent=hint;
+  if(auto)state.mapRedrawTimer=setTimeout(drawTransitMap,350);
+}
+function flushMapSelection() {
+  if(state.mapDirty||state.mapRedrawTimer)drawTransitMap();
+}
 function drawTransitMap() {
-  clearTimeout(mapRedrawTimer);mapRedrawTimer=null;
+  clearTimeout(state.mapRedrawTimer);state.mapRedrawTimer=null;
+  state.mapDirty=false;
+  $('#map-apply-selection').disabled=true;
+  const started=performance.now();
   try {
     state.mapRenderStats=null;
     state.mapSvg=null;
     drawTransitMapContent();
+    if(state.mapAutoOverride==null && (state.mapDrawnCount>180 || performance.now()-started>650)){
+      $('#map-auto-draw').checked=false;
+    }
+    $('#map-draw-hint').textContent=$('#map-auto-draw').checked?'':
+      state.mapAutoOverride==null?"Large map. Select lines together, then click “Update map”.":"Click “Update map” when you finish selecting lines.";
     const status=$('#map-render-status');
     if(status)status.textContent=state.mapSvg?`Drawn ${state.mapDrawnCount} operating lines ${state.metroLayout?`, Display as ${state.metroLayout.display_lines.length} line groups`:''} · ${state.metroLayout?(state.metroLayout.layout==='grid'?"Grid layout":state.metroLayout.theme==='atlas'?"Railway overview":"Urban metro"):"Line diagram"}. Change zoom or export SVG.`:$('#map-canvas').textContent;
+    if(status&&state.mapSvg&&state.metroLayout?.express_hops)status.textContent+=` Drew ${state.metroLayout.express_hops} sections with parallel express and local services.`;
     if(status&&state.mapRenderStats){
       const {shown,hidden,missing}=state.mapRenderStats;
       status.textContent+=` Labeled ${shown} / ${shown+hidden} station names.`;
@@ -1126,7 +1160,7 @@ function buildMapSvgData() {
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
 }
 async function exportMapSvg() {
-  if(mapRedrawTimer)drawTransitMap();
+  flushMapSelection();
   if (!state.mapSvg) { toast("Draw a route map first", true); return; }
   const data = buildMapSvgData();
   const filename = `Route maps_${timestamp()}.svg`;
@@ -1153,10 +1187,11 @@ function buildMapJsonData() {
     toolkit_version:state.bootstrap?.app_version || '', lines, stations,
     ...(state.mapTags?mapTagExport(lines,state.mapTags):{}),
     missing_station_ids:[...ids].filter(id=>id!=='0x0'&&!stations[id]),
-    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value, show_unnamed_ids:$('#map-show-ids').checked,
+    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, parallel_express:$('#map-parallel-express')?.checked!==false, branch_groups, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value, show_unnamed_ids:$('#map-show-ids').checked,
       label_format:mapStyle()==='strip'?'original':$('#map-label-format')?.value||'auto', all_labels:$('#map-all-labels').checked, curved:$('#map-curved').checked, ...mapOpts()}};
 }
 async function exportMapJson() {
+  flushMapSelection();
   try {
     const res = await api('/api/map/export', {method:'POST', body:JSON.stringify({
       format:'json', filename:`Route maps_${timestamp()}.json`, data:buildMapJsonData()})});
@@ -1514,7 +1549,7 @@ function analyticsSource(){
   $('#analytics-source').textContent=c?`Save overview · ${c.routes||0} lines · ${c.stations||0} stops · ${c.schedules||0} timetables · ${c.trains||0} vehicles`:"Read a save to view lines, stations and fleet size.";
   if(!state.analysis)$('#analytics-kpi').textContent="Per-schedule details require a matching timetable JSON. Actual passenger rankings use accounting TSV.";
 }
-function clearExportResults(){
+function clearExportResults(keepMap=false){
   state.binderRevision=(state.binderRevision||0)+1;
   state.exportRevision=(state.exportRevision||0)+1;
   Object.assign(state,{analysis:null,opsAnalyze:null,reference:null,referenceCandidates:[],binderChecklist:null,binderBinding:null});
@@ -1524,7 +1559,10 @@ function clearExportResults(){
   for(const id of ['add-extension','remove-extension','binder-write-garage','migrate-button','recover-btn','find-reference-btn','fix-button'])$('#'+id).disabled=true;
   $('#health-summary').textContent="File changed. Check again";
   analyticsSource();
-  if(state.mapFromExport){
+  if(state.mapFromExport&&keepMap!==true){
+    clearTimeout(state.mapRedrawTimer);
+    state.mapRedrawTimer=null;state.mapDirty=false;
+    $('#map-selection-actions').hidden=true;
     state.mapFromExport=false;
     state.pendingMap=null;
     state.network=state.mapSvg=state.metroLayout=null;
@@ -1539,6 +1577,10 @@ function clearExportResults(){
   refreshHeadways();
 }
 function resetSaveViews() {
+  clearTimeout(state.mapRedrawTimer);
+  state.mapRedrawTimer=null;state.mapDirty=false;
+  $('#map-selection-actions').hidden=true;
+  state.readAttempts=new Set();
   state.sourceChanged=false;
   const sourceNotice=$('#source-changed');if(sourceNotice)sourceNotice.hidden=true;
   state.saveRevision = (state.saveRevision || 0) + 1;
@@ -1583,6 +1625,15 @@ function bindReadSnapshot(result) {
   state.sourceFingerprint = result.fingerprint;
 }
 function onNetworkRead(result) {
+  const same=!!result.fingerprint && result.save===state.networkSource?.save &&
+    result.fingerprint===state.networkSource.fingerprint && state.network;
+  if(same){
+    if(REALNET.ready){realnetDrawGame();realnetDrawSignals();}
+    toast("The save is unchanged. Your line selection and map have been kept.");
+    return;
+  }
+  clearTimeout(state.mapRedrawTimer);
+  state.mapRedrawTimer=null;state.mapDirty=false;
   state.mapFromExport=false;
   state.networkSource = {save:result.save, fingerprint:result.fingerprint};
   state.network = { lines: result.lines || [], stations: result.stations || {} };
@@ -1872,7 +1923,7 @@ function exportRealLines(kind) {
 }
 async function initRealnet() {
   if(window.workspaceMapReady) await window.workspaceMapReady;
-  if (REALNET.ready) { realnetSetOverlay($('#realnet-overlay').value); setTimeout(() => REALNET.map.invalidateSize(), 60); if (state.network) realnetDrawGame(); return; }
+  if (REALNET.ready) { realnetSetOverlay($('#realnet-overlay').value); setTimeout(() => REALNET.map.invalidateSize(), 60); return; }
   try { await loadLeaflet(); } catch (e) { $('#realnet-map').innerHTML = `<div class="placeholder">${escapeHtml(e.message)}</div>`; return; }
   const el = $('#realnet-map'); el.innerHTML = '';
   const saved = loadJson('nimby_realnet_view', { lat: 35.681, lng: 139.767, zoom: 11 });
@@ -1901,7 +1952,8 @@ async function initRealnet() {
   if (!state.alignList) state.alignList = [];
   renderAlignList();
   populateAlignStations();
-  if (state.network) { realnetDrawGame(); realnetDrawSignals(); } else if ($('#export-select')?.value) realnetEnsureData();
+  if (state.network) { realnetDrawGame(); realnetDrawSignals(); }
+  else if ($('#export-select')?.value && (!$('#save-select').value || window.canAutoRead('network-read'))) realnetEnsureData();
   if ((state.trackSegments || []).length) realnetDrawTracks();
   setTimeout(() => map.invalidateSize(), 80);
 }
@@ -1951,6 +2003,10 @@ The toolkit still creates only a new save and never overwrites the original. Con
   }
   try {
     state.taskAction = action; state.taskContext = context; state.pollFailures = 0; state.pollBusy = false; state.taskActive = true;
+    if(payload.save){
+      const attempts=state.readAttempts??=new Set();
+      attempts.add(payload.operation ? action+'/'+payload.operation : action);
+    }
     state.taskSource = {save:$('#save-select')?.value, revision:state.saveRevision, exportRevision:state.exportRevision, compareRevision:state.compareRevision, netdiffRevision:state.netdiffRevision, export:payload.export===$('#export-select')?.value?payload.export:null};
     if(['operating-rules','line-timetable','network-read','station-name-write','workspace'].includes(action)||(action==='autotrack'&&payload.operation!=='catalog'))window.holdLiveInputs?.();
     const started=await api('/api/task/start', { method:'POST', body:JSON.stringify({ action, ...payload }) });
@@ -2004,6 +2060,7 @@ async function pollOnce() {
       else if (s.action === 'compare') renderCompare(s.result);
       else if (s.action === 'find-reference') renderReference(s.result);
       else if (s.action === 'map-data') { state.mapFromExport=true;state.pendingMap=null;state.networkSource=null;
+        clearTimeout(state.mapRedrawTimer);state.mapRedrawTimer=null;state.mapDirty=false;
         if($('#view-map').classList.contains('active'))renderMapData(s.result);
         else {state.network=s.result;state.pendingMap=s.result;state.mapSvg=state.metroLayout=null;}
         renderBinderLines(); if (REALNET.ready) realnetDrawGame(); }
@@ -2172,10 +2229,10 @@ const taskRoutes={
 function goTask(id){
   const [view,,anchor]=taskRoutes[id]||[id];
   switchView(view,taskRoutes[id]?id:undefined);
-  if(id==='headway'&&!state.saveHealth&&!state.analysis&&!state.taskActive&&$('#save-select').value)$('#scan-button').click();
+  if(id==='headway'&&!state.saveHealth&&!state.analysis&&window.canAutoRead('save-health'))$('#scan-button').click();
   if(id==='maker'&&$('#ic-studio').hidden)$('#ic-open').click();
-  if(id==='orders'&&!OPR.groups.length&&!state.taskActive&&$('#save-select').value)$('#oprule-read').click();
-  if(id==='stations'&&!state.saveOverview&&!state.taskActive&&$('#save-select').value)$('#overview-read').click();
+  if(id==='orders'&&!OPR.groups.length&&window.canAutoRead('operating-rules'))$('#oprule-read').click();
+  if(id==='stations'&&!state.saveOverview&&window.canAutoRead('save-overview'))$('#overview-read').click();
   const node=anchor&&document.getElementById(anchor);
   for(let el=node;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
   if(node)node.scrollIntoView({block:'start'});
@@ -2304,7 +2361,13 @@ $('#realnet-route').onclick=()=>{if(window.autotrackWaypoints(REALNET.pins.map(p
 $('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return toast("In Overview, select a game timetable export in JSON.",true); startTask('map-data',{export:$('#export-select').value}); });
 $('#draw-map').addEventListener('click',drawTransitMap);
 $('#export-map-svg').addEventListener('click',exportMapSvg);
-$('#export-map-json').addEventListener('click',()=>{if(mapRedrawTimer)drawTransitMap();exportMapJson();});
+$('#export-map-json').addEventListener('click',exportMapJson);
+$('#map-apply-selection').addEventListener('click',drawTransitMap);
+$('#map-auto-draw').addEventListener('change',e=>{
+  state.mapAutoOverride=e.target.checked;
+  if(state.mapDirty)queueMapSelection();
+  else $('#map-draw-hint').textContent=e.target.checked?'':"Click “Update map” when you finish selecting lines.";
+});
 $('#map-export-save').addEventListener('click',()=>saveMapExportFolder());
 $('#map-export-default').addEventListener('click',()=>saveMapExportFolder(true));
 $('#map-all-labels').addEventListener('change',drawTransitMap);
@@ -2317,6 +2380,7 @@ function updateMapStyleControls() {
   $('#map-metro-theme-wrap').hidden=mapStyle()!=='metro';
   $('#map-transfer-wrap').hidden=mapStyle()!=='metro';
   $('#map-layout-wrap').hidden=mapStyle()!=='metro';
+  $('#map-express-wrap').hidden=mapStyle()!=='metro';
   $('#map-merge-wrap').hidden=mapStyle()!=='metro';
   $('#map-curved').disabled=['schematic','metro','strip'].includes(mapStyle());
   if(mapStyle()==='metro'){$('#map-all-labels').checked=true;if(+$('#map-fontsize').value===11)$('#map-fontsize').value=16;}
@@ -2341,6 +2405,7 @@ function resetMapFind() {
   $('#map-find-result').textContent='';
 }
 function findMapStation() {
+  flushMapSelection();
   const svg=state.mapSvg,input=$('#map-find'),out=$('#map-find-result');
   if(!svg||mapStyle()==='strip')return;
   const q=input.value.trim().toLocaleLowerCase();
@@ -2396,23 +2461,23 @@ $('#map-orient').addEventListener('change',drawTransitMap);
 ['#map-fontsize','#map-width','#map-height','#map-linewidth','#map-dotscale','#map-gap'].forEach(sel=>{
   const el=$(sel);
   el.addEventListener('input',()=>{
-    clearTimeout(mapRedrawTimer);
-    if(state.network)mapRedrawTimer=setTimeout(drawTransitMap,220);
+    clearTimeout(state.mapRedrawTimer);
+    if(state.network)state.mapRedrawTimer=setTimeout(drawTransitMap,220);
   });
-  el.addEventListener('change',()=>{if(mapRedrawTimer&&state.network)drawTransitMap();});
+  el.addEventListener('change',()=>{if(state.mapRedrawTimer&&state.network)drawTransitMap();});
 });
 $('#map-reset-adv')?.addEventListener('click',()=>{ const d={'map-fontsize':11,'map-width':1400,'map-height':940,'map-linewidth':6,'map-dotscale':1,'map-gap':66}; Object.entries(d).forEach(([k,v])=>{ const el=$('#'+k); if(el) el.value=v; }); if(state.network) drawTransitMap(); toast("Default layout restored"); });
 $('#map-select-all').addEventListener('click',()=>selectVisibleMapLines('all'));
 $('#map-clear').addEventListener('click',()=>selectVisibleMapLines('none'));
 $('#map-select-service').addEventListener('click',()=>selectVisibleMapLines('service'));
-$('#map-clear-all').addEventListener('click',()=>{state.mapSelected?.clear();renderMapLineList();drawTransitMap();});
+$('#map-clear-all').addEventListener('click',()=>{state.mapSelected?.clear();renderMapLineList();queueMapSelection();});
 $('#map-line-search').addEventListener('input',renderMapLineList);
 $('#map-tag-expand').addEventListener('click',e=>{
   e.currentTarget.setAttribute('aria-expanded',String($('#map-tag-picker').hidden));
   renderMapTagSummary();
 });
 $('#map-tag-search').addEventListener('input',renderMapTagOptions);
-$('#map-tag-reset').addEventListener('click',resetMapTagFilter);
+$('#map-tag-reset').addEventListener('click',()=>resetMapTagFilter());
 $('#map-tag-mode').addEventListener('change',e=>{
   state.mapTags.mode=e.target.value;
   updateMapTagScope();
@@ -2440,13 +2505,16 @@ $('#map-metro-orientation').addEventListener('change',drawTransitMap);
 $('#map-transfer-style').addEventListener('change',drawTransitMap);
 $('#map-metro-layout').addEventListener('change',drawTransitMap);
 $('#map-merge-branches').addEventListener('change',drawTransitMap);
+$('#map-parallel-express').addEventListener('change',drawTransitMap);
 $('#map-branch-group').addEventListener('click',()=>setMapBranchGroup('group'));
 $('#map-branch-independent').addEventListener('click',()=>setMapBranchGroup('independent'));
 $('#map-branch-auto').addEventListener('click',()=>setMapBranchGroup('auto'));
 $('#map-line-list').addEventListener('change',e=>{
   if(!e.target.classList.contains('map-line-check'))return;
   const id=e.target.value; if(e.target.checked)state.mapSelected.add(id);else state.mapSelected.delete(id);
-  renderMapLineList();drawTransitMap();
+  if($('#map-only-selected').checked||$('#map-line-sort').value==='selected-first')renderMapLineList();
+  else mapSelectionSummary();
+  queueMapSelection();
 });
 $('#realnet-cache-start').onclick=()=>realnetSetOverlay($('#realnet-overlay').value, true);
 $('#realnet-cache-panel').onclick=()=>switchView('tilecache');
@@ -2651,7 +2719,18 @@ function renderScriptValidation(v,source=''){
   $('#script-validation').innerHTML=`<div class="veh-preview-head"><strong>${v.valid?"Static validation passed":"Validation failed"}</strong><span class="verified-chip">${v.errors.length} Error · ${v.warnings.length} Warning</span></div><p>${events||"Unrecognized event"}</p>${diagnostics||"<p>No known risks found.</p>"}${source?`<details><summary>View complete NimbyScript source</summary><pre class="veh-modtext">${escapeHtml(source)}</pre></details>`:''}`;
 }
 $('#validate-script-source').addEventListener('click',async()=>{const source=$('#script-expert-source').value;if(!source.trim())return toast("Paste NimbyScript source first",true);try{const data=await api('/api/script/validate',{method:'POST',body:JSON.stringify({source})});renderScriptValidation(data.validation,source);toast(data.validation.valid?"Static source validation passed":"Source validation found issues",!data.validation.valid);}catch(e){toast(e.message,true);}});
-$('#cancel-task').addEventListener('click',async()=>{try{await api('/api/task/cancel',{method:'POST',body:'{}'});finishTask();toast("Task cancelled");}catch(e){toast(e.message,true);}});
+$('#cancel-task').addEventListener('click',async()=>{
+  const source=state.taskSource;
+  try{
+    await api('/api/task/cancel',{method:'POST',body:'{}'});
+    if(source!==state.taskSource||!state.taskActive)return;
+    if(state.taskContext?.catalogSave)window.autotrackFailure?.("Cancelled. Reload the station list to try again.");
+    if(state.taskContext?.lineStyle)window.lineStyleError?.("Cancelled. Click the read button to try again.");
+    if(state.taskContext?.tagTree)window.tagTreeError?.("Cancelled. Click the read button to try again.");
+    state.taskSource=null;state.pollBusy=false;
+    finishTask();toast("Task cancelled");
+  }catch(e){toast(e.message,true);}
+});
 
 /* ===== Timetable Designer (自定义时刻表设计器) ===== */
 const TTD = { routes: [], plan: null };

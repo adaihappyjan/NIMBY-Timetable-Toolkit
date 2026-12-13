@@ -391,7 +391,9 @@
       for(const change of leg.preview?.routing?.approach_adjustments||[]){
         const note=document.createElement('p');note.className='at-approach';
         const name=change.endpoint===0?leg.from_name:leg.to_name;
-        note.textContent=`${name} · 为避开折返改用相连股道，底图吸附距离 ${change.old_snap_m} → ${change.snap_m} 米。`;
+        note.textContent=change.reason==='parallel'
+          ?`${name} · 为避开断开的股道或站场折返，改用附近的平行股道，底图吸附距离 ${change.old_snap_m} → ${change.snap_m} 米。`
+          :`${name} · 为避开折返改用相连股道，底图吸附距离 ${change.old_snap_m} → ${change.snap_m} 米。`;
         if(Number.isFinite(change.blueprint_gap_m))note.textContent+=` 蓝图端点距站点约 ${change.blueprint_gap_m} 米，请在游戏中核对接轨位置。`;
         row.append(note);
       }
@@ -529,7 +531,7 @@
     try {
       if(!preview||!$('#at-accept').checked)throw new Error('请先预览并确认验收提示');
       if(preview.result.can_apply===false)throw new Error('没有可生成区间，请调整站点后重新预览');
-      if(preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)throw new Error('请先确认折返处的端点调整');
+      if(preview.result.requires_snap_confirmation&&!$('#at-snap-accept').checked)throw new Error('请先确认自动调整的端点位置');
       if(preview.result.requires_overlap_confirmation&&!$('#at-overlap-accept').checked)throw new Error('请先确认长距离重叠区间');
       if(preview.result.requires_partial_confirmation&&!$('#at-partial-accept').checked)throw new Error('请确认仅生成通过区间，未通过区间会留空');
       if(JSON.stringify(request())!==JSON.stringify(preview.request)){invalidate();throw new Error('参数改变，请重新预览');}
@@ -603,11 +605,11 @@
     if(waiting)clearTimeout(waiting);
     $('#at-save-name').textContent=$('#save-select').value.split(/[\\/]/).pop()||'尚未选择';
     if(!catalog||catalog.save!==$('#save-select').value){
-      if(state.taskActive){
+      if(state.taskActive&&!state.readAttempts?.has('autotrack/catalog')){
         $('#at-catalog-state').textContent='等待当前任务完成后自动读取…';
         waiting=setTimeout(()=>{if($('#view-autotrack').classList.contains('active'))window.openAutotrack();},400);return;
       }
-      readCatalog();
+      if(window.canAutoRead?.('autotrack/catalog')??true)readCatalog();
     }
     updateMode();
     await tutorialReady;if(!tutorialSeen){lesson=0;showLesson();}

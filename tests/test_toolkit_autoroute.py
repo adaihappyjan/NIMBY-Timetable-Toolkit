@@ -320,6 +320,96 @@ def mock_local_map(tmp_path,monkeypatch):
     return path
 
 
+def station_siding(points):
+    f=feature(points)
+    f['properties']['service']='siding'
+    return f
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+def test_closed_siding_uses_one_real_through_track_for_both_legs(tmp_path,monkeypatch,reverse):
+    mock_local_map(tmp_path,monkeypatch)
+    # The nearest isolated siding has no outlet. The next siding joins the
+    # main on one side only, forcing one leg to reverse at the turnout.
+    fs=[feature([(50,1000),(1100,1000),(4000,1000)]),
+        station_siding([(1100,1000),(1600,1200),(2700,1200)]),
+        station_siding([(1650,1220),(2750,1220)])]
+    monkeypatch.setattr(route,'decode',lambda *a,**kw:dict(features=fs,tiles=1,bytesRead=1))
+    monkeypatch.setattr(route,'network_route',lambda *a:pytest.fail('unnecessary expansion'))
+    points=[ll(100,1000),ll(2100,1220),ll(3900,1000)]
+    if reverse:points.reverse()
+    req=dict(save=str(save_fixture(tmp_path)),preset='auto',via=[dict(coord=points[1])],
+             from_coord=points[0],to_coord=points[2])
+    result=at.dispatch(req)
+    assert result['successful_legs']==2 and result['requires_snap_confirmation']
+    for leg,side in zip(result['legs'],(1,0)):
+        info=leg['preview']['routing']
+        change,=info['approach_adjustments']
+        assert change['reason']=='parallel' and change['endpoint']==side
+        assert change['coord']==pytest.approx(ll(2100,1000),abs=1e-8)
+        assert change['old_snap_m']==0 and 130<change['snap_m']<133
+        assert change['blueprint_gap_m']>=130
+        assert info['search_padding_m']==3000
+    output=tmp_path/'test.nimbyrails5'
+    with pytest.raises(ValueError,match='端点'):
+        at.dispatch(dict(req,apply=True,output=str(output),fingerprint=result['fingerprint']))
+    assert not output.exists()
+
+
+@pytest.mark.parametrize('siding',[
+    feature([(2100,1100),(3000,1100)]),  # too far
+    feature([(2100,1020),(3000,1020)],layer=1),
+    feature([(2100,1020),(3000,1020)],brunnel='tunnel'),
+    feature([(2500,1010),(2500,1070)]),  # crossing direction
+])
+def test_closed_station_cannot_leak_to_unrelated_track(tmp_path,monkeypatch,siding):
+    path=mock_local_map(tmp_path,monkeypatch)
+    fs=[feature([(0,1000),(3800,1000)]),siding]
+    points=[ll(200,1000),ll(2500,siding['geometry']['coordinates'][0][0]['y'])]
+    batches=[]
+    def decode(*args,**kwargs):
+        batches.append(1)
+        return dict(features=fs,tiles=1,bytesRead=1)
+    monkeypatch.setattr(route,'decode',decode)
+    with pytest.raises(route.IsolatedEndpoint,match='终点'):
+        route.automatic_route(dict(from_coord=points[0],to_coord=points[1]),[])
+    assert len(batches)==1
+    # A sparse search must respect the same boundary test.
+    def sparse(request,**kwargs):
+        inspected=list(request['tiles'])+[(9000+i,8192) for i in range(256-len(request['tiles']))]
+        return dict(decode(),inspected=inspected,frontier=[[8194,8192]])
+    monkeypatch.setattr(route,'decode_request',sparse)
+    with pytest.raises(route.IsolatedEndpoint,match='终点'):
+        route.network_route(path,points)
+    assert len(batches)==2
+
+
+def test_connected_siding_is_preserved_at_a_terminus_and_when_main_is_ambiguous():
+    fs=[feature([(50,1000),(1100,1000),(4000,1000)]),
+        station_siding([(1100,1000),(1600,1200),(2700,1200)])]
+    args=(ll(200,1000),ll(2000,1200),'rail',[8192,8192,8192,8192])
+    _,terminus=route.choose_route(fs,*args)
+    assert terminus['snap_m']==[0,0]
+    _,via=route.choose_route(fs,*args,(1,))
+    assert via['snap_m'][1]>100 and via['approach_adjustments'][0]['reason']=='parallel'
+    fs.append(feature([(1100,1000),(1500,1020),(3900,1020)]))
+    _,uncertain=route.choose_route(fs,*args,(1,))
+    assert uncertain['snap_m']==[0,0]
+
+
+def test_parallel_selection_rejects_ambiguous_or_outgoing_tracks():
+    closed=[8192,8192,8192,8192]
+    fs=[feature([(0,1000),(3800,1000)]),feature([(2100,1020),(3000,1020)],subclass='tram')]
+    with pytest.raises(route.IsolatedEndpoint,match='终点'):
+        route.route_graph(fs,ll(200,1000),ll(2500,1020),'auto',closed)
+    fs=[feature([(100,1000),(3800,1000)]),feature([(100,1020),(3800,1020)])]
+    with pytest.raises(ValueError,match='多组'):
+        route.choose_route(fs,ll(200,1000),ll(3500,1020),'rail',closed)
+    fs=[feature([(0,1000),(3800,1000)]),feature([(2000,1020),(4096,1020)])]
+    with pytest.raises(ValueError,match='没有连续铁路路径'):
+        route.choose_route(fs,ll(200,1000),ll(3500,1020),'rail',closed)
+
+
 def test_automatic_route_follows_long_detour_beyond_eight_km(tmp_path,monkeypatch):
     mock_local_map(tmp_path,monkeypatch)
     # Both ends are on the same longitude, but the continuous track bends

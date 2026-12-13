@@ -173,6 +173,19 @@ grid or strip map. Search/sort does not cancel hidden selections. Branch groupin
 merges shared sections of the same line, not unrelated lines with the same origin.
 Override groups if needed. Interchanges require matching station IDs.
 
+Quick selection changes trigger a single redraw. Maps with over 180 lines or
+a draw time above 650 ms default to batch selection. Click **Update map**
+once or enable **Redraw after selection changes**. Station search and export
+refresh the map first. After a failed or cancelled read, use the page's read
+button to retry. Switching tabs keeps results for the same save.
+
+Metro maps default to **Draw express services alongside local lines**.
+When both services stop at the same two stations and one serves additional
+stops along a nearly straight path between them, the local stops set the
+spacing. The express line passes beside the skipped stations. This is
+inferred from stops and coordinates. Turn it off if services take separate
+routes. Exported JSON preserves the original stops.
+
 Geographic, octolinear and metro maps stack recognized Chinese and English
 names by default. Choose the original or a preferred language under Station
 labels. Crowded maps may expand beyond the minimum canvas size. The count

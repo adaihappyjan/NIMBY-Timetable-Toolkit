@@ -1,0 +1,18 @@
+NIMBY Timetable Toolkit v2.5.3
+自动铺轨与线路图改进
+
+• 遇到孤立股道时先检查附近的平行股道。途经站可沿道岔寻找通过正线。预览会标明吸附偏差，调整端点后需确认才可写入。
+• 大图支持批量勾选，选好后点「更新线路图」。开启自动重绘时，连续勾选只更新一次。导出前自动更新。
+• 切回页面保留同一存档的读取结果。失败或取消后可手动重试。
+• 普通线与快车在同一段近直线区间运行时，按普通线的站序安排间距，减少中间站被挤到相邻线路上的情况。
+• 快车从跳过的车站旁连续通过。停站、换乘和导出的原始站序保持不变。
+• 常规和网格布局默认启用「跳站快车并排绘制」。画图时根据停站和坐标推断走向，若实际走线不同，可取消勾选。
+
+Automatic track routing and transit maps
+
+• Check parallel tracks near isolated sidings and use local turnouts to identify through tracks at intermediate stops. Review adjusted endpoints before writing.
+• Select lines in batches on large maps, then click “Update map”. Automatic redraw combines quick changes. Export always uses the latest selection.
+• Keep results when returning to a page. Retry failed or cancelled reads manually.
+• Local stops set the spacing on nearly straight sections shared with express services. This reduces detours that can displace nearby lines.
+• Express lines pass beside skipped stops. Actual stops, transfers and exported stop sequences are preserved.
+• Regular and grid layouts infer shared sections from stop sequences and coordinates by default. Turn off “Draw express services alongside local lines” if the routes follow separate tracks.
