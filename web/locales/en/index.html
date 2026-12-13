@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071827">
   <title>NIMBY Rails Operations workspace</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <script src="/locale.js"></script>
   <script src="/startup.js"></script>
   <link rel="stylesheet" href="/styles.css">
@@ -13,60 +14,65 @@
   <link rel="stylesheet" href="/usability.css">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/linestyle.css">
+  <link rel="stylesheet" href="/ui-icons.css">
 </head>
 <body>
   <section id="startup-error" role="alert" hidden style="position:fixed;top:12px;left:260px;right:20px;z-index:10000;padding:16px;border:1px solid #efab64;border-radius:12px;background:#291f19;color:#fff;box-shadow:0 4px 20px #0008">
     <strong>The toolkit interface did not finish loading</strong>
     <p id="startup-error-detail" style="white-space:pre-wrap;overflow-wrap:anywhere">Checking startup status…</p>
-    <button id="startup-reload" type="button">Reload interface</button>
+    <button id="startup-reload" data-icon="refresh" type="button">Reload interface</button>
     <small>Reloads only the toolkit interface; does not restart the game or rerun startup cleanup.</small>
   </section>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark"><span></span><span></span><span></span></div>
-        <div><strong>NIMBY</strong><small>Operations workspace</small></div>
+        <img class="brand-mark" src="/assets/toolkit.svg" width="38" height="38" alt="">
+        <div class="brand-name"><strong>NIMBY</strong><small>Operations workspace</small></div>
+        <button id="nav-toggle" type="button" aria-controls="main-nav" aria-expanded="true">
+          <span data-icon="panel"></span><span data-icon="menu"></span>
+          <span hidden class="expand-label">Expand navigation</span><span hidden class="collapse-label">Collapse navigation</span>
+        </button>
       </div>
       <nav id="main-nav" aria-label="Main navigation">
-        <button class="nav-item active" data-view="dashboard" title="Overview &amp; health"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg></span>Overview & health</button>
+        <button class="nav-item active" data-view="dashboard" title="Overview &amp; health"><span class="nav-label">Overview & health</span></button>
         <details class="nav-drawer" open><summary>Line management</summary>
-        <button class="nav-item" data-view="linestyle" title="Line icons and tags"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="9" r="1.5"/></svg></span>Line icons and tags</button>
-        <button class="nav-item" data-view="workspace" title="Read saves; configure, diagnose and verify lines in batches"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Line workspace</button>
-        <button class="nav-sub" data-jump="stations">Rename stations</button>
+        <button class="nav-item" data-view="linestyle" title="Line icons and tags"><span class="nav-label">Line icons and tags</span></button>
+        <button class="nav-item" data-view="workspace" title="Read saves; configure, diagnose and verify lines in batches"><span class="nav-label">Line workspace</span></button>
+        <button class="nav-sub" data-jump="stations"><span class="nav-label">Rename stations</span></button>
         </details>
         <details class="nav-drawer" open><summary>Timetables and dispatch</summary>
-        <button class="nav-item" data-view="timetable" title="Calculate theoretical plans or edit dwell times and operating orders in detail"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>Timetables</button>
-        <button class="nav-item" data-view="extensions" title="Depot joins"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15"/><path d="M15 4l4 4-4 4"/><path d="M20 16H5"/><path d="M9 12l-4 4 4 4"/></svg></span>Depot joins</button>
-        <button class="nav-sub" data-jump="audit">Weekly connections and depots</button>
-        <button class="nav-sub" data-jump="corridor">Shared-track coordination</button>
+        <button class="nav-item" data-view="timetable" title="Calculate theoretical plans or edit dwell times and operating orders in detail"><span class="nav-label">Timetables</span></button>
+        <button class="nav-item" data-view="extensions" title="Depot joins"><span class="nav-label">Depot joins</span></button>
+        <button class="nav-sub" data-jump="audit"><span class="nav-label">Weekly connections and depots</span></button>
+        <button class="nav-sub" data-jump="corridor"><span class="nav-label">Shared-track coordination</span></button>
         </details>
         <details class="nav-drawer" open><summary>Maps and construction</summary>
-        <button class="nav-item" data-view="realnet" title="Real-world network"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></span>Real-world network</button>
-        <button class="nav-item" data-view="map" title="Route maps"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18" r="2.2"/><circle cx="18.5" cy="5" r="2.2"/><path d="M7.7 18H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h7.3"/></svg></span>Route maps</button>
-        <button class="nav-item" data-view="autotrack" title="Automatic track laying"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18"/><path d="M16 3v18"/><path d="M5 7h14"/><path d="M5 12h14"/><path d="M5 17h14"/></svg></span>Automatic track laying</button>
+        <button class="nav-item" data-view="realnet" title="Real-world network"><span class="nav-label">Real-world network</span></button>
+        <button class="nav-item" data-view="map" title="Route maps"><span class="nav-label">Route maps</span></button>
+        <button class="nav-item" data-view="autotrack" title="Automatic track laying"><span class="nav-label">Automatic track laying</span></button>
         </details>
         <details class="nav-drawer"><summary>Operating analysis</summary>
-        <button class="nav-item" data-view="analytics" title="Operating analysis"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5h18"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/></svg></span>Operating analysis</button>
-        <button class="nav-item" data-view="history" title="History comparison"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3.5 8.5"/><path d="M3.5 4v4.5H8"/><path d="M12 8v4.5l3 1.8"/></svg></span>History comparison</button>
-        <button class="nav-sub" data-jump="accounting">Operating rankings</button>
-        <button class="nav-sub" data-jump="demand">Adjust travel demand</button>
+        <button class="nav-item" data-view="analytics" title="Operating analysis"><span class="nav-label">Operating analysis</span></button>
+        <button class="nav-item" data-view="history" title="History comparison"><span class="nav-label">History comparison</span></button>
+        <button class="nav-sub" data-jump="accounting"><span class="nav-label">Operating rankings</span></button>
+        <button class="nav-sub" data-jump="demand"><span class="nav-label">Adjust travel demand</span></button>
         </details>
         <details class="nav-drawer"><summary>Mods and advanced tools</summary>
-        <button class="nav-item" data-view="binder" title="Generate rule packs and object-binding checklists; some rules still need manual activation in game"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1"/></svg></span>Batch binding</button>
-        <button class="nav-item" data-view="vehicle" title="Vehicle workshop"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10.5h14"/><path d="M9 14h.01"/><path d="M15 14h.01"/><path d="M8.5 17L7 21"/><path d="M15.5 17l1.5 4"/></svg></span>Vehicle workshop</button>
-        <button class="nav-item" data-view="scripts" title="Generate game extension scripts; they are not enabled automatically in game"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/><path d="M13.5 5l-3 14"/></svg></span>Script rules</button>
-        <button class="nav-item" data-view="tilecache" title="ORM Map cache"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8l9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16l9 4.5 9-4.5"/></svg></span>ORM Map cache</button>
-        <button class="nav-sub" data-jump="maker">Create icon pack</button>
-        <button class="nav-sub" data-jump="diagnostic">Install and diagnose</button>
+        <button class="nav-item" data-view="binder" title="Generate rule packs and object-binding checklists; some rules still need manual activation in game"><span class="nav-label">Batch binding</span></button>
+        <button class="nav-item" data-view="vehicle" title="Vehicle workshop"><span class="nav-label">Vehicle workshop</span></button>
+        <button class="nav-item" data-view="scripts" title="Generate game extension scripts; they are not enabled automatically in game"><span class="nav-label">Script rules</span></button>
+        <button class="nav-item" data-view="tilecache" title="ORM Map cache"><span class="nav-label">ORM Map cache</span></button>
+        <button class="nav-sub" data-jump="maker"><span class="nav-label">Create icon pack</span></button>
+        <button class="nav-sub" data-jump="diagnostic"><span class="nav-label">Install and diagnose</span></button>
         </details>
         <details class="nav-drawer"><summary>Save management</summary>
-        <button class="nav-item" data-view="cleanup" title="Copy cleanup"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></svg></span>Copy cleanup</button>
-        <button class="nav-sub" data-jump="tasks">Tasks and verification</button>
+        <button class="nav-item" data-view="cleanup" title="Copy cleanup"><span class="nav-label">Copy cleanup</span></button>
+        <button class="nav-sub" data-jump="tasks"><span class="nav-label">Tasks and verification</span></button>
         </details>
         <details class="nav-drawer"><summary>Help and about</summary>
-        <button class="nav-item" data-view="learn" title="Tutorials"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.3-4.5-2-8-2v13c3.5 0 6 .7 8 2 2-1.3 4.5-2 8-2v-13c-3.5 0-6 .7-8 2z"/><path d="M12 6.5v13"/></svg></span>Tutorials</button>
-        <button class="nav-item" data-view="roadmap" title="Features"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6l1.5 1.5L7.5 5"/><path d="M3.5 12l1.5 1.5L7.5 11"/><path d="M3.5 18l1.5 1.5L7.5 17"/><path d="M11.5 6.3H20"/><path d="M11.5 12.3H20"/><path d="M11.5 18.3H20"/></svg></span>Features</button>
-        <button class="nav-item" data-view="author" title="About"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg></span>About</button>
+        <button class="nav-item" data-view="learn" title="Tutorials"><span class="nav-label">Tutorials</span></button>
+        <button class="nav-item" data-view="roadmap" title="Features"><span class="nav-label">Features</span></button>
+        <button class="nav-item" data-view="author" title="About"><span class="nav-label">About</span></button>
         </details>
       </nav>
       <div class="sidebar-foot">
@@ -75,6 +81,7 @@
       </div>
     </aside>
 
+    <div id="nav-hint" aria-hidden="true" hidden></div>
     <main>
       <header class="topbar">
         <div>
@@ -83,85 +90,86 @@
         </div>
         <div class="top-actions">
           <label class="language-control" title="Language"><span class="sr-only">Language</span><select id="language-select" aria-label="Language"><option value="auto">Follow system</option><option value="en" lang="en">English</option><option value="zh-CN" lang="zh-CN">简体中文</option></select></label>
-          <button class="secondary-button" id="open-tutorial" type="button">Tutorials</button>
+          <button class="command-open" id="command-open" type="button" data-icon="search" aria-label="Search tools" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" aria-controls="cmdk" title="Search tools"><kbd>Ctrl K</kbd></button>
+          <button class="secondary-button" id="open-tutorial" data-icon="learn" type="button">Tutorials</button>
           <span class="local-chip">● Local only</span>
-          <button class="update-chip" id="update-check" type="button" title="Check for toolkit updates"><span class="update-dot">↻</span><span id="update-label">Check for updates</span></button>
-          <button class="icon-button" id="refresh-files" title="Refresh files">↻</button>
+          <button class="update-chip" id="update-check" type="button" title="Check for toolkit updates"><span class="update-dot" data-icon="update"></span><span id="update-label">Check for updates</span></button>
+          <button class="icon-button" id="refresh-files" data-icon="refresh" title="Refresh files" aria-label="Refresh files"></button>
         </div>
       </header>
-      <div class="source-strip"><button data-jump="dashboard" title="Change save" id="active-source"></button>
-        <button id="source-changed" hidden>Source updated · Read again</button>
-        <span hidden id="written-copy"><span id="written-name"></span><button id="use-written">Continue editing this copy</button></span>
+      <div class="source-strip"><button data-jump="dashboard" title="Change save" id="active-source" data-icon="folder"></button>
+        <button id="source-changed" data-icon="refresh" hidden>Source updated · Read again</button>
+        <span hidden id="written-copy"><span id="written-name"></span><button id="use-written" data-icon="next">Continue editing this copy</button></span>
       </div>
 
       <aside class="update-banner" id="update-banner" role="status" hidden>
-        <div class="update-banner-icon">↑</div>
+        <div class="update-banner-icon" data-icon="update"></div>
         <div class="update-banner-copy">
           <strong id="update-title">New version available</strong>
           <small id="update-detail">Download and install safely from the toolkit.</small>
           <details id="update-notes-box" hidden><summary>Release notes</summary><pre id="update-notes"></pre></details>
         </div>
         <label class="update-auto"><input id="update-auto-check" data-auto-update type="checkbox" checked> Check automatically on startup</label>
-        <button class="text-button" id="update-dismiss" type="button">Later</button>
-        <button class="primary-button" id="update-install" type="button">Download update and restart</button>
+        <button class="text-button" id="update-dismiss" data-icon="timetable" type="button">Later</button>
+        <button class="primary-button" id="update-install" data-icon="import" type="button">Download update and restart</button>
       </aside>
 
       <section class="view" id="view-autotrack">
-        <div class="section-header"><div><p class="eyebrow aqua">TRACK BLUEPRINTS</p><h2>Follow the game map section by section, in stop order.</h2><p>Add intermediate stops, inspect failures section by section and generate a new copy after adjusting the plan. Connection gaps are left near stations; platforms, points and signals are not changed automatically.</p></div><button class="text-button" id="at-help">Tutorial</button></div>
-        <article class="panel" id="at-tutorial" hidden aria-label="Automatic track laying: first-use tutorial"><h3 id="at-tutorial-title">First use</h3><p id="at-tutorial-text"></p><div class="button-row"><button class="secondary-button" id="at-tutorial-back">Back</button><button class="primary-button" id="at-tutorial-next">Next</button><button class="text-button" id="at-tutorial-close">Read later</button></div></article>
+        <div class="section-header"><div><p class="eyebrow aqua">TRACK BLUEPRINTS</p><h2>Follow the game map section by section, in stop order.</h2><p>Add intermediate stops, inspect failures section by section and generate a new copy after adjusting the plan. Connection gaps are left near stations; platforms, points and signals are not changed automatically.</p></div><button class="text-button" id="at-help" data-icon="learn">Tutorial</button></div>
+        <article class="panel" id="at-tutorial" hidden aria-label="Automatic track laying: first-use tutorial"><h3 id="at-tutorial-title">First use</h3><p id="at-tutorial-text"></p><div class="button-row"><button class="secondary-button" id="at-tutorial-back" data-icon="back">Back</button><button class="primary-button" id="at-tutorial-next" data-icon="next">Next</button><button class="text-button" id="at-tutorial-close" data-icon="timetable">Read later</button></div></article>
         <article class="panel">
           <div class="panel-heading"><h3>① Select save and route</h3><span class="local-chip">Offline preview · No timetable JSON required</span></div>
-          <p>Uses the save selected in Overview & health: <strong id="at-save-name">Not selected</strong> <button class="text-button" id="at-choose-save">Select a save</button></p>
-          <p id="at-catalog-state" role="status">Opening this page automatically reads stations, game map data and local routes.</p><button class="secondary-button" id="at-refresh">Read again</button>
+          <p>Uses the save selected in Overview & health: <strong id="at-save-name">Not selected</strong> <button class="text-button" id="at-choose-save" data-icon="folder">Select a save</button></p>
+          <p id="at-catalog-state" role="status">Opening this page automatically reads stations, game map data and local routes.</p><button class="secondary-button" id="at-refresh" data-icon="refresh">Read again</button>
           <div class="form-grid">
-            <label>Route source<select id="at-preset"><option value="auto">Auto · Connect multiple stops in order</option><option value="file">Auto-detected local GeoJSON</option><option value="vandry-dessane">Vandry–Dessane · Reference route</option><option value="custom">Manual import (fallback)</option></select></label>
-            <label>Origin (search, or enter longitude,Latitude)<input id="at-from" list="at-stations" placeholder="Type a station name and select a complete result"></label>
+            <label><span class="rail-label" data-icon="map">Route source</span><select id="at-preset"><option value="auto">Auto · Connect multiple stops in order</option><option value="file">Auto-detected local GeoJSON</option><option value="vandry-dessane">Vandry–Dessane · Reference route</option><option value="custom">Manual import (fallback)</option></select></label>
+            <label><span class="rail-label" data-icon="pin">Origin (search, or enter longitude,Latitude)</span><input id="at-from" list="at-stations" placeholder="Type a station name and select a complete result"></label>
             <div id="at-via-panel" class="at-wide">
               <h3>Intermediate stops · Connect from top to bottom</h3>
               <p>Origin → Intermediate stops 1 → Intermediate stops 2 → … → destination. Up to 40 stops; move entries up/down to reorder. Removing a stop changes only the plan, not the game station. Preview again after removal.</p>
               <div id="at-via-list"></div>
-              <button type="button" class="secondary-button" id="at-add-via">＋ Add intermediate stop</button>
-              <button type="button" class="secondary-button" id="at-discover">Find intermediate stations between endpoints</button>
+              <button type="button" class="secondary-button" id="at-add-via" data-icon="add">Add intermediate stop</button>
+              <button type="button" class="secondary-button" id="at-discover" data-icon="search">Find intermediate stations between endpoints</button>
               <p>Find only built or blueprint stations already in the save; never create stations. Select complete endpoint names first. Candidates follow the railway route, not a straight line. There is no endpoint-distance cap, but large map areas may need separate batches. Existing intermediate stops are not used in this search.</p>
               <div id="at-discovery" hidden>
                 <p id="at-discovery-summary" role="status"></p>
                 <div id="at-discovery-list"></div>
                 <label><input type="checkbox" id="at-discovery-replace">Replace the current intermediate-stop list with selected stations (does not change game stations)</label>
-                <button type="button" class="secondary-button" id="at-use-discovery" disabled>Use selected stations as intermediate stops</button>
+                <button type="button" class="secondary-button" id="at-use-discovery" data-icon="check" disabled>Use selected stations as intermediate stops</button>
               </div>
             </div>
-            <label>Destination (search, or enter longitude,Latitude)<input id="at-to" list="at-stations" placeholder="Type a station name and select a complete result"></label>
+            <label><span class="rail-label" data-icon="flag">Destination (search, or enter longitude,Latitude)</span><input id="at-to" list="at-stations" placeholder="Type a station name and select a complete result"></label>
             <datalist id="at-stations"></datalist>
-            <label>Real-world railway category<select id="at-rail-type"><option value="auto">Auto · All visible railway types</option><option value="rail">Railway rail</option><option value="light_rail">Light rail light_rail</option><option value="subway">Metro subway</option><option value="tram">Tram tram</option><option value="narrow_gauge">Narrow gauge narrow_gauge</option><option value="monorail">Monorail monorail</option><option value="funicular">Funicular funicular</option></select></label>
-            <label>Local routes<select id="at-route-path"><option value="">Not read yet</option></select></label>
-            <label>Game vector map (auto-detected; path can be corrected)<input id="at-map-path" placeholder="Game directory/resources/maps/osm400.pmtiles"></label>
-            <label>Custom route file<input id="at-file" type="file" accept=".json,.geojson,application/json" disabled></label>
-            <label>Structure mode<select id="at-structure"><option value="auto">Auto · Ground by default; preserve mapped bridges and tunnels</option><option value="ground">All at ground level (ignore mapped bridges and tunnels)</option><option value="bridge">All elevated · Level +1</option><option value="tunnel">All tunnel · Level -1</option></select></label>
-            <label>Water / road avoidance<select id="at-obstacles"><option value="bridge">Raise potential conflicts by one level +1</option><option value="tunnel">Lower potential conflicts by one level -1</option><option value="off">Off · Keep only mapped bridges and tunnels</option></select><small>Applies only to automatic structures. Conservative estimates from map data may add extra bridges or tunnels. This is not an in-game collision check.</small></label>
-            <label>Player track / station avoidance<select id="at-player-obstacles"><option value="off">Off · Stop at existing player tracks</option><option value="bridge">Raise potential conflicts · +1 level</option><option value="tunnel">Lower potential conflicts · -1 level</option></select><small>Includes built and blueprint tracks and platforms; adjusts only new blueprints. Existing grade-separated crossings stay unchanged, and endpoint connection gaps remain. If the target level is occupied, generation stops instead of adding further height changes.</small></label>
-            <label>Station-center protection radius (m)<input id="at-player-radius" type="number" value="60" min="10" max="200" disabled><small>Applies when player-facility avoidance is enabled. A ground-level circle around each station center approximates the station area, not its physical building outline. The current section's endpoints are excluded. Check clearance and gradients in game.</small></label>
+            <label><span class="rail-label" data-icon="autotrack">Real-world railway category</span><select id="at-rail-type"><option value="auto">Auto · All visible railway types</option><option value="rail">Railway rail</option><option value="light_rail">Light rail light_rail</option><option value="subway">Metro subway</option><option value="tram">Tram tram</option><option value="narrow_gauge">Narrow gauge narrow_gauge</option><option value="monorail">Monorail monorail</option><option value="funicular">Funicular funicular</option></select></label>
+            <label><span class="rail-label" data-icon="folder">Local routes</span><select id="at-route-path"><option value="">Not read yet</option></select></label>
+            <label><span class="rail-label" data-icon="realnet">Game vector map (auto-detected; path can be corrected)</span><input id="at-map-path" placeholder="Game directory/resources/maps/osm400.pmtiles"></label>
+            <label><span class="rail-label" data-icon="import">Custom route file</span><input id="at-file" type="file" accept=".json,.geojson,application/json" disabled></label>
+            <label><span class="rail-label" data-icon="tilecache">Structure mode</span><select id="at-structure"><option value="auto">Auto · Ground by default; preserve mapped bridges and tunnels</option><option value="ground">All at ground level (ignore mapped bridges and tunnels)</option><option value="bridge">All elevated · Level +1</option><option value="tunnel">All tunnel · Level -1</option></select></label>
+            <label><span class="rail-label" data-icon="water">Water / road avoidance</span><select id="at-obstacles"><option value="bridge">Raise potential conflicts by one level +1</option><option value="tunnel">Lower potential conflicts by one level -1</option><option value="off">Off · Keep only mapped bridges and tunnels</option></select><small>Applies only to automatic structures. Conservative estimates from map data may add extra bridges or tunnels. This is not an in-game collision check.</small></label>
+            <label><span class="rail-label" data-icon="turnout">Player track / station avoidance</span><select id="at-player-obstacles"><option value="off">Off · Stop at existing player tracks</option><option value="bridge">Raise potential conflicts · +1 level</option><option value="tunnel">Lower potential conflicts · -1 level</option></select><small>Includes built and blueprint tracks and platforms; adjusts only new blueprints. Existing grade-separated crossings stay unchanged, and endpoint connection gaps remain. If the target level is occupied, generation stops instead of adding further height changes.</small></label>
+            <label><span class="rail-label" data-icon="shield">Station-center protection radius (m)</span><input id="at-player-radius" type="number" value="60" min="10" max="200" disabled><small>Applies when player-facility avoidance is enabled. A ground-level circle around each station center approximates the station area, not its physical building outline. The current section's endpoints are excluded. Check clearance and gradients in game.</small></label>
             <details class="at-wide"><summary>Advanced · Track types, connection gap and range</summary>
             <div id="at-track-tools" hidden>
-              <label>Filter mod tracks<input id="at-track-search" type="search" placeholder="Name, asset key, speed or ID"></label>
+              <label><span class="rail-label" data-icon="search">Filter mod tracks</span><input id="at-track-search" type="search" placeholder="Name, asset key, speed or ID"></label>
               <small id="at-track-count"></small>
-              <button id="at-track-sync" type="button">Use the ground track for bridges and tunnels</button>
+              <button id="at-track-sync" data-icon="copy" type="button">Use the ground track for bridges and tunnels</button>
               <p class="repair-note">Tracks already in use appear first. Filtering keeps your selections. Check all three structures before building. Double tracks are 5 m apart. Check special gauges and rolling stock in the game.</p>
-            </div><div class="form-grid"><label>Ground track type<select id="at-variant"><option value="6">Medium speed · 160 km/h (default)</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
-            <label>Bridge track type<select id="at-bridge-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
-            <label>Tunnel track type<select id="at-tunnel-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
-            <label>Track-connection margin (m)<input id="at-gap" type="number" value="50" min="20" max="200"></label>
-            <label>Start distance (m)<input id="at-start" type="number" value="0" min="0" step="1"></label>
-            <label>End distance (m; blank means end of route)<input id="at-end" type="number" min="0" step="1" placeholder="Entire section"></label></div></details>
+            </div><div class="form-grid"><label><span class="rail-label" data-icon="ground">Ground track type</span><select id="at-variant"><option value="6">Medium speed · 160 km/h (default)</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
+            <label><span class="rail-label" data-icon="bridge">Bridge track type</span><select id="at-bridge-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
+            <label><span class="rail-label" data-icon="tunnel">Tunnel track type</span><select id="at-tunnel-variant"><option value="6">Medium speed · 160 km/h</option><option value="2">High speed · 350 km/h</option><option value="4">Tram · 60 km/h</option></select></label>
+            <label><span class="rail-label" data-icon="join">Track-connection margin (m)</span><input id="at-gap" type="number" value="50" min="20" max="200"></label>
+            <label><span class="rail-label" data-icon="pin">Start distance (m)</span><input id="at-start" type="number" value="0" min="0" step="1"></label>
+            <label><span class="rail-label" data-icon="flag">End distance (m; blank means end of route)</span><input id="at-end" type="number" min="0" step="1" placeholder="Entire section"></label></div></details>
           </div>
           <details id="at-geometry">
             <summary>Edit route coordinates · GeoJSON</summary>
             <p>Enter longitude and latitude per line. You can copy one segment from the preview. Editing switches to a custom centerline and rechecks conflicts. Bridge, tunnel and station tags are omitted.</p>
             <div class="button-row"><select id="at-leg-choice" aria-label="Preview segment"></select>
-            <button id="at-clone-route" disabled>Copy preview segment</button><button id="at-undo-route" disabled>Undo</button><button id="at-redo-route" disabled>Redo</button></div>
+            <button id="at-clone-route" data-icon="copy" disabled>Copy preview segment</button><button id="at-undo-route" data-icon="undo" disabled>Undo</button><button id="at-redo-route" data-icon="redo" disabled>Redo</button></div>
             <textarea rows="7" id="at-points" aria-label="Route coordinates" placeholder="121.4500,31.2300"></textarea>
-            <div class="button-row"><button id="at-use-route">Use coordinates and preview</button><button id="at-export-route">Download GeoJSON</button></div>
+            <div class="button-row"><button id="at-use-route" data-icon="preview">Use coordinates and preview</button><button id="at-export-route" data-icon="import">Download GeoJSON</button></div>
           </details>
-          <button class="primary-button" id="at-preview">② Check conflicts and preview</button>
+          <button class="primary-button" id="at-preview" data-icon="preview">② Check conflicts and preview</button>
           <p class="repair-note">Choose stations from the save or enter coordinates. Endpoints must be at least 100 m apart. Long routes use a bidirectional rail search with a 16,384 tile budget. You can split the route at intermediate stations. Up to 40 stops and 8,000 track nodes per plan. Keep routes on one side of the date line. Advanced settings list verified mod tracks from the current save.</p>
         </article>
         <article class="panel">
@@ -170,15 +178,15 @@
           <div id="at-leg-results" aria-live="polite"></div>
           <svg id="at-map" viewBox="0 0 900 320" role="img" aria-label="Offline route preview; cyan means ground level and orange means bridges" style="width:100%;height:320px;background:#0b1e2c;border-radius:12px"></svg>
           <p>Cyan: ground level　Orange: bridges at level +1　Purple: tunnels at level -1. Red stops touch failed sections. Partial generation leaves these sections empty without connecting across them. Blueprints are written to a new test save; Export preview plan saves only a JSON report. No terrain is shown, so check gradients and clearance in game.</p>
-          <div class="button-row"><button id="at-zoom-in">Zoom in</button><button id="at-zoom-out">Zoom out</button><button id="at-fit">Full route</button>
-          <button id="at-conflict" disabled>Locate next conflict</button></div>
+          <div class="button-row"><button id="at-zoom-in" data-icon="zoomIn">Zoom in</button><button id="at-zoom-out" data-icon="zoomOut">Zoom out</button><button id="at-fit" data-icon="fit">Full route</button>
+          <button id="at-conflict" data-icon="warning" disabled>Locate next conflict</button></div>
           <small>Red dashes indicate conflicts. Yellow dashes indicate possible duplicates. Click a segment to see its coordinates in the editor.</small>
           <ul id="at-warnings"></ul>
           <label id="at-snap-wrap" hidden><input id="at-snap-accept" type="checkbox">I checked the adjusted endpoint positions.</label>
           <label id="at-overlap-wrap" hidden><input id="at-overlap-accept" type="checkbox">I checked the yellow dashes and intend to build along existing tracks on a separate level.</label>
           <label id="at-partial-wrap" hidden><input id="at-partial-accept" type="checkbox">Generate only sections that passed; skip failed sections. I understand gaps must be connected manually in game.</label>
           <label><input id="at-accept" type="checkbox">I will save my game first, inspect the new copy while paused and leave the main save untouched.</label>
-          <div class="button-row"><button class="primary-button" id="at-apply" disabled>Generate new test save</button><button class="secondary-button" id="at-download" disabled>Export preview plan</button></div>
+          <div class="button-row"><button class="primary-button" id="at-apply" data-icon="write" disabled>Generate new test save</button><button class="secondary-button" id="at-download" data-icon="import" disabled>Export preview plan</button></div>
           <p id="at-output" role="status"></p>
         </article>
         <article class="panel"><h3>Where does the data come from?</h3><p>Game map data is discovered from Steam libraries. Place GeoJSON in the save directory, its routes subfolder or the toolkit's routes folder, then read again. No individual uploads needed. Timetable-export JSON is not treated as a route file.</p><p>The complete portable release includes routing components; no separate Node.js installation is needed. If missing, extract the complete package again. Source installs require Node.js 22+. GeoJSON and reference routes do not need it. Calculations run in the background without terminal windows or uploading saves/maps.</p><p>Base-map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors（ODbL）</a> / OpenMapTiles. Map data is not engineering topology. Check generated routes in a new save copy first.</p></article>
@@ -189,9 +197,9 @@
           <div class="panel-heading">
             <div><p class="step">Current session</p><h3 id="tc-state" role="status" aria-live="polite">Not read yet</h3></div>
             <div class="analytics-tools">
-              <button class="primary-button" id="tc-start">Start cache</button>
-              <button class="secondary-button" id="tc-stop" disabled>Stop background service</button>
-              <button class="text-button" id="tc-refresh">Refresh status</button>
+              <button class="primary-button" id="tc-start" data-icon="start">Start cache</button>
+              <button class="secondary-button" id="tc-stop" data-icon="stop" disabled>Stop background service</button>
+              <button class="text-button" id="tc-refresh" data-icon="refresh">Refresh status</button>
             </div>
           </div>
           <div class="tc-grid">
@@ -210,8 +218,8 @@
             <div class="analytics-tools">
               <select id="tc-style" aria-label="Railway layer"><option value="standard">Standard · Railways and stations</option><option value="maxspeed">Speed limit</option><option value="signals">Signals</option><option value="electrification">Electrification</option><option value="gauge">Track gauge</option></select>
               <select id="tc-zoom" aria-label="Zoom level"><option value="all">All zoom levels</option><option value="0">Z0</option><option value="1">Z1</option><option value="2">Z2</option><option value="3">Z3</option><option value="4">Z4</option><option value="5">Z5</option><option value="6">Z6</option><option value="7">Z7</option><option value="8">Z8</option><option value="9">Z9</option><option value="10">Z10</option><option value="11">Z11</option><option value="12">Z12</option><option value="13">Z13</option><option value="14">Z14</option><option value="15">Z15</option><option value="16">Z16</option><option value="17">Z17</option><option value="18">Z18</option><option value="19">Z19</option></select>
-              <button class="secondary-button" id="tc-latest">Most recent</button>
-              <button class="text-button" id="tc-fit">Fit all</button>
+              <button class="secondary-button" id="tc-latest" data-icon="history">Most recent</button>
+              <button class="text-button" id="tc-fit" data-icon="fit">Fit all</button>
             </div>
           </div>
           <div id="tc-map" aria-label="Cache coverage"></div>
@@ -219,12 +227,12 @@
           <p class="tc-caption">Dense areas are grouped. Filter by zoom level for detail. Coverage includes transparent tiles. This map works offline.</p>
         </article>
         <article class="panel tc-panel">
-          <div class="panel-heading"><h3>Game integration</h3><button class="secondary-button" id="tc-game-start">Enable launch with game</button></div>
+          <div class="panel-heading"><h3>Game integration</h3><button class="secondary-button" id="tc-game-start" data-icon="power">Enable launch with game</button></div>
           <p id="tc-game-status">Launch with game: not checked</p>
           <div class="analytics-tools">
             <span id="tc-layer"></span>
-            <button id="tc-opacity" class="secondary-button" hidden>Increase opacity</button>
-            <button id="tc-restore-opacity" class="text-button" hidden>Restore opacity</button>
+            <button id="tc-opacity" data-icon="tilecache" class="secondary-button" hidden>Increase opacity</button>
+            <button id="tc-restore-opacity" data-icon="restore" class="text-button" hidden>Restore opacity</button>
           </div>
           <p class="tc-caption">Only the local standard rail overlay will change. Exit the game first. The toolkit backs up your settings.</p>
           <details><summary>How game startup works</summary><p>Windows After Windows login, a silent watcher checks every 5 seconds and starts the cache when NIMBY Rails launches, without a terminal window. Disabling this removes its user startup entry. Exiting the game does not stop the cache. If you stop it manually, it stays stopped for that game session.</p></details>
@@ -235,7 +243,7 @@
           <div class="file-grid">
             <label>Game tile URL (uses the layer selected above)<input id="tc-url" readonly aria-label="Map source URL for the game"></label>
           </div>
-          <button class="secondary-button" id="tc-copy">Copy map source URL</button>
+          <button class="secondary-button" id="tc-copy" data-icon="copy">Copy map source URL</button>
           <p class="repair-note">If the game rejects a local HTTP URL, keep the original source and report the message. Do not disable system security. Stopping the service makes the local map source unavailable, including cached tiles.</p>
         </article>
         <article class="panel">
@@ -250,9 +258,9 @@
           <p><label><input type="checkbox" id="tc-offline"> Read cached tiles only (missing areas and zoom levels will not download)</label></p>
           <p><label><input type="checkbox" id="tc-auto"> Start cache when the toolkit launches (not a Windows startup entry)</label></p>
           <div class="analytics-tools">
-            <button class="primary-button" id="tc-save">Save settings</button>
-            <button class="text-button" id="tc-prune" disabled>Clean up using these rules</button>
-            <button class="text-button danger-text" id="tc-clear" disabled>Clear tile cache…</button>
+            <button class="primary-button" id="tc-save" data-icon="save">Save settings</button>
+            <button class="text-button" id="tc-prune" data-icon="cleanup" disabled>Clean up using these rules</button>
+            <button class="text-button danger-text" id="tc-clear" data-icon="cleanup" disabled>Clear tile cache…</button>
           </div>
           <p class="repair-note">Stop the service before changing its directory or port. A new directory does not move or delete the old cache. The size limit covers tile content; the database adds some overhead. Least-recently-used tiles are removed automatically. Hit/download counters cover only the current service session.</p>
           <details><summary>Usage rules and troubleshooting</summary><p>Online caching respects server expiry and revalidates on demand. Read-only caches may show old maps. HTTP 429 pauses all upstream requests and preserves the wait across restarts. Network errors are never stored as images. No regional batch downloading or global pre-caching.</p><p>Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>; Style © <a href="https://www.openrailwaymap.org/" target="_blank" rel="noopener">OpenRailwayMap</a>，<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC-BY-SA 2.0</a>。<a href="https://wiki.openstreetmap.org/wiki/OpenRailwayMap/API" target="_blank" rel="noopener">Service usage rules</a>。</p></details>
@@ -262,13 +270,13 @@
         <div class="ls-source">
           <span class="ls-version" id="ls-version">—</span>
           <select id="ls-save" aria-label="Select save"></select>
-          <button class="primary-button" id="ls-load">Read lines</button>
-            <button id="ls-refresh">Refresh saves</button>
-          <button class="secondary-button" id="tt-open" aria-controls="tt-panel" aria-expanded="false">Game tags</button>
-            <button class="secondary-button" id="ic-open" aria-controls="ic-studio" aria-expanded="false">Create icon pack</button>
+          <button class="primary-button" id="ls-load" data-icon="read">Read lines</button>
+            <button id="ls-refresh" data-icon="refresh">Refresh saves</button>
+          <button class="secondary-button" id="tt-open" data-icon="linestyle" aria-controls="tt-panel" aria-expanded="false">Game tags</button>
+            <button class="secondary-button" id="ic-open" data-icon="maker" aria-controls="ic-studio" aria-expanded="false">Create icon pack</button>
         </div>
         <article class="panel" id="tt-panel" hidden>
-          <div class="ls-heading"><h3>Game tags</h3><button id="tt-read">Read tags</button><button id="tt-export" disabled>Export custom tags as JSON</button></div>
+          <div class="ls-heading"><h3>Game tags</h3><button id="tt-read" data-icon="read">Read tags</button><button id="tt-export" data-icon="export" disabled>Export custom tags as JSON</button></div>
           <p>Supports 1.19.10 and 1.20.4. Adds tags and preserves line and train assignments. Only names and hierarchy transfer between saves.</p>
           <div id="tt-content" hidden>
             <div class="tt-columns">
@@ -280,9 +288,9 @@
               <section>
                 <label>Parent for new tags<select id="tt-parent"></select></label>
                 <label>One path per line. Use &gt; to separate levels. Slashes stay in the name<textarea id="tt-editor" rows="4" maxlength="60000" placeholder="Metro &gt; Guangzhou Metro &gt; To depot"></textarea></label>
-                <div class="ls-actions"><button id="tt-import">Import tag JSON</button><input type="file" id="tt-file" accept=".json" hidden><span id="tt-filename"></span><button id="tt-clear" hidden>Remove template</button></div>
+                <div class="ls-actions"><button id="tt-import" data-icon="import">Import tag JSON</button><input type="file" id="tt-file" accept=".json" hidden><span id="tt-filename"></span><button id="tt-clear" data-icon="cleanup" hidden>Remove template</button></div>
                 <p>Missing parents are created automatically. Identical paths are merged. Up to 40 UTF-8 bytes per name and 16 levels.</p>
-                <div class="ls-actions"><button class="secondary-button" id="tt-preview">Preview new tags</button><button class="primary-button" id="tt-write" disabled>Write a new copy</button></div>
+                <div class="ls-actions"><button class="secondary-button" id="tt-preview" data-icon="preview">Preview new tags</button><button class="primary-button" id="tt-write" data-icon="write" disabled>Write a new copy</button></div>
               </section>
             </div>
             <div id="tt-changes" class="tt-scroll"></div>
@@ -293,28 +301,28 @@
             <div class="ls-heading">
               <h3>Create icon pack</h3>
               <small>Lines · Schedules · Depot stations</small>
-              <button id="ic-close">Collapse</button>
+              <button id="ic-close" data-icon="up">Collapse</button>
             </div>
             <div class="ic-library">
               <label for="ic-local">Local icon packs</label>
               <select id="ic-local"></select>
-              <button id="ic-reload">Reopen</button>
-              <button id="ic-new">New pack</button>
-              <button id="ic-restore" hidden>Restore backup</button>
-              <button id="ic-delete" hidden>Delete pack</button>
+              <button id="ic-reload" data-icon="read">Reopen</button>
+              <button id="ic-new" data-icon="add">New pack</button>
+              <button id="ic-restore" data-icon="restore" hidden>Restore backup</button>
+              <button id="ic-delete" data-icon="cleanup" hidden>Delete pack</button>
             </div>
             <p id="ic-service-warning" role="alert" hidden>This server is too old to delete or recover packs. Save your edits and open this page from the updated toolkit.</p>
             <div class="ic-library" id="ic-trash" hidden>
               <label for="ic-deleted">Deleted packs</label>
               <select id="ic-deleted"></select>
-              <button id="ic-undelete">Restore pack</button>
+              <button id="ic-undelete" data-icon="restore">Restore pack</button>
             </div>
             <small id="ic-edit-hint" hidden>Changes update this pack in place. Replace an image to keep its filename and links in existing saves. Each save creates a backup.</small>
             <div class="ic-grid">
               <section>
                 <div class="ic-modes">
-                  <button id="ic-text" aria-pressed="true">Text badge</button>
-                  <button id="ic-image" aria-pressed="false">Import images</button>
+                  <button id="ic-text" data-icon="type" aria-pressed="true">Text badge</button>
+                  <button id="ic-image" data-icon="import" aria-pressed="false">Import images</button>
                 </div>
                 <div id="ic-badge">
                   <div class="ic-design">
@@ -331,14 +339,14 @@
                     </div>
                   </div>
                   <div class="ls-actions">
-                    <button class="secondary-button" id="ic-add">Add badge</button>
-                    <button id="ic-cancel" hidden>Cancel edit</button>
-                    <button id="ic-lines" disabled>Use selected lines</button>
+                    <button class="secondary-button" id="ic-add" data-icon="add">Add badge</button>
+                    <button id="ic-cancel" data-icon="close" hidden>Cancel edit</button>
+                    <button id="ic-lines" data-icon="map" disabled>Use selected lines</button>
                   </div>
                   <small>Batch badges use line codes and colors with automatic text contrast.</small>
                 </div>
                 <div id="ic-import" hidden>
-                  <button id="ic-drop">Choose or drop images<small>PNG · JPG · WebP</small></button>
+                  <button id="ic-drop" data-icon="photo">Choose or drop images<small>PNG · JPG · WebP</small></button>
                   <input type="file" id="ic-file" accept="image/png,image/jpeg,image/webp" multiple hidden>
                   <small>Choose multiple images up to 8 MB each. Images are centered with transparent padding and keep their proportions.</small>
                 </div>
@@ -348,34 +356,34 @@
                   <label>Pack name<input id="ic-name" maxlength="48" placeholder="My line icons"></label>
                   <label>Author<input id="ic-author" maxlength="48" placeholder="Local"></label>
                 </div>
-                <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">Allow in-game recoloring</label><button id="ic-clear" disabled>Clear</button></div>
+                <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">Allow in-game recoloring</label><button id="ic-clear" data-icon="cleanup" disabled>Clear</button></div>
                 <div class="ls-actions">
-                  <button id="ic-undo">Undo</button><button id="ic-redo">Redo</button>
-                  <button id="ic-store">Save draft</button><button id="ic-resume">Restore draft</button>
+                  <button id="ic-undo" data-icon="undo">Undo</button><button id="ic-redo" data-icon="redo">Redo</button>
+                  <button id="ic-store" data-icon="save">Save draft</button><button id="ic-resume" data-icon="restore">Restore draft</button>
                   <small id="ic-state" role="status"></small>
                 </div>
                 <details class="ic-bulk">
                   <summary>Batch editing and sorting</summary>
-                  <div class="ls-actions"><button id="ic-all">Select all</button><button id="ic-none">Deselect</button>
-                  <button id="ic-sort">Sort by name</button><button id="ic-reverse">Reverse order</button></div>
+                  <div class="ls-actions"><button id="ic-all" data-icon="select">Select all</button><button id="ic-none" data-icon="none">Deselect</button>
+                  <button id="ic-sort" data-icon="sort">Sort by name</button><button id="ic-reverse" data-icon="extensions">Reverse order</button></div>
                   <div class="ls-actions"><input id="ic-prefix" placeholder="Line" aria-label="Name prefix" maxlength="38">
                   <input id="ic-first" type="number" value="1" min="0" max="99999" aria-label="Starting number">
-                  <button id="ic-rename">Rename sequentially</button></div>
+                  <button id="ic-rename" data-icon="type">Rename sequentially</button></div>
                   <div class="ls-actions">
-                    <button id="ic-style">Apply current badge style</button>
+                    <button id="ic-style" data-icon="linestyle">Apply current badge style</button>
                     <label>Source color<input id="ic-old" type="color" value="#ffffff"></label>
                     <label>New color<input id="ic-new-color" type="color" value="#10191e"></label>
-                    <button id="ic-swap">Replace color</button>
+                    <button id="ic-swap" data-icon="extensions">Replace color</button>
                   </div>
                   <small>Sorting affects the entire pack. Renaming and recoloring affect selected items. Badges use their recipes and images require exact color matches. Editor order is local. The game determines display order.</small>
                 </details>
                 <div id="ic-items"></div>
                 <input type="file" id="ic-replacement" accept="image/png,image/jpeg,image/webp" hidden>
                 <div class="ls-actions">
-                  <button class="primary-button" id="ic-save" hidden>Save changes</button>
-                  <button class="primary-button" id="ic-build" disabled>Build icon pack</button>
-                  <a id="ic-download" hidden download>Download ZIP</a>
-                  <button class="secondary-button" id="ic-install" hidden>Install locally</button>
+                  <button class="primary-button" id="ic-save" data-icon="save" hidden>Save changes</button>
+                  <button class="primary-button" id="ic-build" data-icon="box" disabled>Build icon pack</button>
+                  <a id="ic-download" data-icon="import" hidden download>Download ZIP</a>
+                  <button class="secondary-button" id="ic-install" data-icon="import" hidden>Install locally</button>
                 </div>
                 <small id="ic-status" role="status"></small>
               </section>
@@ -386,12 +394,12 @@
               <div id="ic-materials">
                 <div class="ic-cover">
                   <canvas id="ic-cover" width="512" height="512" aria-label="Workshop cover"></canvas>
-                  <button id="ic-cover-download">Download JPG cover</button>
+                  <button id="ic-cover-download" data-icon="import">Download JPG cover</button>
                   <small>512 × 512 · RGB · &lt; 1 MB</small>
                 </div>
                 <div>
-                  <div class="ic-copy"><input id="ic-title" aria-label="Workshop title" readonly><button id="ic-copy-title">Copy title</button></div>
-                  <div class="ic-copy"><textarea id="ic-description" rows="4" aria-label="Workshop description" readonly></textarea><button id="ic-copy-desc">Copy description</button></div>
+                  <div class="ic-copy"><input id="ic-title" aria-label="Workshop title" readonly><button id="ic-copy-title" data-icon="copy">Copy title</button></div>
+                  <div class="ic-copy"><textarea id="ic-description" rows="4" aria-label="Workshop description" readonly></textarea><button id="ic-copy-desc" data-icon="copy">Copy description</button></div>
                   <ol>
                     <li>Test the local pack in the game. Save your progress, return to the main menu and open Options → Use Mod Uploader.</li>
                     <li>Choose New mod and select the pack above from the local mods list. For existing items, choose Update mod and enter an update note.</li>
@@ -405,7 +413,7 @@
           </article>
         <p>Select lines in the current save to edit icons or in-game tags. Load the new copy in the game after writing.</p><p id="ls-status" role="status">Select a save to read lines. No export required.</p>
         <div id="ls-content" hidden>
-            <button id="ls-continue" hidden>Continue editing new copy</button>
+            <button id="ls-continue" data-icon="maker" hidden>Continue editing new copy</button>
             <details id="ls-diagnostics" hidden><summary id="ls-diagnostic-summary"></summary><p id="ls-inactive" hidden></p><div id="ls-missing"></div></details>
           <div class="ls-columns">
             <article class="panel">
@@ -419,19 +427,19 @@
                 <div class="ls-actions">
                   <input id="ls-category" maxlength="60" placeholder="Category name" aria-label="Category name" list="ls-names">
                   <datalist id="ls-names"></datalist>
-                  <button id="ls-group">Save local group</button><button id="ls-ungroup">Unassign</button>
+                  <button id="ls-group" data-icon="save">Save local group</button><button id="ls-ungroup" data-icon="minus">Unassign</button>
                 </div>
               </details>
-              <div class="ls-actions"><button id="ls-visible">Select visible</button><button id="ls-eligible">Select eligible only</button><button id="ls-none">Deselect all</button><span id="ls-count"></span></div>
+              <div class="ls-actions"><button id="ls-visible" data-icon="select">Select visible</button><button id="ls-eligible" data-icon="check">Select eligible only</button><button id="ls-none" data-icon="none">Deselect all</button><span id="ls-count"></span></div>
               <small id="ls-skipped" role="status"></small><div id="ls-repair" hidden>
                 <small>Use line icons for all missing depot station icons in this save. Existing station icons and pending assignments are preserved.</small>
-                <button id="ls-sync">Fill missing depot icons</button>
+                <button id="ls-sync" data-icon="refresh">Fill missing depot icons</button>
               </div>
               <div id="ls-list"></div>
               <div class="ls-queue" id="ls-queue" hidden>
                 <div class="ls-heading">
                   <h4>Pending icons <span id="ls-pending"></span></h4>
-                  <button id="ls-reset">Clear assignments</button>
+                  <button id="ls-reset" data-icon="cleanup">Clear assignments</button>
                 </div>
                 <div id="ls-assignments"></div>
               </div>
@@ -452,18 +460,18 @@
               <div id="ls-gallery"></div>
                 <div id="ls-match" hidden>
                   <small>Choose the city and style first. Match by number within that group. Duplicate, read-only and pending assignments are skipped.</small>
-                  <button id="ls-auto">Match by code</button>
+                  <button id="ls-auto" data-icon="join">Match by code</button>
                 </div>
               <div id="ls-choice">
-                <button id="ls-default">Use default</button>
-                <button id="ls-undo">Undo assignment</button>
-                <button id="ls-redo">Redo</button><button id="ls-resume" hidden>Restore draft</button>
+                <button id="ls-default" data-icon="restore">Use default</button>
+                <button id="ls-undo" data-icon="undo">Undo assignment</button>
+                <button id="ls-redo" data-icon="redo">Redo</button><button id="ls-resume" data-icon="restore" hidden>Restore draft</button>
                 <span id="ls-summary" role="status"></span>
               </div>
               <p id="ls-hint"></p>
               <div class="ls-actions">
-                <button class="secondary-button" id="ls-preview">Preview changes</button>
-                <button class="primary-button" id="ls-write" disabled>Save a copy</button>
+                <button class="secondary-button" id="ls-preview" data-icon="preview">Preview changes</button>
+                <button class="primary-button" id="ls-write" data-icon="write" disabled>Save a copy</button>
               </div>
               <div id="ls-changes" aria-live="polite"></div>
             </article>
@@ -495,7 +503,7 @@
           </article>
           <article class="status-card" id="health-summary">
             <div class="empty-health">
-              <span>◎</span><strong>Ready for a health check</strong><small>Select a file to start scanning</small>
+              <span data-icon="scan"></span><strong>Ready for a health check</strong><small>Select a file to start scanning</small>
             </div>
           </article>
         </div>
@@ -503,18 +511,18 @@
         <article class="panel file-panel">
           <div class="panel-heading">
             <div><p class="step">Step 01 · No JSON</p><h3>Select a save to begin</h3></div>
-            <button class="text-button" id="select-latest">Select latest files</button>
+            <button class="text-button" id="select-latest" data-icon="history">Select latest files</button>
           </div>
           <div class="file-grid file-grid-solo">
             <label>Input save<select id="save-select" aria-label="Input save"></select></label>
-            <button class="primary-button scan-button" id="scan-button"><span>Run health check · No JSON</span><small>Read-only check · Large saves may take longer</small></button>
+            <button class="primary-button scan-button" id="scan-button"><span data-icon="scan">Run health check · No JSON</span><small>Read-only check · Large saves may take longer</small></button>
           </div>
           <div class="ws-notice" id="ready-panel" role="status" aria-live="polite"></div>
           <div class="safety-strip"><span>✓</span>Health checks do not modify game saves. Reports and task records may be stored in the toolkit directory. Game-data changes create a new save copy.</div>
           <label class="checkbox-label"><input type="checkbox" id="startup-update-check" data-auto-update checked>Check for toolkit updates at startup</label>
           <label class="checkbox-label"><input type="checkbox" id="follow-latest" checked>Follow the latest game save and timetable export for the same project</label>
           <p id="live-files-status" class="save-dir-hint" role="status">Checks every 5 seconds and waits for stable files. Does not export from the game or assume the newest files match.</p>
-          <button id="live-files-apply" class="secondary-button" hidden>Use latest files and reload</button>
+          <button id="live-files-apply" data-icon="refresh" class="secondary-button" hidden>Use latest files and reload</button>
           <details class="adv-json" id="adv-json-box">
             <summary><span class="sd-label">Need timetable data? Export it from the game first</span><span class="sd-path">Select the game-generated JSON, then verify it against the save</span></summary>
             <div class="adv-json-body">
@@ -527,7 +535,7 @@
               <p class="save-dir-hint">Empty list? Finish exporting in game and check that the save directory contains the file. After changing timetables, lines or trains, save and export again. <b>Toolkit route-map JSON, operating reports and plan JSON cannot replace this file.</b></p>
               <div class="file-grid">
                 <label>Game-generated timetable data(Timetable Export JSON)<select id="export-select" aria-label="Game-generated timetable data"></select></label>
-                <button class="secondary-button" id="deep-scan-button">Verify save against game export</button>
+                <button class="secondary-button" id="deep-scan-button" data-icon="exports">Verify save against game export</button>
               </div>
             </div>
           </details>
@@ -537,8 +545,8 @@
               <p class="save-dir-hint" id="save-dir-hint"></p>
               <div class="save-dir-row">
                 <input type="text" id="save-dir-input" placeholder="Paste the NIMBY Rails save-folder path…" aria-label="Save directory path">
-                <button class="secondary-button" id="save-dir-apply">Use this directory</button>
-                <button class="text-button" id="save-dir-detect">Detect again</button>
+                <button class="secondary-button" id="save-dir-apply" data-icon="folder">Use this directory</button>
+                <button class="text-button" id="save-dir-detect" data-icon="search">Detect again</button>
               </div>
               <div class="save-dir-cands" id="save-dir-cands"></div>
             </div>
@@ -554,8 +562,8 @@
           <div class="file-grid">
             <label>Name source (game timetable export)<select id="stationname-export" aria-label="Name source: game timetable data"></select></label>
             <label class="checkbox-label"><input type="checkbox" id="stationname-all"> Also replace existing station names</label>
-            <button class="secondary-button" id="stationname-preview">Check available station names</button>
-            <button class="primary-button" id="stationname-write" disabled><span>Confirm write to a new copy</span><small>Check station names before writing</small></button>
+            <button class="secondary-button" id="stationname-preview" data-icon="preview">Check available station names</button>
+            <button class="primary-button" id="stationname-write" disabled><span data-icon="write">Confirm write to a new copy</span><small>Check station names before writing</small></button>
           </div>
           <label>Enter names manually (optional; one station per line: ID=Station name)<textarea id="stationname-pairs" rows="3" placeholder="0x20000020f0001=Gogama"></textarea></label>
           <div id="stationname-result" class="mini-summary" hidden></div>
@@ -564,7 +572,7 @@
         <article class="panel" id="overview-panel">
           <div class="panel-heading">
             <div><p class="step">No JSON</p><h3>Read the structural overview from a save</h3></div>
-            <button class="secondary-button" id="overview-read">Reload structure</button>
+            <button class="secondary-button" id="overview-read" data-icon="read">Reload structure</button>
           </div>
           <div class="repair-note">No JSON export needed. Decompress the save and enumerate stations, lines, signals, trains and timetables directly. All reads are non-mutating. The first deep scan may take longer.</div>
           <div class="metric-grid" id="overview-metrics" hidden></div>
@@ -585,7 +593,7 @@
         <article class="panel" id="timetable-panel">
           <div class="panel-heading">
             <div><p class="step">No JSON</p><h3>Read stop-by-stop timetable</h3></div>
-            <button class="secondary-button" id="timetable-read">Read stop-by-stop times</button>
+            <button class="secondary-button" id="timetable-read" data-icon="read">Read stop-by-stop times</button>
           </div>
           <div class="repair-note">Read relative arrival/departure times from line templates at 0.5-second storage precision, not live game movements. Templates can be one-way, round-trip or circular; inspect their stop order before treating them as full train cycles.</div>
           <div class="timetable-lines" id="timetable-lines"><div class="placeholder">Read stop-by-stop times to expand each line's timetable from the current save.</div></div>
@@ -594,7 +602,7 @@
         <article class="panel" id="ops-panel">
           <div class="panel-heading">
             <div><p class="step">No JSON needed · Estimates</p><h3>Estimate operations from the save alone</h3></div>
-            <button class="secondary-button" id="ops-read">Recalculate for target headway</button>
+            <button class="secondary-button" id="ops-read" data-icon="calc">Recalculate for target headway</button>
           </div>
           <div class="repair-note">
             Headways are derived from rules, <b>Not written to the save</b>, so estimates are read directly from the save: <code>h ≈ Line-template duration T ÷ Train count N</code>(T, N All read directly from the save).
@@ -620,7 +628,7 @@
           <div id="repair-list" class="schedule-grid"></div>
           <div class="action-panel">
             <label class="output-label">New repaired save<input id="fix-output" type="text" spellcheck="false"></label>
-            <button disabled class="primary-button" id="fix-button">Repair selected issues in a new save</button>
+            <button disabled class="primary-button" id="fix-button" data-icon="diagnostic">Repair selected issues in a new save</button>
           </div>
         </article>
       </section>
@@ -631,7 +639,7 @@
           <span class="phase-badge safe">Read-only analysis</span>
         </div>
           <article class="panel"><p id="analytics-source"></p>
-          <div class="job-links"><button id="analytics-read">Read save overview</button><button data-jump="accounting">Operating rankings · TSV</button><button data-jump="history">Compare two exports</button><button data-jump="demand">Adjust travel demand</button><button data-jump="exports">Check timetable JSON</button></div></article>
+          <div class="job-links"><button id="analytics-read" data-icon="read">Read save overview</button><button data-jump="accounting">Operating rankings · TSV</button><button data-jump="history">Compare two exports</button><button data-jump="demand">Adjust travel demand</button><button data-jump="exports">Check timetable JSON</button></div></article>
           <div class="metric-grid" id="analytics-kpi"><div class="placeholder">Per-timetable operating details require a game timetable export. Open Overview & health › Need timetable data? Export it from the game first. Follow the steps to select and verify matching files. Headway estimates in the overview do not need an export.</div></div>
         <article class="panel" id="analytics-panel" hidden>
           <div class="panel-heading">
@@ -645,8 +653,8 @@
                 <option value="issues">Issues found</option>
                 <option value="good">Healthy</option>
               </select>
-              <button class="text-button" id="export-report-csv">Export CSV</button>
-              <button class="text-button" id="export-report-json">Export operating report JSON</button>
+              <button class="text-button" id="export-report-csv" data-icon="export">Export CSV</button>
+              <button class="text-button" id="export-report-json" data-icon="export">Export operating report JSON</button>
             </div>
           </div>
           <div id="analytics-list" class="analytics-list"></div>
@@ -662,11 +670,11 @@
           <div class="panel-heading">
             <div><p class="step">Step 1</p><h3>Select lines</h3></div>
             <div class="analytics-tools">
-              <button class="primary-button" id="load-map-save">Draw from save</button><button class="text-button" id="load-lines">Load timetable JSON</button>
-              <button class="text-button" id="map-select-service">Select passenger lines in filtered results</button>
-              <button class="text-button" id="map-select-all">Select all filtered results</button>
-              <button class="text-button" id="map-clear">Deselect filtered results</button>
-              <button class="text-button" id="map-clear-all">Deselect all lines</button>
+              <button class="primary-button" id="load-map-save" data-icon="read">Draw from save</button><button class="text-button" id="load-lines" data-icon="read">Load timetable JSON</button>
+              <button class="text-button" id="map-select-service" data-icon="select">Select passenger lines in filtered results</button>
+              <button class="text-button" id="map-select-all" data-icon="select">Select all filtered results</button>
+              <button class="text-button" id="map-clear" data-icon="none">Deselect filtered results</button>
+              <button class="text-button" id="map-clear-all" data-icon="none">Deselect all lines</button>
             </div>
           </div>
           <div class="map-list-tools">
@@ -682,9 +690,9 @@
             <p>Automatic grouping uses names/numbers and shared sections, or matching colors, shared endpoints and at least two shared sections. A shared origin alone does not merge lines. Override incorrect groups here.</p>
             <label>Group name <input id="map-branch-name" type="text" maxlength="80" placeholder="e.g. Airport Line"></label>
             <div class="button-row">
-              <button id="map-branch-group" type="button">Group selected as one line</button>
-              <button id="map-branch-independent" type="button">Keep selected lines separate</button>
-              <button id="map-branch-auto" type="button">Selected lines reset to automatic grouping</button>
+              <button id="map-branch-group" data-icon="join" type="button">Group selected as one line</button>
+              <button id="map-branch-independent" data-icon="turnout" type="button">Keep selected lines separate</button>
+              <button id="map-branch-auto" data-icon="corridor" type="button">Selected lines reset to automatic grouping</button>
             </div>
             <p>Applies to all selected lines, including those hidden by search. Clear the selection first, then choose the branches to group. A group uses the first listed line's color and draws shared adjacent-stop sections once; sections with different stop orders remain distinct. Reloading data clears manual groups. Route-map JSON exports retain grouping. Game lines and saves are unchanged.</p>
           </details>
@@ -713,17 +721,17 @@
               </label>
               <label class="map-toggle"><input type="checkbox" id="map-all-labels"> Show all station names</label>
               <label class="map-toggle"><input type="checkbox" id="map-curved" checked> Smooth curves</label>
-              <button class="text-button" id="draw-map">Draw route map</button>
+              <button class="text-button" id="draw-map" data-icon="map">Draw route map</button>
               <label class="map-toggle">Zoom<select id="map-zoom"><option value="fit">Fit to window</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
-              <button class="text-button" id="export-map-svg">Export SVG</button>
-              <button class="text-button" id="export-map-json">Export route-map data JSON</button>
+              <button class="text-button" id="export-map-svg" data-icon="export">Export SVG</button>
+              <button class="text-button" id="export-map-json" data-icon="export">Export route-map data JSON</button>
             </div>
           </div>
           <details class="map-advanced">
             <summary>Route-map export folder · This page only SVG / JSON</summary>
             <label class="map-export-label">Full folder path<input id="map-export-dir" type="text" placeholder="For example D:\NIMBY Route maps"></label>
-            <button class="text-button" id="map-export-save">Save folder</button>
-            <button class="text-button" id="map-export-default">Reset to default folder</button>
+            <button class="text-button" id="map-export-save" data-icon="save">Save folder</button>
+            <button class="text-button" id="map-export-default" data-icon="restore">Reset to default folder</button>
             <p id="map-export-status" role="status">JSON Exports selected lines, stop order, original coordinates and drawing settings. This is not a game timetable export or an automatic-track-laying route GeoJSON.</p>
           </details>
           <details class="map-advanced">
@@ -735,7 +743,7 @@
               <label>Line width<input type="number" id="map-linewidth" value="6" min="1" max="30" step="1"></label>
               <label>Station marker size<input type="number" id="map-dotscale" value="1" min="0.3" max="4" step="0.1"></label>
               <label>Stop spacing<input type="number" id="map-gap" value="66" min="24" max="200" step="2"></label>
-              <button class="text-button" id="map-reset-adv">Reset defaults</button>
+              <button class="text-button" id="map-reset-adv" data-icon="restore">Reset defaults</button>
             </div>
             <p class="map-adv-hint">Canvas size applies to geographic, octolinear and metro maps. Metro diagrams use straight segments, rounded corners and labels along lines. Crowded areas expand the canvas or use leader lines, never numeric labels instead of names. Choose landscape metro, portrait railway or approximate geographic orientation. Spacing affects strip and metro maps; smooth curves apply only to geographic diagrams. Interchanges require the same station ID; matching names alone are not merged.</p>
           </details>
@@ -770,36 +778,36 @@
                 </select>
               </label>
               <label class="map-toggle"><input type="checkbox" id="realnet-show-game" checked> Overlay game network</label>
-              <label class="map-toggle"><input type="checkbox" id="realnet-show-signals"> Show signals / points</label>
+              <label class="map-toggle"><input type="checkbox" id="realnet-show-signals"> <span class="rail-label" data-icon="turnout">Show signals / points</span></label>
               <label class="map-toggle"><input type="checkbox" id="realnet-show-tracks"> Show actual track paths</label>
             </div>
           </div>
           <div class="realnet-importbar">
             <strong>Read directly from a save (no JSON)</strong>
-            <button class="text-button" id="realnet-read-save">Read the network from this save (including signals)</button>
-            <button class="text-button" id="realnet-read-tracks">Read actual track geometry</button>
+            <button class="text-button" id="realnet-read-save" data-icon="read">Read the network from this save (including signals)</button>
+            <button class="text-button" id="realnet-read-tracks" data-icon="read">Read actual track geometry</button>
             <span id="realnet-read-count" class="realnet-import-count"></span>
             <small>Scan the whole selected save and reconstruct tracks using complete Track IDs, bidirectional adjacency, and every structure and height level<strong>Actual track alignment</strong>(including tracks far from stations and valid long connections. No JSON export needed. The first scan may take longer.</small>
           </div>
           <div class="realnet-searchbar">
             <input id="realnet-search" type="search" placeholder="Find a place (e.g. Tokyo Station, Shanghai, 45.5,-73.6)" spellcheck="false">
-            <button class="text-button" id="realnet-go">Go to</button>
-            <button class="text-button" id="realnet-fit-game">Fit game network</button>
+            <button class="text-button" id="realnet-go" data-icon="next">Go to</button>
+            <button class="text-button" id="realnet-fit-game" data-icon="locate">Fit game network</button>
             <label class="map-toggle"><input type="checkbox" id="realnet-pin-mode"> Click map to place planning pins</label>
-            <button class="text-button" id="realnet-export-geojson">Export station markers as GeoJSON (not a track-laying route)</button>
-            <button class="text-button" id="realnet-export-csv">Export planning pins CSV</button>
-            <button class="secondary-button" id="realnet-route">Send points to track planner in order</button><button class="text-button danger-text" id="realnet-clear-pins">Clear planning pins</button>
+            <button class="text-button" id="realnet-export-geojson" data-icon="export">Export station markers as GeoJSON (not a track-laying route)</button>
+            <button class="text-button" id="realnet-export-csv" data-icon="export">Export planning pins CSV</button>
+            <button class="secondary-button" id="realnet-route" data-icon="autotrack">Send points to track planner in order</button><button class="text-button danger-text" id="realnet-clear-pins" data-icon="cleanup">Clear planning pins</button>
           </div>
           <div class="realnet-importbar">
             <strong>Real-world data import</strong>
-            <button class="text-button" id="realnet-import-stations">Fetch real-world stations in this area</button>
-            <button class="text-button" id="realnet-import-lines">Fetch real-world lines in this area</button>
-            <button class="text-button" id="realnet-import-to-pins" disabled>Add stations as planning pins</button>
-            <button class="text-button danger-text" id="realnet-import-clear" disabled>Clear imported data</button>
+            <button class="text-button" id="realnet-import-stations" data-icon="import">Fetch real-world stations in this area</button>
+            <button class="text-button" id="realnet-import-lines" data-icon="import">Fetch real-world lines in this area</button>
+            <button class="text-button" id="realnet-import-to-pins" data-icon="add" disabled>Add stations as planning pins</button>
+            <button class="text-button danger-text" id="realnet-import-clear" data-icon="cleanup" disabled>Clear imported data</button>
             <span id="realnet-import-count" class="realnet-import-count"></span>
             <small>OpenStreetMap data via Overpass, for recreation reference. Zoom to city level first.</small>
           </div>
-          <div class="analytics-tools tc-source"><span id="realnet-cache-state"></span><button type="button" id="realnet-cache-start" class="secondary-button" hidden>Start shared cache</button><button type="button" class="text-button" id="realnet-cache-panel">Cache settings</button></div>
+          <div class="analytics-tools tc-source"><span id="realnet-cache-state"></span><button type="button" id="realnet-cache-start" data-icon="start" class="secondary-button" hidden>Start shared cache</button><button type="button" class="text-button" id="realnet-cache-panel" data-icon="tilecache">Cache settings</button></div>
           <div id="realnet-map" class="realnet-map"><div class="placeholder">Loading local map component…</div></div>
           <div class="realnet-foot">
             <span id="realnet-pin-count">0 planning pins</span>
@@ -810,9 +818,9 @@
           <div class="panel-heading">
             <div><p class="step">Real-world network import wizard</p><h3>Real-world line checklist</h3></div>
             <div class="analytics-tools">
-              <button class="text-button" id="realnet-lines-json" disabled>Export manifest JSON</button>
-              <button class="text-button" id="realnet-lines-csv" disabled>Export manifest CSV</button>
-              <button class="text-button danger-text" id="realnet-lines-clear" disabled>Clear lines</button>
+              <button class="text-button" id="realnet-lines-json" data-icon="export" disabled>Export manifest JSON</button>
+              <button class="text-button" id="realnet-lines-csv" data-icon="export" disabled>Export manifest CSV</button>
+              <button class="text-button danger-text" id="realnet-lines-clear" data-icon="cleanup" disabled>Clear lines</button>
             </div>
           </div>
           <p class="repair-note">Real-world lines from OpenStreetMap, including ordered stops, for recreating in game. Click a line to highlight it; click Stations→pins to add this line's stops to planning pins. Distance is approximated by straight-line segments between stops.</p>
@@ -832,13 +840,13 @@
             <select id="align-station" aria-label="Select station"><option value="">Read the network first…</option></select>
             <input id="align-lonlat" type="text" placeholder="Target coordinates lon,lat(e.g. -79.38,43.64)" spellcheck="false">
             <label class="map-toggle"><input type="checkbox" id="align-pick"> Click map to capture coordinates</label>
-            <button class="text-button" id="align-add">Add to alignment list</button>
+            <button class="text-button" id="align-add" data-icon="add">Add to alignment list</button>
           </div>
           <div id="align-list" class="realnet-pin-list"></div>
           <div class="realnet-searchbar">
             <input id="align-output" type="text" placeholder="New save filename (without extension)" spellcheck="false">
-            <button class="text-button" id="align-generate" disabled>Generate new aligned save</button>
-            <button class="text-button danger-text" id="align-clear" disabled>Clear alignment list</button>
+            <button class="text-button" id="align-generate" data-icon="write" disabled>Generate new aligned save</button>
+            <button class="text-button danger-text" id="align-clear" data-icon="cleanup" disabled>Clear alignment list</button>
           </div>
         </article>
       </section>
@@ -849,12 +857,12 @@
           <span class="phase-badge safe">Plans do not write saves · Changes create a new copy</span>
         </div>
         <nav class="task-shortcuts" aria-label="Timetable tasks">
-          <a href="#ttd-panel">Plan departures</a><a href="#headway-panel">Fleet estimate</a><a href="#plan-name">Even offsets</a><button data-jump="corridor">Shared-track coordination</button><button data-jump="batch">Time bands</button><a href="#ttd-write">Edit dwell times</a><a href="#oprule-card">Edit game operating orders</a><a href="#migration-output">Migrate fleet</a><a href="#recover-panel">Restore historical fleet</a>
+          <a href="#ttd-panel" data-icon="theory">Plan departures</a><a href="#headway-panel" data-icon="headway">Fleet estimate</a><a href="#plan-name" data-icon="offset">Even offsets</a><button data-jump="corridor">Shared-track coordination</button><button data-jump="batch">Time bands</button><a href="#ttd-write" data-icon="stops">Edit dwell times</a><a href="#oprule-card" data-icon="orders">Edit game operating orders</a><a href="#migration-output" data-icon="next">Migrate fleet</a><a href="#recover-panel" data-icon="restore">Restore historical fleet</a>
         </nav>
         <p class="repair-note">Term: line-template duration＝Run once in the listed stop order; full train cycle＝Total time to return to the same departure conditions, including return travel and turnaround. Departure offsets＝Delay relative to the first train, e.g. 0 / 7 / 14 minutes. Next day 00:30 Accepted format 24:30. Use the seconds/minutes selector beside the input.</p>
         <article class="panel" id="ttd-panel">
           <div class="panel-heading"><div><p class="step">Timetable studio</p><h3>Train-graph design</h3></div>
-            <button class="secondary-button" id="ttd-read">Read lines again (no JSON)</button>
+            <button class="secondary-button" id="ttd-read" data-icon="read">Read lines again (no JSON)</button>
           </div>
           <div class="ttd-layout">
             <div class="ttd-form">
@@ -870,12 +878,12 @@
               <label>Peak windows<input id="ttd-windows" value="07:00-09:30, 16:00-19:00"><small>Separate time windows with commas; overnight windows are supported</small></label>
               <div class="ttd-row"><label>Destination turnaround<input id="ttd-layover" type="number" min="0" max="60" step="0.5" value="4"><span>min</span></label><label>Template run<input id="ttd-run" type="number" min="1" max="600" step="0.1" value="0" readonly><span>min</span></label></div>
               <div class="ttd-row"><label>Uniform dwell time<input id="ttd-dwell" type="number" min="0" max="600" step="1" placeholder="Use template dwell times"><span>s</span><small>Leave blank to use template dwell times. Entered values affect only this estimate and are not written automatically to the game</small></label></div>
-              <button class="primary-button full" id="ttd-generate">Generate theoretical operating plan</button>
-              <div class="ttd-exports" hidden id="ttd-exports"><button id="ttd-transfer" class="secondary-button">Transfer to time bands</button>
-                <button class="text-button" id="ttd-backfill" title="Copy current dwell settings to the dwell-time editor below”">↓ Copy to dwell-time editor</button>
-                <button class="text-button" id="ttd-export-csv">Export CSV</button>
-                <button class="text-button" id="ttd-export-json">Export theoretical operating plan JSON</button>
-                <button class="text-button" id="ttd-export-svg">Export train graph SVG</button>
+              <button class="primary-button full" id="ttd-generate" data-icon="theory">Generate theoretical operating plan</button>
+              <div class="ttd-exports" hidden id="ttd-exports"><button id="ttd-transfer" data-icon="next" class="secondary-button">Transfer to time bands</button>
+                <button class="text-button" id="ttd-backfill" data-icon="down" title="Copy current dwell settings to the dwell-time editor below”">Copy to dwell-time editor</button>
+                <button class="text-button" id="ttd-export-csv" data-icon="export">Export CSV</button>
+                <button class="text-button" id="ttd-export-json" data-icon="export">Export theoretical operating plan JSON</button>
+                <button class="text-button" id="ttd-export-svg" data-icon="export">Export train graph SVG</button>
               </div>
             </div>
             <div class="ttd-results" id="ttd-results">
@@ -898,14 +906,14 @@
               </label>
               <label id="ttd-w-stop-wrap">Dwell time<input id="ttd-w-stop" type="number" min="1" max="600" step="1" value="45"><span>s</span></label>
               <label class="ttd-w-out">Output filename<input id="ttd-w-output" type="text" readonly></label>
-              <button class="primary-button" id="ttd-w-write">Write a new save</button>
+              <button class="primary-button" id="ttd-w-write" data-icon="write">Write a new save</button>
             </div>
             <div class="ttd-w-perstop" id="ttd-w-perstop" hidden>
               <div class="ttd-w-perstop-bar">
                 <span>Dwell time per stop (s). Leave blank＝Use line default.</span>
                 <span class="ttd-w-fill">
-                  <button type="button" class="text-button" data-fill="clear">Clear all</button>
-                  <button type="button" class="text-button" data-fill="default">Fill all with defaults</button>
+                  <button type="button" class="text-button" data-fill="clear" data-icon="none">Clear all</button>
+                  <button type="button" class="text-button" data-fill="default" data-icon="restore">Fill all with defaults</button>
                 </span>
               </div>
               <div class="ttd-w-stoplist" id="ttd-w-stoplist"></div>
@@ -919,11 +927,11 @@
             </div>
             <p class="ttd-write-note">Edit the complete order table in one place: lines, entry/exit stops, timing points, days, repeats and per-train offsets. Leave new IDs blank for automatic assignment. Stop choices come from the selected line. Advanced fields Line＝Lines, Timing＝Timing mode, Enter/Exit＝entry/exit stops. Stacking means nested sub-orders; up to 10 offset groups are supported. Writing creates a new copy and verifies its structure.</p>
             <div class="oprule-toolbar">
-              <button class="secondary-button" id="oprule-read">Read current save</button>
+              <button class="secondary-button" id="oprule-read" data-icon="read">Read current save</button>
               <label>Timetable<select id="oprule-schedule" disabled><option value="">Read the save first</option></select></label>
               <div class="oprule-file-actions">
-                <button class="text-button" id="oprule-reset" disabled>Undo all changes</button>
-                <button class="text-button" id="oprule-export" disabled>Export a reusable timetable plan</button>
+                <button class="text-button" id="oprule-reset" data-icon="undo" disabled>Undo all changes</button>
+                <button class="text-button" id="oprule-export" data-icon="export" disabled>Export a reusable timetable plan</button>
                 <label class="text-button oprule-import">Import plan<input id="oprule-import" type="file" accept="application/json,.json" disabled></label>
               </div>
             </div>
@@ -940,7 +948,7 @@
                 <label class="oprule-field">Interval (min)<input id="oprule-smart-headway" type="number" min="0.5" max="1440" step="0.5" value="7"></label>
                 <label class="oprule-field">Days<select id="oprule-smart-days"><option value="31">Weekdays</option><option value="127">Every day</option><option value="96">Weekend</option></select></label>
                 <label class="oprule-field">Offset groups<select id="oprule-smart-group"><option value="0">groups 1</option><option value="1">groups 2</option><option value="2">groups 3</option><option value="3">groups 4</option><option value="4">groups 5</option><option value="5">groups 6</option><option value="6">groups 7</option><option value="7">groups 8</option><option value="8">groups 9</option><option value="9">groups 10</option></select></label>
-                <small id="oprule-capacity" role="status"></small><button type="button" class="secondary-button" id="oprule-smart-generate">Generate and append</button>
+                <small id="oprule-capacity" role="status"></small><button type="button" class="secondary-button" id="oprule-smart-generate" data-icon="batch">Generate and append</button>
               </div>
               <div class="oprule-bulkbar">
                 <label class="oprule-selectall"><input id="oprule-select-all" type="checkbox" checked> Select all orders</label>
@@ -950,15 +958,15 @@
                 <button class="text-button" data-op-days="96">Weekend</button>
                 <span class="oprule-bulk-label">Shift times</span>
                 <input id="oprule-shift" type="number" min="0.5" max="1440" step="0.5" value="5" aria-label="Batch time shift (min)">
-                <button class="text-button" data-op-shift="-1">−</button>
-                <button class="text-button" data-op-shift="1">＋</button>
-                <button class="text-button" id="oprule-sort">Sort by time</button>
+                <button class="text-button" data-op-shift="-1" data-icon="minus" title="Move departures earlier" aria-label="Move departures earlier"></button>
+                <button class="text-button" data-op-shift="1" data-icon="add" title="Move departures later" aria-label="Move departures later"></button>
+                <button class="text-button" id="oprule-sort" data-icon="sort">Sort by time</button>
               </div>
               <div class="oprule-entry-list" id="oprule-entry-list"></div>
               <section class="oprule-groups">
                 <div class="oprule-section-head">
                   <div><b>Offset group settings</b><small>Assign orders freely to groups 1–10; each group has its own distribution mode</small></div>
-                  <div><button class="text-button" id="oprule-copy-group">Duplicate group</button><button class="text-button" id="oprule-paste-group" disabled>Paste into this group</button></div>
+                  <div><button class="text-button" id="oprule-copy-group" data-icon="copy">Duplicate group</button><button class="text-button" id="oprule-paste-group" data-icon="paste" disabled>Paste into this group</button></div>
                 </div>
                 <div class="oprule-group-tabs" id="oprule-group-tabs"></div>
                 <div class="oprule-group-editor" id="oprule-group-editor"></div>
@@ -966,7 +974,7 @@
               <div class="oprule-savebar">
                 <div class="oprule-save-copy"><b id="oprule-dirty">Unchanged</b><small>Before writing, verify the target timetable, confirm other timetables are unchanged, and validate the compressed readback</small></div>
                 <label class="ttd-w-out">Output filename<input id="oprule-output" type="text" readonly></label>
-                <button class="primary-button" id="oprule-write">Create save with custom timetable</button>
+                <button class="primary-button" id="oprule-write" data-icon="write">Create save with custom timetable</button>
               </div>
             </div>
             <div class="ttd-write-result" id="oprule-result" hidden></div>
@@ -985,10 +993,10 @@
             <label class="switch-row"><input type="checkbox" id="garage-join" checked><span class="switch"></span><span><strong>Also enable the depot-join extension</strong><small>Trains are identified by unique ID; duplicate names do not collide</small></span></label>
             <label class="output-label">New save name<input id="migration-output" type="text" spellcheck="false"></label>
           </div>
-          <button disabled class="primary-button" id="migrate-button">Create a new save</button>
+          <button disabled class="primary-button" id="migrate-button" data-icon="next">Create a new save</button>
         </article>
         <article class="panel planner-panel">
-          <div class="panel-heading"><div><p class="step">Calculate only</p><h3>Even departure-offset plan</h3></div><button class="text-button" id="export-plan">Export plan JSON</button></div>
+          <div class="panel-heading"><div><p class="step">Calculate only</p><h3>Even departure-offset plan</h3></div><button class="text-button" id="export-plan" data-icon="export">Export plan JSON</button></div>
           <div class="planner-layout">
             <div class="planner-form">
               <label>Plan name<input id="plan-name" value="New line Daily"></label>
@@ -996,7 +1004,7 @@
               <div class="planner-row"><label>Full cycle per train<input id="plan-cycle" type="number" min="5" max="1440" value="90"><span>min</span></label><label>Extra delay for first train<input id="plan-phase" type="number" min="0" max="60" step="0.5" value="0"><span>min</span></label></div>
               <div class="planner-row"><label>Peak headway<input id="plan-peak" type="number" min="0.5" max="180" step="0.5" value="5"><span>min</span></label><label>Off-peak headway<input id="plan-offpeak" type="number" min="0.5" max="360" step="0.5" value="12"><span>min</span></label></div>
               <label>Peak windows<input id="plan-windows" value="07:00-09:30, 15:30-18:30"><small>Separate time windows with commas; overnight windows are supported</small></label>
-              <button class="primary-button full" id="calculate-plan">Calculate operating plan</button>
+              <button class="primary-button full" id="calculate-plan" data-icon="calc">Calculate operating plan</button>
             </div>
             <div class="planner-results" id="planner-results">
               <div class="placeholder">Enter operating conditions, then select Calculate operating plan”.</div>
@@ -1007,10 +1015,10 @@
           <div class="panel-heading"><div><p class="step">Tools</p><h3>Headway planner (target headway → Required train count)</h3></div><span class="phase-badge safe">Theoretical estimate · No save writes</span></div>
           <p class="repair-note">By default, estimates use saved line-template duration and assigned train count. With verified export data, they use exported headway × current train count to infer duration. Neither is guaranteed to equal a full train cycle. Theoretical fleet size uses duration ÷ target headway, rounded up. Extra depot moves, conflict waits and spares are excluded; account for them before changing fleet size. First run a no-JSON health check or verify the save against its game export”.</p>
           <div class="headway-controls">
-            <button id="headway-read">Read current save</button><label>Lines<select id="headway-line"></select></label><label>Target headway<input id="headway-target" type="number" min="0.5" step="0.5" value="5"><span>min</span></label>
+            <button id="headway-read" data-icon="read">Read current save</button><label>Lines<select id="headway-line"></select></label><label>Target headway<input id="headway-target" type="number" min="0.5" step="0.5" value="5"><span>min</span></label>
             <label class="map-toggle"><input type="checkbox" id="headway-only-service" checked> Passenger lines only</label>
-            <button class="secondary-button" id="headway-calc">Calculate required trains</button>
-            <button class="text-button" id="headway-export" hidden>Export plan CSV</button>
+            <button class="secondary-button" id="headway-calc" data-icon="calc">Calculate required trains</button>
+            <button class="text-button" id="headway-export" data-icon="export" hidden>Export plan CSV</button>
           </div>
           <div class="headway-summary" id="headway-summary"></div>
           <div class="headway-table-wrap"><table class="headway-table" id="headway-table" hidden><thead><tr><th>Timetable</th><th>Current train count</th><th>Current headway</th><th>Template / estimated duration T</th><th>Target headway</th><th>Required train count</th><th>Change</th></tr></thead><tbody id="headway-rows"></tbody></table></div>
@@ -1020,7 +1028,7 @@
           <p class="repair-note">If a Daily template loses its fleet, recover the train list from an older game timetable export while using the template structure in the current save. A new save is written; the main save stays unchanged. First verify current files in Overview & health. Recovery requires an export from before the fleet was lost; a fresh export cannot reconstruct a missing list.</p>
           <div class="file-grid recover-grid">
             <label>Target template (currently blank timetable)<select id="recover-target" aria-label="Target template"></select></label>
-            <button disabled class="secondary-button" id="find-reference-btn">Find historical fleets</button>
+            <button disabled class="secondary-button" id="find-reference-btn" data-icon="search">Find historical fleets</button>
           </div>
           <div id="reference-list" class="pair-list"><div class="placeholder">Select a target template, then Find historical fleets”.</div></div>
           <div class="action-panel">
@@ -1028,7 +1036,7 @@
               <label class="switch-row"><input type="checkbox" id="recover-garage" checked><span class="switch"></span><span><strong>Also enable the depot-join extension</strong><small>Trains are identified by unique ID; duplicate names do not collide</small></span></label>
               <label class="output-label">New restored save<input id="recover-output" type="text" spellcheck="false"></label>
             </div>
-            <button class="primary-button" id="recover-btn" disabled>Restore from this template</button>
+            <button class="primary-button" id="recover-btn" data-icon="restore" disabled>Restore from this template</button>
           </div>
         </article>
       </section>
@@ -1040,12 +1048,12 @@
           <span class="phase-badge">Unique-ID mode</span>
         </div>
         <article class="panel">
-          <div class="panel-heading"><div><p class="step">Select fleets</p><h3>Configured timetables</h3></div><button class="text-button" id="toggle-schedules">Select all</button></div>
+          <div class="panel-heading"><div><p class="step">Select fleets</p><h3>Configured timetables</h3></div><button class="text-button" id="toggle-schedules" data-icon="select">Select all</button></div>
           <div id="schedule-list" class="schedule-grid"><div class="placeholder">In Overview & health, select the save and game timetable export, then Verify save against game export. Fleets appear here after verification. The no-JSON health check does not populate this list.</div></div>
         </article>
         <article class="panel action-panel">
           <label class="output-label">New save name<input id="extension-output" type="text" spellcheck="false"></label>
-          <div class="button-row"><button disabled class="secondary-button" id="remove-extension">Remove extension</button><button disabled class="primary-button" id="add-extension">Add extension</button></div>
+          <div class="button-row"><button disabled class="secondary-button" id="remove-extension" data-icon="minus">Remove extension</button><button disabled class="primary-button" id="add-extension" data-icon="add">Add extension</button></div>
         </article>
       </section>
 
@@ -1065,9 +1073,9 @@
           <div class="panel-heading">
             <div><h3>Choose lines for the arrival hold checklist</h3></div>
             <div class="analytics-tools">
-              <button class="text-button" id="binder-load-lines">Load lines</button>
-              <button class="text-button" id="binder-lines-all">Select all</button>
-              <button class="text-button" id="binder-lines-none">Clear</button>
+              <button class="text-button" id="binder-load-lines" data-icon="read">Load lines</button>
+              <button class="text-button" id="binder-lines-all" data-icon="select">Select all</button>
+              <button class="text-button" id="binder-lines-none" data-icon="none">Clear</button>
             </div>
           </div>
           <div id="binder-line-list" class="map-line-grid"><div class="placeholder">Choose a save before loading lines.</div></div>
@@ -1075,7 +1083,7 @@
           <div class="binder-meta">
             <label>Mod name<input type="text" id="binder-name" value="Batch operations extensions" spellcheck="false"></label>
             <label>Mods ID<input type="text" id="binder-id" value="stm_timetable_garage_join_1" readonly spellcheck="false"><small>Binary binding accepts only verified fixed ID</small></label>
-            <button class="primary-button" id="binder-generate">Generate binding mod + checklist</button>
+            <button class="primary-button" id="binder-generate" data-icon="box">Generate binding mod + checklist</button>
           </div>
           <div id="binder-result" class="binder-result" hidden></div>
         </article>
@@ -1083,16 +1091,16 @@
           <div class="panel-heading">
             <div><h3>Batch depot joins · Write new save</h3></div>
             <div class="analytics-tools">
-              <button class="text-button" id="binder-load-fleets">Load fleets from verified results</button>
-              <button class="text-button" id="binder-fleets-all">Select all</button>
-              <button class="text-button" id="binder-fleets-none">Clear</button>
+              <button class="text-button" id="binder-load-fleets" data-icon="read">Load fleets from verified results</button>
+              <button class="text-button" id="binder-fleets-all" data-icon="select">Select all</button>
+              <button class="text-button" id="binder-fleets-none" data-icon="none">Clear</button>
             </div>
           </div>
           <p class="repair-note">Creates a new save and never overwrites the original. Export timetable data in game, select the matching files in Overview & health, then verify them. The no-JSON health check does not provide depot-extension binding data.</p>
           <div id="binder-fleet-list" class="schedule-grid"><div class="placeholder">Verify the save against the game export, then Load fleets from verified results”.</div></div>
           <div class="binder-meta">
             <label class="output-label">New save name<input id="binder-output" type="text" spellcheck="false"></label>
-            <button disabled class="primary-button" id="binder-write-garage">Batch-write depot joins</button>
+            <button disabled class="primary-button" id="binder-write-garage" data-icon="write">Batch-write depot joins</button>
           </div>
         </article>
       </section>
@@ -1103,9 +1111,9 @@
           <span class="phase-badge">Generate mod files</span>
         </div>
         <article class="panel">
-          <div class="panel-heading"><div><p class="step">Read-only import</p><h3>Installed vehicles & Steam Workshop</h3></div><button class="text-button" id="veh-scan-mods">Scan vehicle mods</button></div>
+          <div class="panel-heading"><div><p class="step">Read-only import</p><h3>Installed vehicles & Steam Workshop</h3></div><button class="text-button" id="veh-scan-mods" data-icon="search">Scan vehicle mods</button></div>
           <p class="repair-note">Read mod.txt from built-in vehicles, private mods and Steam Workshop. Check duplicate IDs, formation references and 1024×128 textures without modifying original files. Exported Train records do not contain vehicle-type or formation definitions, so active fleet configurations are not reconstructed from timetable exports.</p>
-          <div class="binder-meta"><label>Select mod<select id="veh-catalog"><option value="">Not scanned</option></select></label><label>Select vehicle type<select id="veh-catalog-model"><option value="">Load a mod first</option></select></label><button class="secondary-button" id="veh-import-model">Import into advanced editor</button></div>
+          <div class="binder-meta"><label>Select mod<select id="veh-catalog"><option value="">Not scanned</option></select></label><label>Select vehicle type<select id="veh-catalog-model"><option value="">Load a mod first</option></select></label><button class="secondary-button" id="veh-import-model" data-icon="import">Import into advanced editor</button></div>
           <div id="veh-catalog-summary" class="placeholder">After scanning, view mods, vehicle units, vehicle types, formations and issue counts.</div>
         </article>
         <div class="script-layout">
@@ -1149,7 +1157,7 @@
               </div>
             <div class="planner-row"><label>Minimum intermediate cars<input id="veh-middle-min" type="number" min="0" max="30" value="1"></label><label>Default<input id="veh-middle-def" type="number" min="0" max="30" value="2"></label><label>Up to<input id="veh-middle-max" type="number" min="1" max="30" value="6"></label></div>
               <label class="map-toggle"><input type="checkbox" id="veh-advanced-enabled"> Use advanced vehicle structure (arbitrary TrainUnit definitions / multiple formations)</label>
-              <button class="text-button" id="veh-build-advanced" type="button">Convert this form to the advanced structure</button>
+              <button class="text-button" id="veh-build-advanced" data-icon="vehicle" type="button">Convert this form to the advanced structure</button>
               <label>Advanced structure JSON<textarea id="veh-advanced-json" rows="14" spellcheck="false" placeholder='{"units": [...], "compositions": [...]}'></textarea><small>Add any number of units and formations. When enabled, this advanced definition takes precedence.</small></label>
             </div>
 
@@ -1183,7 +1191,7 @@
               <label>Windows<input id="veh-window-color" type="color" value="#243244"></label>
               <label>Doors<input id="veh-door-color" type="color" value="#3c424e"></label>
             </div>
-            <button class="primary-button full" id="generate-vehicle">Generate vehicle mod ZIP</button>
+            <button class="primary-button full" id="generate-vehicle" data-icon="box">Generate vehicle mod ZIP</button>
           </article>
           <article class="panel script-preview">
             <div class="panel-heading"><div><p class="step">Mode</p><h3>How to use the generated files</h3></div><span class="verified-chip">Vehicle mod format v2</span></div>
@@ -1209,12 +1217,12 @@
               <label class="rule-option"><input type="checkbox" id="rule-hold"><span><strong>Additional wait on arrival</strong><small>Add a wait after arrival at selected stops</small></span><input class="inline-number" id="rule-hold-seconds" type="number" min="0" max="3600" value="30"><em>s</em></label>
               <label class="rule-option speed-rule"><input type="checkbox" id="rule-speed"><span><strong>Segmented approach speed limit</strong><small>Apply only within the specified distance, rather than slowing trains immediately from the 15 km lookahead limit</small></span><input class="inline-number" id="rule-speed-kmh" type="number" min="1" max="500" value="40"><em>km/h</em><input class="inline-number" id="rule-speed-distance" type="number" min="1" max="15000" value="800"><em>m within</em></label>
             </div>
-            <button class="primary-button full" id="generate-script">Generate private-mod ZIP</button>
+            <button class="primary-button full" id="generate-script" data-icon="box">Generate private-mod ZIP</button>
           </article>
           <article class="panel script-preview">
             <div class="panel-heading"><div><p class="step">Mode</p><h3>How to use the generated files</h3></div><span class="verified-chip">Official API signature</span></div>
             <ol class="install-steps"><li><b>1</b><span>Download and extract the rule pack</span></li><li><b>2</b><span>Copy the entire folder into NIMBY Rails' private mods</span></li><li><b>3</b><span>Enable the mod in game</span></li><li><b>4</b><span>Enable the extension only on the trains, stops or signals that need it</span></li></ol>
-            <details class="script-expert"><summary>Advanced source validation</summary><label>Paste or edit NimbyScript<textarea id="script-expert-source" rows="12" spellcheck="false" placeholder="script meta { ... }"></textarea></label><button class="secondary-button" id="validate-script-source" type="button">Validate this source</button></details>
+            <details class="script-expert"><summary>Advanced source validation</summary><label>Paste or edit NimbyScript<textarea id="script-expert-source" rows="12" spellcheck="false" placeholder="script meta { ... }"></textarea></label><button class="secondary-button" id="validate-script-source" data-icon="check" type="button">Validate this source</button></details>
             <div id="script-validation" class="veh-preview"><div class="placeholder">After generation, view static validation results, events and complete source code.</div></div>
             <div class="script-safety"><strong>Rule limits</strong><p>The generator does not create tracks, timetables or trains, or bypass native route checks. Frequent signal events are checked for logging and unlimited-distance speed limits. The game compiler remains authoritative.</p></div>
           </article>
@@ -1234,21 +1242,21 @@
               <label>Older than (days)<input id="cleanup-days" type="number" min="1" max="365"></label>
               <label>Keep at least this many per group<input id="cleanup-keep" type="number" min="1" max="50"></label>
             </div>
-            <button class="secondary-button full" id="save-cleanup-settings">Save automatic rules</button>
+            <button class="secondary-button full" id="save-cleanup-settings" data-icon="save">Save automatic rules</button>
           </article>
           <article class="panel cleanup-summary" id="cleanup-summary"></article>
         </div>
         <article class="panel">
-          <div class="panel-heading"><div><p class="step">Candidate files</p><h3>Cleanup preview</h3></div><div class="segmented"><button class="active" data-clean-mode="automatic">Automatic rules</button><button data-clean-mode="compact">Reduce stored copies now</button></div></div>
+          <div class="panel-heading"><div><p class="step">Candidate files</p><h3>Cleanup preview</h3></div><div class="segmented"><button class="active" data-clean-mode="automatic" data-icon="orders">Automatic rules</button><button data-clean-mode="compact" data-icon="cleanup">Reduce stored copies now</button></div></div>
           <div class="cleanup-extra">
             <label><input id="cleanup-timetables" type="checkbox">Manually select old game timetable JSON exports (save directory)</label>
             <label><input id="cleanup-maps" type="checkbox">Manually select old route-map JSON exports (save directory and current map export folder)</label>
             <p>Toolkit copies and timetables are grouped by project; maps by selected lines and drawing settings. Keep the newest files per group. Older does not mean useless: select each file explicitly. Current overview/history selections are protected. Subfolders and unknown JSON files are not scanned. SVG and TXT map exports are excluded.</p>
-            <button id="refresh-cleanup" class="secondary-button">Refresh cleanup preview</button>
+            <button id="refresh-cleanup" data-icon="refresh" class="secondary-button">Refresh cleanup preview</button>
           </div>
           <div id="cleanup-list" class="cleanup-list"></div>
           <details class="map-advanced"><summary>Copy protection · Check to keep permanently</summary><p>Removing protection does not immediately clean up a copy. Creation records, content verification and cleanup rules still apply. Review older unrecorded copies manually; they are not automatically claimed as toolkit outputs.</p><div id="cleanup-protection"></div></details>
-          <div class="cleanup-actions"><p id="cleanup-explanation"></p><button class="danger-button" id="execute-cleanup" disabled>Move selected files to Recycle Bin</button></div>
+          <div class="cleanup-actions"><p id="cleanup-explanation"></p><button class="danger-button" id="execute-cleanup" data-icon="cleanup" disabled>Move selected files to Recycle Bin</button></div>
         </article>
       </section>
 
@@ -1258,7 +1266,7 @@
           <span class="phase-badge">Multicore processing</span>
         </div>
         <article class="panel">
-          <div class="panel-heading"><div><p class="step">Batch inventory</p><h3>Check historical exports</h3></div><button class="text-button" id="run-inventory">Parallel inventory</button></div>
+          <div class="panel-heading"><div><p class="step">Batch inventory</p><h3>Check historical exports</h3></div><button class="text-button" id="run-inventory" data-icon="scan">Parallel inventory</button></div>
           <div id="inventory-summary" class="clean-grid" hidden></div>
           <div id="inventory-list" class="cleanup-list"><div class="placeholder">Select Parallel inventory to scan recent historical exports.</div></div>
         </article>
@@ -1267,7 +1275,7 @@
           <div class="file-grid compare-grid">
             <label>Older export<select id="compare-before" aria-label="Older export"></select></label>
             <label>Newer export<select id="compare-after" aria-label="Newer export"></select></label>
-            <button class="primary-button" id="run-compare">Compare two exports</button>
+            <button class="primary-button" id="run-compare" data-icon="compare">Compare two exports</button>
           </div>
           <div id="compare-result" class="compare-result"><div class="placeholder">Select two exports, then select Compare”.</div></div>
         </article>
@@ -1276,7 +1284,7 @@
           <div class="file-grid compare-grid">
             <label>Older export<select id="netdiff-before" aria-label="Older export (network)"></select></label>
             <label>Newer export<select id="netdiff-after" aria-label="Newer export (network)"></select></label>
-            <button class="primary-button" id="run-netdiff">Compare networks</button>
+            <button class="primary-button" id="run-netdiff" data-icon="compare">Compare networks</button>
           </div>
           <div id="netdiff-result" class="compare-result"><div class="placeholder">Compare line, station, stop-order and coordinate changes between two exports.</div></div>
         </article>
@@ -1320,15 +1328,15 @@
   </div>
 
   <div class="task-dock" id="task-dock" hidden>
-    <div class="task-icon">↻</div>
+    <div class="task-icon" data-icon="wait"></div>
     <div class="task-copy"><strong id="task-message">Processing…</strong><small id="task-detail">Running in the background; you can continue browsing</small><div class="progress-track"><i id="task-progress"></i></div></div>
-    <button id="cancel-task">Cancel</button>
+    <button id="cancel-task" data-icon="close">Cancel</button>
   </div>
   <div class="toast" id="toast" hidden></div>
 
   <div class="cmdk" id="cmdk" hidden>
     <div class="cmdk-panel" role="dialog" aria-label="Command palette">
-      <div class="cmdk-search"><span>⌕</span><input type="text" id="cmdk-input" placeholder="Jump to a feature… (↑↓ Select · Enter to open · Esc to close)" aria-label="Search commands"></div>
+      <div class="cmdk-search"><span data-icon="search"></span><input type="text" id="cmdk-input" placeholder="Jump to a feature… (↑↓ Select · Enter to open · Esc to close)" aria-label="Search commands"></div>
       <div class="cmdk-list" id="cmdk-list"></div>
       <div class="cmdk-foot"><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> Open · <kbd>Alt</kbd>+<kbd>1…9</kbd> Quick switch</div>
     </div>
@@ -1337,6 +1345,7 @@
        server removes these two tags and bundles the dependencies into app.js. -->
   <script src="/metro.js"></script>
   <script src="/metro-poster.js"></script>
+  <script src="/ui-icons.js"></script>
   <script src="/app.js"></script>
   <script src="/tilecache.js"></script>
   <script src="/autotrack.js"></script>

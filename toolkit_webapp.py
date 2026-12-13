@@ -1712,7 +1712,7 @@ def run_desktop_window(app_url: str, server: ThreadingHTTPServer) -> bool:
             min_size=(1024, 720),
         )
         window.events.closed += _shutdown
-        webview.start()
+        webview.start(icon=str(WEB_ROOT / "favicon.ico"))
     except Exception:
         return False
     return True

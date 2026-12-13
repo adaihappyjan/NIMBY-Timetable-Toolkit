@@ -196,8 +196,9 @@
       const line = lines.get(id);
       return '<div title="' + escape(id) + '">' + thumbnail(key) + '<span><b>' +
         escape(line.name) + '</b><small>' + escape(describeIcon(line)) + ' → ' + escape(label(key)) +
-        '</small></span><button data-remove="' + escape(id) + '">移出</button></div>';
+        '</small></span><button data-icon="minus" data-remove="' + escape(id) + '">移出</button></div>';
     }).join('');
+    window.ToolkitIcons?.mount(field('assignments'));
     list();
     if (assigned.size) window.holdLiveInputs?.();
     const snapshot=data, patch={assignments:[...assigned]};
@@ -311,7 +312,8 @@
     field('diagnostics').open=!!(missing.length||!data.icons.length);
     field('diagnostics').hidden=!(names.length+missing.length+unsupported.length);
     field('diagnostic-summary').textContent='已装未启用 '+names.length+' · 缺失引用 '+missing.length+' · 不支持或无可用图片 '+unsupported.length;
-    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?' · 备份 '+escape(data.backup_files[k])+' <button type="button" data-backup="'+escape(k)+'">复制备份路径</button>':'')+'</p>').join('')+escape(unsupported.join(' · '));
+    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?' · 备份 '+escape(data.backup_files[k])+' <button type="button" data-icon="copy" data-backup="'+escape(k)+'">复制备份路径</button>':'')+'</p>').join('')+escape(unsupported.join(' · '));
+    window.ToolkitIcons?.mount(field('missing'));
     field('inactive').hidden = !names.length;
     field('inactive').textContent = '已安装但当前存档未启用，请在游戏中启用后另存。' + ' ' + names.join(' · ');
   }
@@ -417,7 +419,7 @@
       data.icons.length + ' 个图标', ...new Set(data.icons.map(i => i.pack))].join('   ·   '));
   };
   field('missing').onclick=async event=>{
-    const file=data?.backup_files?.[event.target.dataset.backup];
+    const file=data?.backup_files?.[event.target.closest('[data-backup]')?.dataset.backup];
     if(!file)return;
     try{await navigator.clipboard.writeText(file);toast('已复制备份路径');}
     catch{toast('请手动复制上方路径',true);}

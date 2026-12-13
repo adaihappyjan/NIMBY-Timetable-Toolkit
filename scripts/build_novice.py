@@ -107,7 +107,9 @@ def compile_launchers(runtime,temp):
     result={}
     for filename,define in [('NIMBYToolkit.exe',[]),('故障诊断.exe',['/define:DIAGNOSTIC'])]:
         exe=temp/filename
+        icon=ROOT/('scripts/diagnostics.ico' if define else 'web/favicon.ico')
         subprocess.run([str(compiler),'/nologo','/target:winexe','/platform:x64','/optimize+',
+            '/win32icon:'+str(icon),
             '/reference:System.Windows.Forms.dll','/reference:System.Web.Extensions.dll',
             '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
             '/out:'+str(exe),*define,str(source)],check=True)

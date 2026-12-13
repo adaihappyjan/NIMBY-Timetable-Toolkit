@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="field" x2=".9" y2="1">
+      <stop stop-color="#16465a"/><stop offset="1" stop-color="#061b2b"/>
+    </linearGradient>
+    <linearGradient id="rail" x2=".2" y2="1">
+      <stop stop-color="#a4fff0"/><stop offset="1" stop-color="#2dd4c4"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#field)" stroke="#25777e" stroke-width="2"/>
+  <path fill="url(#rail)" fill-rule="evenodd" d="M12 21Q12 9 32 9T52 21V37Q52 44 44 45H20Q12 44 12 37Z
+    M19 23Q19 20 22 20H42Q45 20 45 23V30H19Z
+    M25 14H39V17H25Z
+    M24 37A3 3 0 1 1 18 37A3 3 0 1 1 24 37M46 37A3 3 0 1 1 40 37A3 3 0 1 1 46 37"/>
+  <path fill="#2dd4c4" d="M21 47H28L25 51H39L36 47H43L51 57H43L41 55H23L21 57H13Z"/>
+</svg>

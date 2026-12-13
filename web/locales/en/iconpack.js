@@ -115,6 +115,7 @@
   function open(show) {
     el('studio').hidden = !show;
     el('open').setAttribute('aria-expanded', String(show));
+    if (document.getElementById('view-linestyle')?.classList.contains('active')) window.ToolkitIcons?.mark('linestyle',show?'maker':'');
     if (show && !listed) run(async () => {
       const packs = await refreshPacks();
       const name = new URLSearchParams(location.hash.split('?')[1]).get('edit');
@@ -205,7 +206,7 @@
       input.setAttribute('aria-label',"Icon name");
       input.oninput = () => {item.name = input.value; invalidate();};
       const remove = document.createElement('button');
-      remove.textContent = '×';
+      remove.dataset.icon = 'close';
       remove.title = "Unassign";
       remove.setAttribute('aria-label',remove.title + ' ' + item.name);
       remove.onclick = () => {
@@ -216,9 +217,11 @@
       const actions = document.createElement('div');
       actions.className = 'ic-buttons';
       const replace = document.createElement('button');
+      replace.dataset.icon = 'photo';
       replace.textContent = "Replace";
       replace.onclick = () => { replacing = item; el('replacement').click(); };
       const revise = document.createElement('button');
+      revise.dataset.icon = 'maker';
       revise.textContent = item.badge ? "Edit badge" : "Make badge";
       revise.onclick = () => editBadge(item);
       actions.append(replace,revise);
@@ -227,6 +230,7 @@
       pick.setAttribute('aria-label',"Select icon "+item.name);
       pick.onchange=()=>{item.picked=pick.checked;controls();};
       const sample=document.createElement('button');
+      sample.dataset.icon='copy';
       sample.textContent="Sample";sample.title="Copy badge style";sample.hidden=!item.badge;
       sample.onclick=()=>{
         if(!item.badge)return;
@@ -238,6 +242,7 @@
       row.append(pick,item.canvas,input,actions,remove);
       el('items').append(row);
     }
+    window.ToolkitIcons?.mount(el('items'));
     controls();
   }
   async function run(fn) {

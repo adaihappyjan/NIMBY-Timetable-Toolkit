@@ -2,6 +2,12 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.4.1](docs/RELEASE_2.4.1.txt)
+
+- 补齐侧栏、快捷入口、线路工作台和 Ctrl+K 搜索图标，增加自动铺轨结构图标与可折叠导航。
+- 浏览器标签和 Windows 启动程序使用工具箱图标，故障诊断另有勾选标记。
+- Navigation, shortcuts, workspace tabs and command search share icons. Compact navigation, track structure icons and distinct Windows launcher icons are included.
+
 ## [v2.4.0](docs/RELEASE_2.4.0.txt)
 
 - 自动铺轨可按地面、桥梁和隧道选择当前存档中已验证的模组轨道。支持大型轨道表，地图分批绘制。

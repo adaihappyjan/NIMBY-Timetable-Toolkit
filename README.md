@@ -10,6 +10,8 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
+In [v2.4.1](docs/RELEASE_2.4.1.txt), press **Ctrl+K** to search 33 commands. In a narrow window, hover over a sidebar icon to see its name or use the toggle at the top to expand the menu.
+
 The [v2.4.0 notes](docs/RELEASE_2.4.0.txt) cover mod tracks and large saves. In Auto Track, expand Advanced to find verified tracks by name, asset key, speed or ID.
 
 The [v2.3.0 notes](docs/RELEASE_2.3.0.txt) cover single-copy tag and icon edits, time-band transfer, routing from map points and source checks.

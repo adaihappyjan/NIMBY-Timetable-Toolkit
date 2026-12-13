@@ -196,8 +196,9 @@
       const line = lines.get(id);
       return '<div title="' + escape(id) + '">' + thumbnail(key) + '<span><b>' +
         escape(line.name) + '</b><small>' + escape(describeIcon(line)) + ' → ' + escape(label(key)) +
-        '</small></span><button data-remove="' + escape(id) + "\">Unassign</button></div>";
+        '</small></span><button data-icon="minus" data-remove="' + escape(id) + "\">Unassign</button></div>";
     }).join('');
+    window.ToolkitIcons?.mount(field('assignments'));
     list();
     if (assigned.size) window.holdLiveInputs?.();
     const snapshot=data, patch={assignments:[...assigned]};
@@ -311,7 +312,8 @@
     field('diagnostics').open=!!(missing.length||!data.icons.length);
     field('diagnostics').hidden=!(names.length+missing.length+unsupported.length);
     field('diagnostic-summary').textContent="Installed but inactive "+names.length+" · Missing references "+missing.length+" · Unsupported or no usable images "+unsupported.length;
-    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?" · Backup "+escape(data.backup_files[k])+' <button type="button" data-backup="'+escape(k)+"\">Copy backup path</button>":'')+'</p>').join('')+escape(unsupported.join(' · '));
+    field('missing').innerHTML=missing.map(k=>'<p>'+escape(k)+(data.backup_files?.[k]?" · Backup "+escape(data.backup_files[k])+' <button type="button" data-icon="copy" data-backup="'+escape(k)+"\">Copy backup path</button>":'')+'</p>').join('')+escape(unsupported.join(' · '));
+    window.ToolkitIcons?.mount(field('missing'));
     field('inactive').hidden = !names.length;
     field('inactive').textContent = "Installed but inactive in this save. Enable these packs in the game and save a new copy." + ' ' + names.join(' · ');
   }
@@ -417,7 +419,7 @@
       data.icons.length + " icons", ...new Set(data.icons.map(i => i.pack))].join('   ·   '));
   };
   field('missing').onclick=async event=>{
-    const file=data?.backup_files?.[event.target.dataset.backup];
+    const file=data?.backup_files?.[event.target.closest('[data-backup]')?.dataset.backup];
     if(!file)return;
     try{await navigator.clipboard.writeText(file);toast("Backup path copied");}
     catch{toast("Please copy the path above manually",true);}

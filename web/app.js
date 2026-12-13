@@ -1,4 +1,4 @@
-const APP_BUILD = '2.4.0';
+const APP_BUILD = '2.4.1';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -53,7 +53,8 @@ function showErrorHelp(message) {
   else if (/指纹|预览.*变化|存档.*变化|fingerprint|(?:preview|save|file).*changed/i.test(detail)) next = '输入文件在预览后发生变化。刷新并重新读取、预览后再写入，不要绕过检查。';
   else if (/轨道表|索引|结构|版本|track table|index|structure|version/i.test(detail)) next = '当前结构无法可靠识别，不能强行写入。保留原存档与诊断信息用于排查；重新导出 JSON 不一定能解决。';
   else if (/Order ID|Timing|Enter|Exit/.test(detail)) next = '检查对应指令字段。新指令的编号请留空自动分配；线路、进入站、退出站和校时点必须来自同一线路的站序。';
-  box.innerHTML = `<button type="button" aria-label="关闭错误说明">关闭</button><strong>操作未完成</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>此提示不代表已成功写入或已回滚；请以任务结果及输出文件为准。</p><details><summary>展开诊断信息（可复制反馈）</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  box.innerHTML = `<button type="button" data-icon="close" aria-label="关闭错误说明">关闭</button><strong>操作未完成</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>此提示不代表已成功写入或已回滚；请以任务结果及输出文件为准。</p><details><summary>展开诊断信息（可复制反馈）</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  window.ToolkitIcons?.mount(box);
   box.querySelector('button').onclick = () => box.remove();
 }
 function updateFailureMessage(result) {
@@ -72,9 +73,7 @@ async function api(path, options = {}) {
   } finally { if (timer) clearTimeout(timer); }
 }
 function switchView(name, tab) {
-  const drawer=document.querySelector('.nav-item[data-view="'+name+'"]')?.closest('details');
-  if(drawer)drawer.open=true;
-  $$('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === name));
+  window.ToolkitIcons.mark(name,tab);
   $$('.view').forEach(el => el.classList.toggle('active', el.id === `view-${name}`));
   $('#view-eyebrow').textContent = viewMeta[name][0]; $('#view-title').textContent = viewMeta[name][1];
   if (name === 'linestyle'&&tab!=='maker') window.openLineStyle?.();
@@ -594,7 +593,8 @@ function calculatePlan() {
     const departureText=departures.map(x=>x.time).join(', ');
     state.planCopy={phases:phaseText,departures:departureText};
     $('#export-plan').disabled=false;
-    $('#planner-results').innerHTML=`<div class="plan-stat-grid"><div class="plan-stat"><small>全天发车</small><b>${departures.length}</b><em>其中高峰 ${peakCount}</em></div><div class="plan-stat"><small>高峰最低配车</small><b>${peakFleet} 列</b><em>平峰 ${offpeakFleet} 列</em></div><div class="plan-stat"><small>均匀发车偏移</small><b>${spacing.toFixed(1)} 分</b><em>共 ${fleet} 列</em></div></div><div class="plan-section-title">发车序列 <button class="text-button mini" data-copy="departures">复制</button></div><div class="departure-cloud">${departures.map(x=>`<span class="departure ${x.peak?'peak':''}">${x.time}</span>`).join('')}</div><div class="plan-section-title">${fleet} 列车的逐车发车偏移（分钟） <button class="text-button mini" data-copy="phases">复制</button></div><div class="phase-table">${phases.map((x,i)=>`<span>${String(i+1).padStart(2,'0')} · +${x.toFixed(1)}</span>`).join('')}</div><p class="plan-note">配车按“完整循环 ÷ 班距”向上取整：高峰班距更密所以需要更多车。实际运营建议另加备用车，并在游戏中用模板的真实运行时间复核。这些偏移用于同一循环的错峰发车，需核对游戏指令及偏移组后使用。</p>`;
+    $('#planner-results').innerHTML=`<div class="plan-stat-grid"><div class="plan-stat"><small>全天发车</small><b>${departures.length}</b><em>其中高峰 ${peakCount}</em></div><div class="plan-stat"><small>高峰最低配车</small><b>${peakFleet} 列</b><em>平峰 ${offpeakFleet} 列</em></div><div class="plan-stat"><small>均匀发车偏移</small><b>${spacing.toFixed(1)} 分</b><em>共 ${fleet} 列</em></div></div><div class="plan-section-title">发车序列 <button class="text-button mini" data-icon="copy" data-copy="departures">复制</button></div><div class="departure-cloud">${departures.map(x=>`<span class="departure ${x.peak?'peak':''}">${x.time}</span>`).join('')}</div><div class="plan-section-title">${fleet} 列车的逐车发车偏移（分钟） <button class="text-button mini" data-icon="copy" data-copy="phases">复制</button></div><div class="phase-table">${phases.map((x,i)=>`<span>${String(i+1).padStart(2,'0')} · +${x.toFixed(1)}</span>`).join('')}</div><p class="plan-note">配车按“完整循环 ÷ 班距”向上取整：高峰班距更密所以需要更多车。实际运营建议另加备用车，并在游戏中用模板的真实运行时间复核。这些偏移用于同一循环的错峰发车，需核对游戏指令及偏移组后使用。</p>`;
+    window.ToolkitIcons?.mount($('#planner-results'));
   } catch(e){toast(e.message,true);}
 }
 
@@ -1508,8 +1508,9 @@ function renderAlignList() {
   const box = $('#align-list'); if (!box) return;
   const list = state.alignList || [];
   box.innerHTML = list.length
-    ? list.map((a, i) => `<div class="realnet-pin-row"><div><strong>${escapeHtml(a.name)}</strong><small>→ ${a.lon}, ${a.lat}</small></div><div class="realnet-pin-acts"><button class="text-button danger-text" data-align-del="${i}">删除</button></div></div>`).join('')
+    ? list.map((a, i) => `<div class="realnet-pin-row"><div><strong>${escapeHtml(a.name)}</strong><small>→ ${a.lon}, ${a.lat}</small></div><div class="realnet-pin-acts"><button class="text-button danger-text" data-icon="cleanup" data-align-del="${i}">删除</button></div></div>`).join('')
     : '<div class="placeholder">还没有待对齐的车站。</div>';
+  window.ToolkitIcons?.mount(box);
   const has = list.length > 0;
   $('#align-generate').disabled = !has;
   $('#align-clear').disabled = !has;
@@ -1577,8 +1578,9 @@ function renderRealnetPins() {
   $('#realnet-pin-count').textContent = `规划针 ${count} 个`;
   $('#realnet-pin-panel').hidden = count === 0;
   $('#realnet-pin-list').innerHTML = REALNET.pins.map((p, i) =>
-    `<div class="realnet-pin-row"><div><strong>${escapeHtml(p.name)}</strong><small>${p.lat}, ${p.lng}</small></div><div class="realnet-pin-acts"><button class="text-button" data-pin-go="${i}">定位</button><button class="text-button" data-pin-rename="${i}">改名</button><button class="text-button danger-text" data-pin-del="${i}">删除</button></div></div>`
+    `<div class="realnet-pin-row"><div><strong>${escapeHtml(p.name)}</strong><small>${p.lat}, ${p.lng}</small></div><div class="realnet-pin-acts"><button class="text-button" data-icon="locate" data-pin-go="${i}">定位</button><button class="text-button" data-icon="type" data-pin-rename="${i}">改名</button><button class="text-button danger-text" data-icon="cleanup" data-pin-del="${i}">删除</button></div></div>`
   ).join('');
+  window.ToolkitIcons?.mount($('#realnet-pin-list'));
 }
 function exportPins(kind) {
   if (!REALNET.pins.length) { toast('还没有规划针', true); return; }
@@ -1725,7 +1727,8 @@ function renderImportedLines() {
   const list = $('#realnet-lines-list');
   if (!lines.length) { list.innerHTML = '<div class="placeholder">该范围没有找到线路关系。</div>'; }
   else {
-    list.innerHTML = lines.map((l, i) => `<div class="realnet-line-row"><div class="rl-head"><span class="rl-swatch" style="background:${l.color}"></span><strong>${escapeHtml(l.name)}</strong>${l.ref ? `<span class="rl-ref">${escapeHtml(l.ref)}</span>` : ''}<span class="rl-tag">${OSM_ROUTE_LABELS[l.route] || l.route}</span><span class="rl-meta">${l.stops.length} 站 · ≈${l.lengthKm.toFixed(1)} km</span><button class="text-button mini" data-line-focus="${i}">高亮</button><button class="text-button mini" data-line-pins="${i}">站→针</button></div><div class="rl-stops">${l.stops.map(s => escapeHtml(s.name)).join(' → ')}</div></div>`).join('');
+    list.innerHTML = lines.map((l, i) => `<div class="realnet-line-row"><div class="rl-head"><span class="rl-swatch" style="background:${l.color}"></span><strong>${escapeHtml(l.name)}</strong>${l.ref ? `<span class="rl-ref">${escapeHtml(l.ref)}</span>` : ''}<span class="rl-tag">${OSM_ROUTE_LABELS[l.route] || l.route}</span><span class="rl-meta">${l.stops.length} 站 · ≈${l.lengthKm.toFixed(1)} km</span><button class="text-button mini" data-icon="fit" data-line-focus="${i}">高亮</button><button class="text-button mini" data-icon="pin" data-line-pins="${i}">站→针</button></div><div class="rl-stops">${l.stops.map(s => escapeHtml(s.name)).join(' → ')}</div></div>`).join('');
+    window.ToolkitIcons?.mount(list);
     list.querySelectorAll('[data-line-focus]').forEach(b => b.addEventListener('click', () => { const l = lines[+b.dataset.lineFocus]; REALNET.map.fitBounds(l.stops.map(s => [s.lat, s.lon]), { padding: [40, 40] }); }));
     list.querySelectorAll('[data-line-pins]').forEach(b => b.addEventListener('click', () => lineStopsToPins(+b.dataset.linePins)));
   }
@@ -2022,7 +2025,7 @@ function renderBinderResult(res, rules, lines) {
   const cl = state.binderChecklist;
   const secHtml = cl.sections.map(s => `<div class="bind-sec"><div class="bind-sec-head"><strong>${escapeHtml(s.rule)}</strong><span>作用对象：${escapeHtml(s.apply_to)}</span></div><p>${escapeHtml(s.how)}</p>${s.targets.length ? `<div class="bind-targets">${s.targets.map(t => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}</div>`).join('');
   const binding=res.meta.binding||{};
-  el.innerHTML = `<div class="binder-dl"><button data-package="${escapeHtml(res.download_url.split('/').pop())}" data-jump="diagnostic">安装生成的模组</button><a class="primary-button" href="${res.download_url}" download>下载模组 ZIP（${escapeHtml(res.meta.script_id)}）</a><button class="text-button" id="binder-export-json">导出清单 JSON</button><button class="text-button" id="binder-export-csv">导出清单 CSV</button></div><p class="plan-note">解压到 NIMBY Rails 的 private mods 目录并在游戏内启用模组，然后按下面的清单逐对象启用扩展。</p><div class="script-safety"><strong>${binding.binary_write_supported?'可批量写入':'仅游戏内绑定'}</strong><p>${escapeHtml(binding.binary_write_supported?'请在游戏中启用模组并保存一次，再核对导出，选择车队。':binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
+  el.innerHTML = `<div class="binder-dl"><button data-package="${escapeHtml(res.download_url.split('/').pop())}" data-jump="diagnostic">安装生成的模组</button><a class="primary-button" href="${res.download_url}" data-icon="import" download>下载模组 ZIP（${escapeHtml(res.meta.script_id)}）</a><button class="text-button" id="binder-export-json" data-icon="export">导出清单 JSON</button><button class="text-button" id="binder-export-csv" data-icon="export">导出清单 CSV</button></div><p class="plan-note">解压到 NIMBY Rails 的 private mods 目录并在游戏内启用模组，然后按下面的清单逐对象启用扩展。</p><div class="script-safety"><strong>${binding.binary_write_supported?'可批量写入':'仅游戏内绑定'}</strong><p>${escapeHtml(binding.binary_write_supported?'请在游戏中启用模组并保存一次，再核对导出，选择车队。':binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
   $('#binder-export-json').addEventListener('click', () => exportBinderChecklist('json'));
   $('#binder-export-csv').addEventListener('click', () => exportBinderChecklist('csv'));
 }
@@ -2089,24 +2092,34 @@ $('#main-nav').addEventListener('click', e => { const b=e.target.closest('[data-
 /* ---- Command palette (Ctrl/Cmd+K) + keyboard view switching ---- */
 const CMDK = { open:false, items:[], filtered:[], cursor:0 };
 function cmdkBuild() {
-  const iconOf = {}; $$('.nav-item').forEach(b => { iconOf[b.dataset.view] = (b.querySelector('span')?.innerHTML || '›'); });
-  CMDK.items = Object.keys(viewMeta).map((k, i) => ({ view:k, icon:iconOf[k]||'›', title:viewMeta[k][1], sub:viewMeta[k][0], idx:i+1 }));
-  for(const [view,[parent,title]] of Object.entries(taskRoutes))CMDK.items.push({view,title,icon:iconOf[parent]||'›',sub:viewMeta[parent][1]});
+  CMDK.items = Object.keys(viewMeta).map((k, i) => ({ view:k, icon:ToolkitIcons.svg(k), title:viewMeta[k][1], sub:viewMeta[k][0], idx:i+1 }));
+  for(const [view,[parent,title]] of Object.entries(taskRoutes))CMDK.items.push({view,title,icon:ToolkitIcons.svg(view),sub:viewMeta[parent][1]});
 }
 function cmdkRender() {
   const list = $('#cmdk-list');
   list.innerHTML = CMDK.filtered.length ? CMDK.filtered.map((it, i) =>
     `<button class="cmdk-item${i===CMDK.cursor?' on':''}" data-view="${it.view}"><span class="cmdk-ic">${it.icon}</span><span class="cmdk-tt">${escapeHtml(it.title)}</span><small>${escapeHtml(it.sub)}</small>${it.idx<=9?`<kbd>Alt+${it.idx}</kbd>`:''}</button>`
   ).join('') : '<div class="cmdk-empty">没有匹配的功能</div>';
+  if (CMDK.open) list.querySelector('.cmdk-item.on')?.scrollIntoView({block:'nearest'});
 }
 function cmdkFilter(q) {
   q = (q||'').trim().toLowerCase();
   CMDK.filtered = !q ? CMDK.items.slice() : CMDK.items.filter(it => (it.title+it.sub+it.view).toLowerCase().includes(q));
   CMDK.cursor = 0; cmdkRender();
 }
-function cmdkOpen() { if(!CMDK.items.length) cmdkBuild(); CMDK.open=true; $('#cmdk').hidden=false; const inp=$('#cmdk-input'); inp.value=''; cmdkFilter(''); setTimeout(()=>inp.focus(),0); }
-function cmdkClose() { CMDK.open=false; $('#cmdk').hidden=true; }
-function cmdkChoose(view) { if(view){ goTask(view); document.querySelector(`.nav-item[data-view="${view}"]`)?.scrollIntoView({block:'nearest'}); } cmdkClose(); }
+$('#command-open').addEventListener('click',cmdkOpen);
+function cmdkOpen() {
+  CMDK.returnTo = document.activeElement;
+  if (!CMDK.items.length) cmdkBuild();
+  CMDK.open = true;
+  $('#cmdk').hidden = false;
+  const inp = $('#cmdk-input');
+  inp.value = '';
+  cmdkFilter('');
+  inp.focus({preventScroll:true});
+}
+function cmdkClose() { CMDK.open=false; $('#cmdk').hidden=true; CMDK.returnTo?.focus({preventScroll:true}); }
+function cmdkChoose(view) { cmdkClose(); if(view) goTask(view); }
 $('#cmdk-input')?.addEventListener('input', e => cmdkFilter(e.target.value));
 $('#cmdk-list')?.addEventListener('click', e => { const b=e.target.closest('[data-view]'); if(b) cmdkChoose(b.dataset.view); });
 $('#cmdk')?.addEventListener('mousedown', e => { if(e.target.id==='cmdk') cmdkClose(); });
@@ -2860,8 +2873,8 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
     +`<label class="oprule-field">在哪站结束<select data-exit-selector>${opruleSelectorOptions(entry,'exit')}</select></label>`
     +`<label class="oprule-field">以哪站校时<select data-timing-selector>${opruleSelectorOptions(entry,'timing')}</select></label>`
     +`</div><div class="oprule-entry-actions">`
-    +(!stacked?`<button type="button" class="text-button" data-entry-insert="${path}">在后插入</button><button type="button" class="text-button" data-entry-stack="${path}">添加堆积</button>`:'')
-    +(isNew?`<button type="button" class="text-button danger" data-entry-remove="${path}">移除新增</button>`:'')
+    +(!stacked?`<button type="button" class="text-button" data-icon="add" data-entry-insert="${path}">在后插入</button><button type="button" class="text-button" data-icon="box" data-entry-stack="${path}">添加堆积</button>`:'')
+    +(isNew?`<button type="button" class="text-button danger" data-icon="minus" data-entry-remove="${path}">移除新增</button>`:'')
     +`</div><details class="oprule-advanced"><summary>结构详情 · ${isNew?'Order ID 将在写入时自动生成':`Order ${escapeHtml(entry.order_id)}`}</summary><div class="oprule-raw-grid">`
     +`<span>Order List ID (raw)<b>${escapeHtml(OPR.draft?.order_list_id_raw ?? "—")}</b></span><span>Line ID<b>${escapeHtml(entry.line_id)}</b></span><span>Loop bias<b>${escapeHtml(entry.timing_loop_bias??p.timing_loop_bias??0)}</b></span><span>堆积数量<b>${(entry.stacked_entries||[]).length}</b></span><span>原始参数<b>${escapeHtml(entry.order_parameters_hex||'新增')}</b></span>`
     +`</div></details></div>`;
@@ -2869,6 +2882,7 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
 function opruleRenderEntries(){
   const list=$('#oprule-entry-list'); if(!list||!OPR.draft) return;
   list.innerHTML=OPR.draft.entries.map((entry,index)=>`<div class="oprule-entry-block" data-entry-block="${index}">${opruleRenderRecord(entry,String(index))}<div class="oprule-stack-list">${(entry.stacked_entries||[]).map((child,childIndex)=>opruleRenderRecord(child,`${index}:${childIndex}`,{stacked:true})).join('')}</div></div>`).join('');
+  window.ToolkitIcons?.mount(list);
 }
 function opruleRenderSummary(){
   const box=$('#oprule-summary'); if(!box||!OPR.draft) return;

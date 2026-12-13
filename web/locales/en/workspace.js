@@ -18,10 +18,10 @@
   const table = (headers,rows) => `<div class="ws-scroll"><table><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x??"Unknown")}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const section=document.createElement('section'); section.id='view-workspace'; section.className='view';
   section.innerHTML=`
-    <div class="ws-intro"><div><h2>Select a line, then address its issues</h2><p>Reads saved files without controlling the game. Never overwrites the original save.</p></div><button class="primary-button" id="ws-load">Read selected save</button></div>
+    <div class="ws-intro"><div><h2>Select a line, then address its issues</h2><p>Reads saved files without controlling the game. Never overwrites the original save.</p></div><button class="primary-button" id="ws-load" data-icon="read">Read selected save</button></div>
     <p id="ws-source">Select a save in Overview & health, then Read selected save. No game timetable export is needed for this step.</p>
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
-    <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible">Select filtered results</button><button id="ws-select-none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
+    <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible" data-icon="select">Select filtered results</button><button id="ws-select-none" data-icon="none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
     <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
@@ -44,25 +44,25 @@
       </div>
       <p class="ws-muted">Select all nonempty lists in each timetable. Offsets on single-stop and unknown lines are always preserved.</p>
       <div id="ws-eligible" role="status"></div>
-      <div class="ws-tools"><button id="ws-autoselect">Select eligible only</button><button id="ws-family">Select remaining lists in timetable</button><button id="ws-preview" class="primary-button">Preview selected changes</button><button id="ws-apply" disabled>Write a new save</button><button id="ws-open-editor">Open selected timetable in full editor</button></div><div id="ws-batch-result"></div>
+      <div class="ws-tools"><button id="ws-autoselect" data-icon="check">Select eligible only</button><button id="ws-family" data-icon="select">Select remaining lists in timetable</button><button id="ws-preview" data-icon="preview" class="primary-button">Preview selected changes</button><button id="ws-apply" data-icon="write" disabled>Write a new save</button><button id="ws-open-editor" data-icon="orders">Open selected timetable in full editor</button></div><div id="ws-batch-result"></div>
     </article>
     <article class="ws-panel" data-ws-panel="audit" hidden><h3>Weekly connections and depot plan</h3><p>Check the selected export for the full week, including Sunday to Monday. Select single-stop depots and enter their capacities, or leave them unchecked for connections only.</p>
-      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair">Find compatible exports</button><button id="ws-audit" class="primary-button">Check the full fleet's weekly plan</button></div><div id="ws-pairs"></div>
+      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair" data-icon="search">Find compatible exports</button><button id="ws-audit" data-icon="audit" class="primary-button">Check the full fleet's weekly plan</button></div><div id="ws-pairs"></div>
       <section id="ws-week" hidden><div class="ws-tools"><label>Trains<select id="ws-train"></select></label>
-      <button id="ws-load-week">View seven-day timeline</button></div>
+      <button id="ws-load-week" data-icon="history">View seven-day timeline</button></div>
       <div id="ws-week-body"></div></section>
       <div id="ws-audit-result"></div></article>
     <article class="ws-panel" data-ws-panel="corridor" hidden><h3>Shared-track entry coordination</h3><p>Choose two lines and confirm adjacent stops in the same direction. Phase is measured at the shared-track entry. Enter branch running times in seconds.</p>
       <div class="ws-fields"><label>Branch A<select id="ws-line-a"></select></label><label>Branch B<select id="ws-line-b"></select></label><label>Shared entry section<select id="ws-segment"></select></label><label>A Time from origin to entry (s)<input id="ws-travel-a" type="number" value="0" min="0"></label><label>B Time from origin to entry (s)<input id="ws-travel-b" type="number" value="0" min="0"></label></div>
       <div class="ws-fields"><label>Window start<input id="ws-window-start" value="07:00"></label><label>Window end<input id="ws-window-end" value="09:30"></label><label>A Headway (s)<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B Headway (s)<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B Offset (s)<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
-      <div class="ws-tools"><button id="ws-add-window">Add time window</button><button id="ws-clear-windows">Clear time windows</button><button id="ws-corridor" class="primary-button">Calculate merged departures</button><button id="ws-download-corridor" disabled>Export sequence CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
+      <div class="ws-tools"><button id="ws-add-window" data-icon="add">Add time window</button><button id="ws-clear-windows" data-icon="cleanup">Clear time windows</button><button id="ws-corridor" data-icon="corridor" class="primary-button">Calculate merged departures</button><button id="ws-download-corridor" data-icon="import" disabled>Export sequence CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
     <article class="ws-panel" data-ws-panel="demand" hidden>
       <h3>Travel demand · demand curves</h3>
       <p>For network-wide changes, use Global demand factor in Company options. To adjust hours or distances, read a save and write a new copy, or edit an exported demand curve as a separate TSV.</p>
-      <div class="ws-tools"><button class="secondary-button" id="dc-save">Read curves from selected save</button><button class="secondary-button" id="dc-load">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">Read curves from selected save</button><button class="secondary-button" id="dc-load" data-icon="read">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
       <div id="dc-source" class="ws-fields" hidden><label>Demand curves in this save<select id="dc-curve"></select></label></div>
       <div id="dc-controls" hidden>
-        <div id="dc-examples" class="ws-tools"><button id="dc-morning">Preview weekdays 07–09 plus 20%</button><button id="dc-midday">Preview weekdays 10–16 minus 20%</button><small>Preview origin weights only, capped at 100%. This does not directly set passenger counts.</small></div>
+        <div id="dc-examples" class="ws-tools"><button id="dc-morning" data-icon="up">Preview weekdays 07–09 plus 20%</button><button id="dc-midday" data-icon="down">Preview weekdays 10–16 minus 20%</button><small>Preview origin weights only, capped at 100%. This does not directly set passenger counts.</small></div>
         <div class="ws-fields">
           <label>Adjust<select id="dc-field"><option value="origin">Origin demand</option><option value="destination">Destination attraction</option><option value="distance">Distance weight</option></select></label>
           <label id="dc-days">Days<select id="dc-day"><option value="all">Every day</option><option value="work">Monday–Friday</option><option value="weekend">Weekend</option></select></label>
@@ -72,24 +72,24 @@
           <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
         </div>
         <p>End time is exclusive. Weights are capped at 100%. Destination and distance weights affect trip distribution. Fares, routes and capacity also affect actual boardings.</p>
-        <div class="ws-tools"><button id="dc-apply" class="secondary-button">Apply adjustment</button><button id="dc-undo">Undo</button><button id="dc-reset">Reset to original</button><button id="dc-export" class="primary-button">Export applied curve as TSV</button></div>
+        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">Apply adjustment</button><button id="dc-undo" data-icon="undo">Undo</button><button id="dc-reset" data-icon="restore">Reset to original</button><button id="dc-export" data-icon="export" class="primary-button">Export applied curve as TSV</button></div>
         <p id="dc-state" role="status"></p><div id="dc-chart"></div>
         <details><summary>Compare values</summary><div class="ws-scroll" id="dc-table"></div></details>
         <p id="dc-guide"></p>
-        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview">Review save changes</button><button class="primary-button" id="dc-write" disabled>Write a new copy</button></div>
+        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview" data-icon="preview">Review save changes</button><button class="primary-button" id="dc-write" data-icon="write" disabled>Write a new copy</button></div>
         <div class="ws-scroll" id="dc-changes" hidden></div>
       </div>
       <p id="dc-status" role="alert"></p>
     </article>
     <article class="ws-panel" data-ws-panel="accounting" hidden><h3>Operating issues ranked</h3><p>View new passengers by company or station. Transfers count as additional boardings. The latest period may be incomplete.</p><p>Uses the game's Accounting TSV export, not timetable JSON. Export statistics from the game's accounting/statistics interface, place the TSV in the save directory and refresh. If unavailable, skip this without affecting other tools. These are historical statistics, not live monitoring.</p>
       <div class="ws-fields"><label>Accounting export<select id="ws-account-file"></select></label><label>Objects<select id="ws-kind"><option value="line">Lines</option><option value="company">Whole company</option><option value="station">Stations</option><option value="train">Trains</option></select></label><label>Cycle<select id="ws-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label><label>Date / timestamp<select id="ws-account-stamp"><option value="">Latest cycle</option></select></label><label>Metrics<select id="ws-metric"><option value="trains_signal_stop_time">Total signal waiting time</option><option value="trains_late_arrival_time">Total arrival delay</option><option value="pax_new">New passengers</option><option value="pax_spawned">Spawned passengers</option><option value="pax_boarded">Boardings</option><option value="pax_reached_transfer">Transfer arrivals</option><option value="pax_reached_destination">Destination arrivals</option><option value="pax_waited_too_long">Passengers exceeding wait limit</option><option value="pax_lost">Lost passengers</option><option value="train_departed_full">Full-capacity departures</option><option value="full_departure_ratio">Share of full-capacity departures</option></select></label></div>
-      <button id="ws-account-refresh">Refresh statistics files</button><button id="ws-accounting" class="primary-button">Load and rank</button><div id="ws-accounting-result"></div></article>
+      <button id="ws-account-refresh" data-icon="refresh">Refresh statistics files</button><button id="ws-accounting" data-icon="accounting" class="primary-button">Load and rank</button><div id="ws-accounting-result"></div></article>
     <article class="ws-panel" data-ws-panel="diagnostic" hidden><h3>Read-only diagnostic mod · Preview</h3><p>Does not change dispatching, occupancy checks or train positions. Only trains with the extension enabled in game are sampled: at most once per 60 simulated seconds, or every 5 minutes when stable. Compilation and some runtime states were checked on 1.19.10; verify your own network separately.</p>
       <ol><li>Install places the mod in the current save directory's mods subfolder.</li><li>Enable the private mod in game, then enable the extension on the trains to inspect Toolkit read-only diagnostic.</li><li>Enable script logging manually for this session. Run briefly, disable logging, then paste the text below.</li></ol>
-      <div class="ws-tools"><button id="ws-diag-status">Check installed files</button><button id="ws-diag-install">Install read-only diagnostic mod</button></div><p id="ws-diag-state">Installation status not checked. File presence alone cannot determine whether the mod is enabled in game.</p>
-      <details><summary>Install generated rule / vehicle packages</summary><p>Generate a package in Script rules or Vehicle workshop, then refresh. Only unmodified packages with toolkit creation records can be installed. Existing mods with the same name are not overwritten.</p><select id="ws-mod-package" aria-label="Generated mod packages"></select><button id="ws-mod-refresh">Refresh generated packages</button><button id="ws-mod-install">Install selected package</button></details>
-      <label>Log contents<textarea id="ws-log" rows="6" placeholder="Paste data containing NIMBY_DIAG| log; maximum 500 KB"></textarea></label><button id="ws-log-parse">Analyze log</button><div id="ws-log-result"></div></article>
-    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>Task center and verification checklist</h3><p>Save writes are serialized for safety. Compatible-export checks use at most two workers, with lower concurrency for large saves. A write cannot be forcibly cancelled.</p><button id="ws-tasks-refresh">Refresh task history</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
+      <div class="ws-tools"><button id="ws-diag-status" data-icon="diagnostic">Check installed files</button><button id="ws-diag-install" data-icon="import">Install read-only diagnostic mod</button></div><p id="ws-diag-state">Installation status not checked. File presence alone cannot determine whether the mod is enabled in game.</p>
+      <details><summary>Install generated rule / vehicle packages</summary><p>Generate a package in Script rules or Vehicle workshop, then refresh. Only unmodified packages with toolkit creation records can be installed. Existing mods with the same name are not overwritten.</p><select id="ws-mod-package" aria-label="Generated mod packages"></select><button id="ws-mod-refresh" data-icon="refresh">Refresh generated packages</button><button id="ws-mod-install" data-icon="import">Install selected package</button></details>
+      <label>Log contents<textarea id="ws-log" rows="6" placeholder="Paste data containing NIMBY_DIAG| log; maximum 500 KB"></textarea></label><button id="ws-log-parse" data-icon="diagnostic">Analyze log</button><div id="ws-log-result"></div></article>
+    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>Task center and verification checklist</h3><p>Save writes are serialized for safety. Compatible-export checks use at most two workers, with lower concurrency for large saves. A write cannot be forcibly cancelled.</p><button id="ws-tasks-refresh" data-icon="refresh">Refresh task history</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
   const filters=$('#ws-search').parentElement;
   const stage=document.createElement('article');stage.id='ws-stage';stage.className='ws-notice';stage.hidden=true;filters.before(stage);
@@ -130,7 +130,7 @@
     },450);
   };
   $('#ready-panel').onclick=e=>{
-    const view=e.target.dataset.go;if(!view)return;
+    const view=e.target.closest('[data-go]')?.dataset.go;if(!view)return;
     if(view==='refresh')return window.queueReadiness();
     document.querySelector(`[data-view="${view}"]`)?.click();
   };
@@ -194,8 +194,8 @@
     stage.innerHTML='<strong>'+esc(p.line)+' · '+periods.length+" bands · estimated vehicles "+p.fleet+'</strong>'+
       (reason?'<p>'+esc(reason)+"</p><button data-jump=\"orders\">Edit operating orders</button>":
       "<p>Each band begins at its first calculated departure and uses the target interval as a vehicle offset. Operating days, depot times and vehicles are unchanged. Last departure, dwell and return trips are excluded. Check actual intervals in the game.</p>"+
-      "<select id=\"ws-stage-target\"><option value=\"\">Select matching schedule</option>"+matches.map((g,i)=>`<option value="${i}">${esc(g.schedule_name)} · ${g.trains.length} vehicles · short by ${Math.max(0,p.fleet-g.trains.length)} trains</option>`).join('')+"</select> <button id=\"ws-stage-use\">Fill preset for review</button>")+
-      " <button id=\"ws-stage-cancel\">Cancel transfer</button>";
+      "<select id=\"ws-stage-target\"><option value=\"\">Select matching schedule</option>"+matches.map((g,i)=>`<option value="${i}">${esc(g.schedule_name)} · ${g.trains.length} vehicles · short by ${Math.max(0,p.fleet-g.trains.length)} trains</option>`).join('')+"</select> <button id=\"ws-stage-use\" data-icon=\"check\">Fill preset for review</button>")+
+      " <button id=\"ws-stage-cancel\" data-icon=\"close\">Cancel transfer</button>";
     $('#ws-stage-cancel').onclick=window.discardServicePlan;
     if(reason)return;
     $('#ws-stage-use').onclick=guard(()=>{
@@ -375,6 +375,7 @@
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};
   $('#ws-days').onchange=()=>{$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';};
   window.openWorkspaceTool=(tab='batch')=>{
+    window.ToolkitIcons?.mark('workspace',tab);
     $$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==tab);
     $$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t.dataset.wsTab===tab));
     filters.hidden=$('#ws-catalog').hidden=tab!=='batch';stage.hidden=tab!=='batch'||!W.pending;
@@ -519,7 +520,7 @@
       $('#ws-capacities').innerHTML=depots.map(l=>`<div><label><input type="checkbox" data-confirm-depot="${esc(l.id)}">${esc(l.name)}</label><label>Capacity<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="1–10000"></label></div>`).join('');
       const opts=r.lines.filter(l=>l.stop_count>1).map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');$('#ws-line-a').innerHTML=opts;$('#ws-line-b').innerHTML=opts;$('#ws-line-b').selectedIndex=Math.min(1,$('#ws-line-b').options.length-1);await restoreProject();if(W.catalog===r)offerPlan();await files();
     }else if(r.operation==='pair'){
-      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} worker processes</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.modified?new Date(p.modified*1000).toLocaleString():''} · ${p.matched?"Timetable and train structures are compatible":esc(p.reason)} ${p.matched?`<button data-ws-use-export="${i}">Use</button>`:''}</div>`).join('');
+      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} worker processes</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.modified?new Date(p.modified*1000).toLocaleString():''} · ${p.matched?"Timetable and train structures are compatible":esc(p.reason)} ${p.matched?`<button data-icon="check" data-ws-use-export="${i}">Use</button>`:''}</div>`).join('');
       if(!W.catalog&&!state.taskActive&&!$('[data-ws-panel="audit"]').hidden)run('catalog');
       if(!r.pairs.some(p=>p.matched))$('#ws-pairs').insertAdjacentHTML('beforeend',exportHelp);
       $$('[data-ws-use-export]').forEach(b=>b.onclick=()=>{const p=r.pairs[+b.dataset.wsUseExport].path;const el=$('#export-select');if(![...el.options].some(o=>o.value===p))el.add(new Option(p.split(/[\\/]/).pop(),p));el.value=p;el.dispatchEvent(new Event('change'));status("Compatible export selected; it will be verified again before writing.");});
@@ -556,12 +557,12 @@
     const revision=state.saveRevision;
     const key=`acceptance:${r.output_file_sha256}`,saved=(await send('/api/workspace/state',{key})).value;
     if(revision!==state.saveRevision)return;
-    $('#ws-acceptance').innerHTML=`<h4>Verify current output</h4><p>${esc(r.output_save)}</p><p>✓ Compression round-trip verified · Original save retained</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>I loaded this output save in the game</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>I checked depot departures, headways and returns</label><p>These are your confirmations, not automatic verification.</p><button id="ws-accept-export">Use this output and verify a fresh export</button>`;
+    $('#ws-acceptance').innerHTML=`<h4>Verify current output</h4><p>${esc(r.output_save)}</p><p>✓ Compression round-trip verified · Original save retained</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>I loaded this output save in the game</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>I checked depot departures, headways and returns</label><p>These are your confirmations, not automatic verification.</p><button id="ws-accept-export" data-icon="exports">Use this output and verify a fresh export</button>`;
     ['#ws-accept-load','#ws-accept-run'].forEach(id=>$(id).onchange=()=>send('/api/workspace/state',{key,patch:{loaded:$('#ws-accept-load').checked,running:$('#ws-accept-run').checked}}).catch(e=>status(e.message,true)));
     $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');switchView('workspace','audit');};
   }
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
-  const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML="<button id=\"ws-undo\">Undo</button><button id=\"ws-redo\">Redo</button><span id=\"ws-draft-state\">Drafts stay on this computer; no save writes</span>";$('#oprule-editor')?.prepend(draftBar);
+  const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML="<button id=\"ws-undo\" data-icon=\"undo\">Undo</button><button id=\"ws-redo\" data-icon=\"redo\">Redo</button><span id=\"ws-draft-state\">Drafts stay on this computer; no save writes</span>";$('#oprule-editor')?.prepend(draftBar);
   let journal=Promise.resolve();
   function draftSelection(g){return g?.selection_key||g?.schedule_id;}
   function draftKey(){return OPR.fingerprint&&OPR.selected&&draftSelection(OPR.draft)===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}

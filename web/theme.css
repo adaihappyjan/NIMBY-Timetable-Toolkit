@@ -66,18 +66,13 @@ a:hover { color: var(--aqua); }
 .brand { padding: 0 8px 18px; gap: 11px; }
 .brand strong { font-size: 15px; letter-spacing: .14em; }
 .brand small { color: var(--faint); font-size: 12px; margin-top: 1px; }
-.brand-mark { width: 36px; height: 36px; flex: 0 0 auto; border-color: var(--aqua-line); border-radius: var(--r-md); background: var(--aqua-soft); box-shadow: none; }
-.brand-mark span { left: 4px; }
 .sidebar nav { gap: 2px; align-content: start; padding-right: 2px; }
 .nav-group { margin: 14px 0 4px; padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--faint); }
 .nav-group:first-child { margin-top: 0; }
 .nav-item { min-height: 36px; padding: 7px 12px; gap: 11px; border-radius: var(--r-md); font-size: 13.5px; color: #a9bac6; }
-.nav-item span { width: 20px; height: 20px; flex: 0 0 auto; display: grid; place-items: center; color: var(--faint); font-size: 0; }
-.nav-item svg, .cmdk-ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cmdk-ic svg { width: 18px; height: 18px; }
 .nav-item:hover { background: var(--hover); color: var(--ink); }
-.nav-item:hover span { color: var(--muted); }
 .nav-item.active { background: var(--aqua-soft); color: #fff; font-weight: 600; box-shadow: inset 2px 0 var(--aqua); }
-.nav-item.active span { color: var(--aqua); }
 .sidebar-foot { border-top-color: var(--line); padding: 14px 8px 2px; }
 .sidebar-foot strong { font-size: 12.5px; font-weight: 600; }
 .sidebar-foot small { font-size: 11.5px; color: var(--faint); }
@@ -350,24 +345,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .cmdk-item .cmdk-ic { display: grid; place-items: center; }
 .error-help { border-color: rgba(240, 169, 74, .5); background: #141e29; font-size: 13.5px; }
 
-/* ---- Narrow windows: restate what the base layout changes ---- */
-@media (max-width: 1050px) {
-  html[lang="en"] .nav-item { font-size: 0; }
-  .sidebar { padding-inline: 12px; }
-  .brand { padding-inline: 13px; }
-  .brand strong, .brand small, .nav-item { font-size: 0; }
-  .nav-group { height: 1px; margin: 8px 12px; padding: 0; overflow: hidden; background: var(--line); font-size: 0; }
-  .nav-group:first-child { display: none; }
-  .nav-item { justify-content: center; padding-inline: 0; }
-}
 @media (max-width: 760px) {
-  html[lang="en"] .nav-item { font-size: 12px; }
-  .sidebar { padding: 10px 12px; }
-  .brand { padding: 0 10px 0 0; }
-  .sidebar nav { gap: 4px; }
-  .nav-group { display: none; }
-  .nav-item { padding-inline: 12px; }
-  .nav-item.active { box-shadow: inset 0 -2px var(--aqua); }
   .section-intro, .section-header { flex-direction: column; align-items: stretch; }
   .phase-badge { align-self: flex-start; }
   #stationname-panel .file-grid { grid-template-columns: 1fr; }

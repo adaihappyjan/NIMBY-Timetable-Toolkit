@@ -83,6 +83,7 @@
       label.append(input);row.append(label);
       [["Move up",-1],["Move down",1],["Remove",0]].forEach(([name,delta])=>{
         const button=document.createElement('button');button.type='button';button.className='text-button';button.textContent=name;
+        button.setAttribute('data-icon',delta<0?'up':delta?'down':'cleanup');
         button.setAttribute('aria-label',`${name} Intermediate stops ${i+1}`);
         button.disabled=(delta===-1&&i===0)||(delta===1&&i===viaValues.length-1);
         button.addEventListener('click',()=>{
@@ -298,6 +299,7 @@
       }
       if(leg.status!=='ok')for(const index of [leg.from_index,leg.to_index]){
         const button=document.createElement('button');button.type='button';button.className='text-button';
+        button.setAttribute('data-icon','cleanup');
         const label=result.waypoints[index].label;
         button.textContent=`Remove item ${index+1} stops`+(label===`No. ${index+1} stops`?'':`：${label}`);button.disabled=result.waypoints.length<=2;
         button.addEventListener('click',()=>removeStation(index));row.append(button);

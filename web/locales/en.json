@@ -3460,5 +3460,10 @@
   "高级设置 · 轨道类型、接轨间隙与里程范围": "Advanced · Track types, connection gap and range",
   "未读到完整的循环时间，无法试算": "Cannot calculate a plan without a complete cycle",
   "线路重名，请使用对象": "Several lines share this name. Use the object",
-  "途经点或停站字段未通过写入校验，仅供查看": "Read-only. A waypoint or dwell setting could not be verified"
+  "途经点或停站字段未通过写入校验，仅供查看": "Read-only. A waypoint or dwell setting could not be verified",
+  "展开导航": "Expand navigation",
+  "搜索功能": "Search tools",
+  "收起导航": "Collapse navigation",
+  "提前发车时间": "Move departures earlier",
+  "推迟发车时间": "Move departures later"
 }

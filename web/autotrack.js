@@ -83,6 +83,7 @@
       label.append(input);row.append(label);
       [['上移',-1],['下移',1],['删除',0]].forEach(([name,delta])=>{
         const button=document.createElement('button');button.type='button';button.className='text-button';button.textContent=name;
+        button.setAttribute('data-icon',delta<0?'up':delta?'down':'cleanup');
         button.setAttribute('aria-label',`${name}途经站 ${i+1}`);
         button.disabled=(delta===-1&&i===0)||(delta===1&&i===viaValues.length-1);
         button.addEventListener('click',()=>{
@@ -298,6 +299,7 @@
       }
       if(leg.status!=='ok')for(const index of [leg.from_index,leg.to_index]){
         const button=document.createElement('button');button.type='button';button.className='text-button';
+        button.setAttribute('data-icon','cleanup');
         const label=result.waypoints[index].label;
         button.textContent=`删除第 ${index+1} 站`+(label===`第 ${index+1} 站`?'':`：${label}`);button.disabled=result.waypoints.length<=2;
         button.addEventListener('click',()=>removeStation(index));row.append(button);

@@ -18,10 +18,10 @@
   const table = (headers,rows) => `<div class="ws-scroll"><table><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x??'未知')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const section=document.createElement('section'); section.id='view-workspace'; section.className='view';
   section.innerHTML=`
-    <div class="ws-intro"><div><h2>先选线路，再处理问题</h2><p>读取已保存文件，不控制游戏。不覆盖原存档。</p></div><button class="primary-button" id="ws-load">读取所选存档</button></div>
+    <div class="ws-intro"><div><h2>先选线路，再处理问题</h2><p>读取已保存文件，不控制游戏。不覆盖原存档。</p></div><button class="primary-button" id="ws-load" data-icon="read">读取所选存档</button></div>
     <p id="ws-source">在“总览与体检”选择存档，再点击“读取所选存档”。此步骤不需要游戏时刻表导出。</p>
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">等待读取</div>
-    <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible">勾选筛选结果</button><button id="ws-select-none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
+    <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible" data-icon="select">勾选筛选结果</button><button id="ws-select-none" data-icon="none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>尚未读取。</p></div>
     <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
@@ -44,25 +44,25 @@
       </div>
       <p class="ws-muted">整表模式要求勾选该表所有非空列表。单站及未知线路的偏移始终保留。</p>
       <div id="ws-eligible" role="status"></div>
-      <div class="ws-tools"><button id="ws-autoselect">只选可修改项</button><button id="ws-family">补选同表列表</button><button id="ws-preview" class="primary-button">预览勾选修改</button><button id="ws-apply" disabled>写入一个新存档</button><button id="ws-open-editor">打开所选表完整编排器</button></div><div id="ws-batch-result"></div>
+      <div class="ws-tools"><button id="ws-autoselect" data-icon="check">只选可修改项</button><button id="ws-family" data-icon="select">补选同表列表</button><button id="ws-preview" data-icon="preview" class="primary-button">预览勾选修改</button><button id="ws-apply" data-icon="write" disabled>写入一个新存档</button><button id="ws-open-editor" data-icon="orders">打开所选表完整编排器</button></div><div id="ws-batch-result"></div>
     </article>
     <article class="ws-panel" data-ws-panel="audit" hidden><h3>七天接续与车库计划</h3><p>核对当前所选导出后检查一周，包括周日至周一。需要检查容量时，勾选下方单站车库并填写车位数。留空可只查接续。</p>
-      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair">寻找兼容导出</button><button id="ws-audit" class="primary-button">检查全车队七天计划</button></div><div id="ws-pairs"></div>
+      <div id="ws-capacities" class="ws-fields"></div><div class="ws-tools"><button id="ws-pair" data-icon="search">寻找兼容导出</button><button id="ws-audit" data-icon="audit" class="primary-button">检查全车队七天计划</button></div><div id="ws-pairs"></div>
       <section id="ws-week" hidden><div class="ws-tools"><label>列车<select id="ws-train"></select></label>
-      <button id="ws-load-week">查看七天时间轴</button></div>
+      <button id="ws-load-week" data-icon="history">查看七天时间轴</button></div>
       <div id="ws-week-body"></div></section>
       <div id="ws-audit-result"></div></article>
     <article class="ws-panel" data-ws-panel="corridor" hidden><h3>共线入口协调器</h3><p>选择两条线路，再确认同方向相邻两站。相位基于共线入口；支线运行时间以秒填写。</p>
       <div class="ws-fields"><label>支线 A<select id="ws-line-a"></select></label><label>支线 B<select id="ws-line-b"></select></label><label>共同入口区间<select id="ws-segment"></select></label><label>A 始发至入口秒数<input id="ws-travel-a" type="number" value="0" min="0"></label><label>B 始发至入口秒数<input id="ws-travel-b" type="number" value="0" min="0"></label></div>
       <div class="ws-fields"><label>时段开始<input id="ws-window-start" value="07:00"></label><label>时段结束<input id="ws-window-end" value="09:30"></label><label>A 班距秒数<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B 班距秒数<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B 错开秒数<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
-      <div class="ws-tools"><button id="ws-add-window">加入时段</button><button id="ws-clear-windows">清空时段</button><button id="ws-corridor" class="primary-button">计算合流序列</button><button id="ws-download-corridor" disabled>导出序列 CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
+      <div class="ws-tools"><button id="ws-add-window" data-icon="add">加入时段</button><button id="ws-clear-windows" data-icon="cleanup">清空时段</button><button id="ws-corridor" data-icon="corridor" class="primary-button">计算合流序列</button><button id="ws-download-corridor" data-icon="import" disabled>导出序列 CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
     <article class="ws-panel" data-ws-panel="demand" hidden>
       <h3>调整出行需求 · 需求曲线</h3>
       <p>全网增减可在游戏的公司选项调整全球需求系数。精调时段或距离时，可以读取所选存档并另存副本，也可以单独编辑游戏导出的 TSV。</p>
-      <div class="ws-tools"><button class="secondary-button" id="dc-save">读取所选存档的曲线</button><button class="secondary-button" id="dc-load">读取需求曲线 TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">读取所选存档的曲线</button><button class="secondary-button" id="dc-load" data-icon="read">读取需求曲线 TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
       <div id="dc-source" class="ws-fields" hidden><label>存档需求曲线<select id="dc-curve"></select></label></div>
       <div id="dc-controls" hidden>
-        <div id="dc-examples" class="ws-tools"><button id="dc-morning">试算工作日 07–09 时增加 20%</button><button id="dc-midday">试算工作日 10–16 时减少 20%</button><small>仅预览出发需求权重，最高 100%，不直接设置客流人数。</small></div>
+        <div id="dc-examples" class="ws-tools"><button id="dc-morning" data-icon="up">试算工作日 07–09 时增加 20%</button><button id="dc-midday" data-icon="down">试算工作日 10–16 时减少 20%</button><small>仅预览出发需求权重，最高 100%，不直接设置客流人数。</small></div>
         <div class="ws-fields">
           <label>调整对象<select id="dc-field"><option value="origin">出发需求</option><option value="destination">目的地吸引力</option><option value="distance">距离权重</option></select></label>
           <label id="dc-days">星期<select id="dc-day"><option value="all">每天</option><option value="work">周一至周五</option><option value="weekend">周末</option></select></label>
@@ -72,24 +72,24 @@
           <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
         </div>
         <p>时段不含结束时间。权重限制在 0–100%。调整目的地或距离会改变出行分布，实际乘车人次还受票价、路径和运力影响。</p>
-        <div class="ws-tools"><button id="dc-apply" class="secondary-button">加入本次调整</button><button id="dc-undo">撤销一步</button><button id="dc-reset">还原导入值</button><button id="dc-export" class="primary-button">导出已应用的曲线 TSV</button></div>
+        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">加入本次调整</button><button id="dc-undo" data-icon="undo">撤销一步</button><button id="dc-reset" data-icon="restore">还原导入值</button><button id="dc-export" data-icon="export" class="primary-button">导出已应用的曲线 TSV</button></div>
         <p id="dc-state" role="status"></p><div id="dc-chart"></div>
         <details><summary>逐项对照</summary><div class="ws-scroll" id="dc-table"></div></details>
         <p id="dc-guide"></p>
-        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview">核对存档改动</button><button class="primary-button" id="dc-write" disabled>写入新副本</button></div>
+        <div class="ws-tools" id="dc-copy" hidden><button id="dc-preview" data-icon="preview">核对存档改动</button><button class="primary-button" id="dc-write" data-icon="write" disabled>写入新副本</button></div>
         <div class="ws-scroll" id="dc-changes" hidden></div>
       </div>
       <p id="dc-status" role="alert"></p>
     </article>
     <article class="ws-panel" data-ws-panel="accounting" hidden><h3>实际运营问题排行</h3><p>建议按公司全网或车站查看新增乘客。换乘会重复计算上车人次。最新周期可能尚未结束。</p><p>使用游戏导出的会计统计表（Accounting TSV），不是时刻表 JSON。先在游戏会计/统计界面执行统计数据导出，将 TSV 放入当前存档目录，再刷新列表。若游戏未提供该导出或没有统计数据，可跳过此项，不影响其他工具；这里显示历史统计，不是实时监控。</p>
       <div class="ws-fields"><label>会计导出<select id="ws-account-file"></select></label><label>对象<select id="ws-kind"><option value="line">线路</option><option value="company">公司全网</option><option value="station">车站</option><option value="train">列车</option></select></label><label>周期<select id="ws-period"><option value="daily">每日</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label><label>日期 / 时间戳<select id="ws-account-stamp"><option value="">最新周期</option></select></label><label>指标<select id="ws-metric"><option value="trains_signal_stop_time">信号等待累计</option><option value="trains_late_arrival_time">到达晚点累计</option><option value="pax_new">新增乘客</option><option value="pax_spawned">生成乘客</option><option value="pax_boarded">上车人次</option><option value="pax_reached_transfer">到达换乘站人次</option><option value="pax_reached_destination">到达目的地人次</option><option value="pax_waited_too_long">候车超时人数</option><option value="pax_lost">流失乘客</option><option value="train_departed_full">满载发车次数</option><option value="full_departure_ratio">满载发车比例</option></select></label></div>
-      <button id="ws-account-refresh">刷新统计文件列表</button><button id="ws-accounting" class="primary-button">读取并排行</button><div id="ws-accounting-result"></div></article>
+      <button id="ws-account-refresh" data-icon="refresh">刷新统计文件列表</button><button id="ws-accounting" data-icon="accounting" class="primary-button">读取并排行</button><div id="ws-accounting-result"></div></article>
     <article class="ws-panel" data-ws-panel="diagnostic" hidden><h3>只读诊断模组 · 预览版</h3><p>不改变调度、占用检查或列车位置。仅对游戏内勾选扩展的列车采集状态，最多每 60 模拟秒输出一次，稳定状态每 5 分钟一次。1.19.10 已有零编译错误及部分状态运行记录；你的具体路网仍需单独验收。</p>
       <ol><li>点击安装，将模组放入当前存档目录的 mods 子目录。</li><li>游戏内启用 private mod，并在需检查的列车上启用 Toolkit read-only diagnostic。</li><li>本次会话手动开启脚本日志。短时运行后关闭日志，将文本粘贴到下方。</li></ol>
-      <div class="ws-tools"><button id="ws-diag-status">检查文件安装状态</button><button id="ws-diag-install">安装只读诊断模组</button></div><p id="ws-diag-state">安装状态未读取；游戏内启用状态无法从文件存在与否推断。</p>
-      <details><summary>安装工具箱生成的规则 / 车辆包</summary><p>先在“脚本规则”或“车辆工坊”生成包，再刷新列表。仅允许安装带本工具生成凭证且未被改动的包，不覆盖同名模组。</p><select id="ws-mod-package" aria-label="生成的模组包"></select><button id="ws-mod-refresh">刷新生成包</button><button id="ws-mod-install">安装选中包</button></details>
-      <label>日志内容<textarea id="ws-log" rows="6" placeholder="粘贴包含 NIMBY_DIAG| 的日志，最多 500 KB"></textarea></label><button id="ws-log-parse">解读日志</button><div id="ws-log-result"></div></article>
-    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>任务中心与分步验收</h3><p>存档写入串行保护；兼容导出检查最多使用两个进程，并对大存档降低并行数。写入期间不能强制取消。</p><button id="ws-tasks-refresh">刷新任务历史</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
+      <div class="ws-tools"><button id="ws-diag-status" data-icon="diagnostic">检查文件安装状态</button><button id="ws-diag-install" data-icon="import">安装只读诊断模组</button></div><p id="ws-diag-state">安装状态未读取；游戏内启用状态无法从文件存在与否推断。</p>
+      <details><summary>安装工具箱生成的规则 / 车辆包</summary><p>先在“脚本规则”或“车辆工坊”生成包，再刷新列表。仅允许安装带本工具生成凭证且未被改动的包，不覆盖同名模组。</p><select id="ws-mod-package" aria-label="生成的模组包"></select><button id="ws-mod-refresh" data-icon="refresh">刷新生成包</button><button id="ws-mod-install" data-icon="import">安装选中包</button></details>
+      <label>日志内容<textarea id="ws-log" rows="6" placeholder="粘贴包含 NIMBY_DIAG| 的日志，最多 500 KB"></textarea></label><button id="ws-log-parse" data-icon="diagnostic">解读日志</button><div id="ws-log-result"></div></article>
+    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>任务中心与分步验收</h3><p>存档写入串行保护；兼容导出检查最多使用两个进程，并对大存档降低并行数。写入期间不能强制取消。</p><button id="ws-tasks-refresh" data-icon="refresh">刷新任务历史</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
   const filters=$('#ws-search').parentElement;
   const stage=document.createElement('article');stage.id='ws-stage';stage.className='ws-notice';stage.hidden=true;filters.before(stage);
@@ -130,7 +130,7 @@
     },450);
   };
   $('#ready-panel').onclick=e=>{
-    const view=e.target.dataset.go;if(!view)return;
+    const view=e.target.closest('[data-go]')?.dataset.go;if(!view)return;
     if(view==='refresh')return window.queueReadiness();
     document.querySelector(`[data-view="${view}"]`)?.click();
   };
@@ -194,8 +194,8 @@
     stage.innerHTML='<strong>'+esc(p.line)+' · '+periods.length+' 段 · 理论用车 '+p.fleet+'</strong>'+
       (reason?'<p>'+esc(reason)+'</p><button data-jump="orders">编辑运营指令</button>':
       '<p>按每段实际首班带入开始时间，将目标间隔作为逐车偏移。保留原运营日、回库时间和车辆，末班、停站与返程不自动写入。请在游戏中复核实际间隔。</p>'+
-      '<select id="ws-stage-target"><option value="">选择对应运营表</option>'+matches.map((g,i)=>`<option value="${i}">${esc(g.schedule_name)} · ${g.trains.length} 辆 · 缺 ${Math.max(0,p.fleet-g.trains.length)} 辆</option>`).join('')+'</select> <button id="ws-stage-use">填入预设并复核</button>')+
-      ' <button id="ws-stage-cancel">取消带入</button>';
+      '<select id="ws-stage-target"><option value="">选择对应运营表</option>'+matches.map((g,i)=>`<option value="${i}">${esc(g.schedule_name)} · ${g.trains.length} 辆 · 缺 ${Math.max(0,p.fleet-g.trains.length)} 辆</option>`).join('')+'</select> <button id="ws-stage-use" data-icon="check">填入预设并复核</button>')+
+      ' <button id="ws-stage-cancel" data-icon="close">取消带入</button>';
     $('#ws-stage-cancel').onclick=window.discardServicePlan;
     if(reason)return;
     $('#ws-stage-use').onclick=guard(()=>{
@@ -375,6 +375,7 @@
   $('#ws-select-none').onclick=()=>{W.selected.clear();invalidate();renderCatalog();saveProject();};
   $('#ws-days').onchange=()=>{$('#ws-weekdays').hidden=$('#ws-days').value!=='custom';};
   window.openWorkspaceTool=(tab='batch')=>{
+    window.ToolkitIcons?.mark('workspace',tab);
     $$('[data-ws-panel]').forEach(p=>p.hidden=p.dataset.wsPanel!==tab);
     $$('[data-ws-tab]').forEach(t=>t.setAttribute('aria-selected',t.dataset.wsTab===tab));
     filters.hidden=$('#ws-catalog').hidden=tab!=='batch';stage.hidden=tab!=='batch'||!W.pending;
@@ -519,7 +520,7 @@
       $('#ws-capacities').innerHTML=depots.map(l=>`<div><label><input type="checkbox" data-confirm-depot="${esc(l.id)}">${esc(l.name)}</label><label>容量<input type="number" min="1" max="10000" data-ws-capacity="${esc(l.id)}" placeholder="1–10000"></label></div>`).join('');
       const opts=r.lines.filter(l=>l.stop_count>1).map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');$('#ws-line-a').innerHTML=opts;$('#ws-line-b').innerHTML=opts;$('#ws-line-b').selectedIndex=Math.min(1,$('#ws-line-b').options.length-1);await restoreProject();if(W.catalog===r)offerPlan();await files();
     }else if(r.operation==='pair'){
-      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} 个工作进程</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.modified?new Date(p.modified*1000).toLocaleString():''} · ${p.matched?'时刻表与列车结构兼容':esc(p.reason)} ${p.matched?`<button data-ws-use-export="${i}">选用</button>`:''}</div>`).join('');
+      $('#ws-pairs').innerHTML=`<p>${esc(r.note)} · ${r.workers_used} 个工作进程</p>`+r.pairs.map((p,i)=>`<div class="ws-notice">${esc(p.path.split(/[\\/]/).pop())} · ${p.modified?new Date(p.modified*1000).toLocaleString():''} · ${p.matched?'时刻表与列车结构兼容':esc(p.reason)} ${p.matched?`<button data-icon="check" data-ws-use-export="${i}">选用</button>`:''}</div>`).join('');
       if(!W.catalog&&!state.taskActive&&!$('[data-ws-panel="audit"]').hidden)run('catalog');
       if(!r.pairs.some(p=>p.matched))$('#ws-pairs').insertAdjacentHTML('beforeend',exportHelp);
       $$('[data-ws-use-export]').forEach(b=>b.onclick=()=>{const p=r.pairs[+b.dataset.wsUseExport].path;const el=$('#export-select');if(![...el.options].some(o=>o.value===p))el.add(new Option(p.split(/[\\/]/).pop(),p));el.value=p;el.dispatchEvent(new Event('change'));status('已选择兼容导出；执行前仍将再次核对。');});
@@ -556,12 +557,12 @@
     const revision=state.saveRevision;
     const key=`acceptance:${r.output_file_sha256}`,saved=(await send('/api/workspace/state',{key})).value;
     if(revision!==state.saveRevision)return;
-    $('#ws-acceptance').innerHTML=`<h4>当前输出验收</h4><p>${esc(r.output_save)}</p><p>✓ 压缩反读校验完成 · 原存档保留</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>我已在游戏加载此输出存档</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>我已检查出库、班距与回库</label><p>这两项是用户确认，不是工具自动判定。</p><button id="ws-accept-export">选择此输出并核对新导出</button>`;
+    $('#ws-acceptance').innerHTML=`<h4>当前输出验收</h4><p>${esc(r.output_save)}</p><p>✓ 压缩反读校验完成 · 原存档保留</p><label><input id="ws-accept-load" type="checkbox" ${saved.loaded?'checked':''}>我已在游戏加载此输出存档</label><label><input id="ws-accept-run" type="checkbox" ${saved.running?'checked':''}>我已检查出库、班距与回库</label><p>这两项是用户确认，不是工具自动判定。</p><button id="ws-accept-export" data-icon="exports">选择此输出并核对新导出</button>`;
     ['#ws-accept-load','#ws-accept-run'].forEach(id=>$(id).onchange=()=>send('/api/workspace/state',{key,patch:{loaded:$('#ws-accept-load').checked,running:$('#ws-accept-run').checked}}).catch(e=>status(e.message,true)));
     $('#ws-accept-export').onclick=()=>{const s=$('#save-select');if(![...s.options].some(o=>o.value===r.output_save))s.add(new Option(r.output_save,r.output_save));s.value=r.output_save;s.dispatchEvent(new Event('change'));run('pair');switchView('workspace','audit');};
   }
   // Draft journal is independent from browser origin; reloads on the same save fingerprint only.
-  const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML='<button id="ws-undo">撤销一步</button><button id="ws-redo">重做</button><span id="ws-draft-state">草稿保存在本机，不写入存档</span>';$('#oprule-editor')?.prepend(draftBar);
+  const draftBar=document.createElement('div');draftBar.className='ws-tools';draftBar.innerHTML='<button id="ws-undo" data-icon="undo">撤销一步</button><button id="ws-redo" data-icon="redo">重做</button><span id="ws-draft-state">草稿保存在本机，不写入存档</span>';$('#oprule-editor')?.prepend(draftBar);
   let journal=Promise.resolve();
   function draftSelection(g){return g?.selection_key||g?.schedule_id;}
   function draftKey(){return OPR.fingerprint&&OPR.selected&&draftSelection(OPR.draft)===OPR.selected?`draft:${OPR.fingerprint}:${OPR.selected}`:null;}

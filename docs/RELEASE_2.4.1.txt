@@ -1,0 +1,16 @@
+NIMBY Timetable Toolkit v2.4.1
+界面图标与紧凑导航
+
+• 侧栏 26 个入口、16 个快捷入口和线路工作台的 7 个标签页都有图标。同一功能在不同位置使用相同图标。
+• 点击搜索按钮或按 Ctrl+K，可搜索 33 项功能。用方向键选择，回车打开，Esc 返回。
+• 窄窗口自动收起侧栏。悬停或用键盘聚焦图标即可查看功能名，也可点击侧栏顶部的按钮展开菜单。
+• 自动铺轨的地面、桥梁、隧道和道岔设置使用不同图标。读档、预览和更新按钮文字时保留图标。
+• 浏览器标签页和 Windows 启动程序使用工具箱图标。故障诊断图标带有额外的勾选标记。
+
+Interface icons and compact navigation
+
+• The 26 navigation entries, 16 shortcuts and seven workspace tabs now use consistent icons.
+• Click Search or press Ctrl+K to find any of the 33 commands. Use the arrow keys to select, Enter to open and Esc to return.
+• The sidebar collapses in narrow windows. Hover over an icon or focus it with the keyboard to see its name. Use the sidebar toggle to expand the menu.
+• Ground tracks, bridges, tunnels and turnouts have distinct icons. Button icons stay in place when a save loads or a preview updates.
+• Browser tabs and the Windows launcher use the toolkit icon. The diagnostics launcher has a check mark.

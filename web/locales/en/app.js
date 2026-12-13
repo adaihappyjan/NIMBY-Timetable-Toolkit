@@ -1,4 +1,4 @@
-const APP_BUILD = '2.4.0';
+const APP_BUILD = '2.4.1';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -53,7 +53,8 @@ function showErrorHelp(message) {
   else if (/指纹|预览.*变化|存档.*变化|fingerprint|(?:preview|save|file).*changed/i.test(detail)) next = "Input files changed after preview. Refresh, reload and preview again before writing. Do not bypass verification.";
   else if (/轨道表|索引|结构|版本|track table|index|structure|version/i.test(detail)) next = "This structure cannot be recognized reliably, so writing is blocked. Keep the original save and diagnostics for investigation. Re-exporting JSON may not resolve this.";
   else if (/Order ID|Timing|Enter|Exit/.test(detail)) next = "Check the order fields. Leave new order IDs blank for automatic assignment. The line, entry stop, exit stop and timing point must use the same line's stop sequence.";
-  box.innerHTML = `<button type="button" aria-label="Close error details">Off</button><strong>Operation incomplete</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>This message does not confirm a successful write or rollback. Check the task result and output files.</p><details><summary>Show diagnostics (copy when reporting issues)</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  box.innerHTML = `<button type="button" data-icon="close" aria-label="Close error details">Off</button><strong>Operation incomplete</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>This message does not confirm a successful write or rollback. Check the task result and output files.</p><details><summary>Show diagnostics (copy when reporting issues)</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  window.ToolkitIcons?.mount(box);
   box.querySelector('button').onclick = () => box.remove();
 }
 function updateFailureMessage(result) {
@@ -72,9 +73,7 @@ async function api(path, options = {}) {
   } finally { if (timer) clearTimeout(timer); }
 }
 function switchView(name, tab) {
-  const drawer=document.querySelector('.nav-item[data-view="'+name+'"]')?.closest('details');
-  if(drawer)drawer.open=true;
-  $$('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view === name));
+  window.ToolkitIcons.mark(name,tab);
   $$('.view').forEach(el => el.classList.toggle('active', el.id === `view-${name}`));
   $('#view-eyebrow').textContent = viewMeta[name][0]; $('#view-title').textContent = viewMeta[name][1];
   if (name === 'linestyle'&&tab!=='maker') window.openLineStyle?.();
@@ -596,7 +595,8 @@ function calculatePlan() {
     const departureText=departures.map(x=>x.time).join(', ');
     state.planCopy={phases:phaseText,departures:departureText};
     $('#export-plan').disabled=false;
-    $('#planner-results').innerHTML=`<div class="plan-stat-grid"><div class="plan-stat"><small>All-day departures</small><b>${departures.length}</b><em>peak ${peakCount}</em></div><div class="plan-stat"><small>Minimum peak fleet</small><b>${peakFleet} trains</b><em>Off-peak ${offpeakFleet} trains</em></div><div class="plan-stat"><small>Even departure offsets</small><b>${spacing.toFixed(1)} min</b><em>Total ${fleet} trains</em></div></div><div class="plan-section-title">Departure sequence <button class="text-button mini" data-copy="departures">Copy</button></div><div class="departure-cloud">${departures.map(x=>`<span class="departure ${x.peak?'peak':''}">${x.time}</span>`).join('')}</div><div class="plan-section-title">${fleet} Per-train departure offsets (min) <button class="text-button mini" data-copy="phases">Copy</button></div><div class="phase-table">${phases.map((x,i)=>`<span>${String(i+1).padStart(2,'0')} · +${x.toFixed(1)}</span>`).join('')}</div><p class="plan-note">Fleet size uses the full cycle ÷ headway, rounded up. Denser peak departures require more trains. Add spares and verify actual template running times in game. These offsets stagger trains on the same cycle; check orders and offset groups before use.</p>`;
+    $('#planner-results').innerHTML=`<div class="plan-stat-grid"><div class="plan-stat"><small>All-day departures</small><b>${departures.length}</b><em>peak ${peakCount}</em></div><div class="plan-stat"><small>Minimum peak fleet</small><b>${peakFleet} trains</b><em>Off-peak ${offpeakFleet} trains</em></div><div class="plan-stat"><small>Even departure offsets</small><b>${spacing.toFixed(1)} min</b><em>Total ${fleet} trains</em></div></div><div class="plan-section-title">Departure sequence <button class="text-button mini" data-icon="copy" data-copy="departures">Copy</button></div><div class="departure-cloud">${departures.map(x=>`<span class="departure ${x.peak?'peak':''}">${x.time}</span>`).join('')}</div><div class="plan-section-title">${fleet} Per-train departure offsets (min) <button class="text-button mini" data-icon="copy" data-copy="phases">Copy</button></div><div class="phase-table">${phases.map((x,i)=>`<span>${String(i+1).padStart(2,'0')} · +${x.toFixed(1)}</span>`).join('')}</div><p class="plan-note">Fleet size uses the full cycle ÷ headway, rounded up. Denser peak departures require more trains. Add spares and verify actual template running times in game. These offsets stagger trains on the same cycle; check orders and offset groups before use.</p>`;
+    window.ToolkitIcons?.mount($('#planner-results'));
   } catch(e){toast(e.message,true);}
 }
 
@@ -1510,8 +1510,9 @@ function renderAlignList() {
   const box = $('#align-list'); if (!box) return;
   const list = state.alignList || [];
   box.innerHTML = list.length
-    ? list.map((a, i) => `<div class="realnet-pin-row"><div><strong>${escapeHtml(a.name)}</strong><small>→ ${a.lon}, ${a.lat}</small></div><div class="realnet-pin-acts"><button class="text-button danger-text" data-align-del="${i}">Remove</button></div></div>`).join('')
+    ? list.map((a, i) => `<div class="realnet-pin-row"><div><strong>${escapeHtml(a.name)}</strong><small>→ ${a.lon}, ${a.lat}</small></div><div class="realnet-pin-acts"><button class="text-button danger-text" data-icon="cleanup" data-align-del="${i}">Remove</button></div></div>`).join('')
     : "<div class=\"placeholder\">No stations queued for alignment.</div>";
+  window.ToolkitIcons?.mount(box);
   const has = list.length > 0;
   $('#align-generate').disabled = !has;
   $('#align-clear').disabled = !has;
@@ -1579,8 +1580,9 @@ function renderRealnetPins() {
   $('#realnet-pin-count').textContent = `Planning pins ${count} items`;
   $('#realnet-pin-panel').hidden = count === 0;
   $('#realnet-pin-list').innerHTML = REALNET.pins.map((p, i) =>
-    `<div class="realnet-pin-row"><div><strong>${escapeHtml(p.name)}</strong><small>${p.lat}, ${p.lng}</small></div><div class="realnet-pin-acts"><button class="text-button" data-pin-go="${i}">Locate</button><button class="text-button" data-pin-rename="${i}">Rename</button><button class="text-button danger-text" data-pin-del="${i}">Remove</button></div></div>`
+    `<div class="realnet-pin-row"><div><strong>${escapeHtml(p.name)}</strong><small>${p.lat}, ${p.lng}</small></div><div class="realnet-pin-acts"><button class="text-button" data-icon="locate" data-pin-go="${i}">Locate</button><button class="text-button" data-icon="type" data-pin-rename="${i}">Rename</button><button class="text-button danger-text" data-icon="cleanup" data-pin-del="${i}">Remove</button></div></div>`
   ).join('');
+  window.ToolkitIcons?.mount($('#realnet-pin-list'));
 }
 function exportPins(kind) {
   if (!REALNET.pins.length) { toast("No planning pins yet", true); return; }
@@ -1727,7 +1729,8 @@ function renderImportedLines() {
   const list = $('#realnet-lines-list');
   if (!lines.length) { list.innerHTML = "<div class=\"placeholder\">No route relations found in this area.</div>"; }
   else {
-    list.innerHTML = lines.map((l, i) => `<div class="realnet-line-row"><div class="rl-head"><span class="rl-swatch" style="background:${l.color}"></span><strong>${escapeHtml(l.name)}</strong>${l.ref ? `<span class="rl-ref">${escapeHtml(l.ref)}</span>` : ''}<span class="rl-tag">${OSM_ROUTE_LABELS[l.route] || l.route}</span><span class="rl-meta">${l.stops.length} stops · ≈${l.lengthKm.toFixed(1)} km</span><button class="text-button mini" data-line-focus="${i}">Highlight</button><button class="text-button mini" data-line-pins="${i}">stops→pins</button></div><div class="rl-stops">${l.stops.map(s => escapeHtml(s.name)).join(' → ')}</div></div>`).join('');
+    list.innerHTML = lines.map((l, i) => `<div class="realnet-line-row"><div class="rl-head"><span class="rl-swatch" style="background:${l.color}"></span><strong>${escapeHtml(l.name)}</strong>${l.ref ? `<span class="rl-ref">${escapeHtml(l.ref)}</span>` : ''}<span class="rl-tag">${OSM_ROUTE_LABELS[l.route] || l.route}</span><span class="rl-meta">${l.stops.length} stops · ≈${l.lengthKm.toFixed(1)} km</span><button class="text-button mini" data-icon="fit" data-line-focus="${i}">Highlight</button><button class="text-button mini" data-icon="pin" data-line-pins="${i}">stops→pins</button></div><div class="rl-stops">${l.stops.map(s => escapeHtml(s.name)).join(' → ')}</div></div>`).join('');
+    window.ToolkitIcons?.mount(list);
     list.querySelectorAll('[data-line-focus]').forEach(b => b.addEventListener('click', () => { const l = lines[+b.dataset.lineFocus]; REALNET.map.fitBounds(l.stops.map(s => [s.lat, s.lon]), { padding: [40, 40] }); }));
     list.querySelectorAll('[data-line-pins]').forEach(b => b.addEventListener('click', () => lineStopsToPins(+b.dataset.linePins)));
   }
@@ -2026,7 +2029,7 @@ function renderBinderResult(res, rules, lines) {
   const cl = state.binderChecklist;
   const secHtml = cl.sections.map(s => `<div class="bind-sec"><div class="bind-sec-head"><strong>${escapeHtml(s.rule)}</strong><span>Target objects: ${escapeHtml(s.apply_to)}</span></div><p>${escapeHtml(s.how)}</p>${s.targets.length ? `<div class="bind-targets">${s.targets.map(t => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}</div>`).join('');
   const binding=res.meta.binding||{};
-  el.innerHTML = `<div class="binder-dl"><button data-package="${escapeHtml(res.download_url.split('/').pop())}" data-jump="diagnostic">Install generated mod</button><a class="primary-button" href="${res.download_url}" download>Download mod ZIP(${escapeHtml(res.meta.script_id)})</a><button class="text-button" id="binder-export-json">Export manifest JSON</button><button class="text-button" id="binder-export-csv">Export manifest CSV</button></div><p class="plan-note">Extract into the NIMBY Rails private mods directory and enable the mod in game. Then activate extensions per object using the checklist below.</p><div class="script-safety"><strong>${binding.binary_write_supported?"Batch write supported":"Bind in game only"}</strong><p>${escapeHtml(binding.binary_write_supported?"Enable the mod in the game and save once, then check your export and select fleets.":binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
+  el.innerHTML = `<div class="binder-dl"><button data-package="${escapeHtml(res.download_url.split('/').pop())}" data-jump="diagnostic">Install generated mod</button><a class="primary-button" href="${res.download_url}" data-icon="import" download>Download mod ZIP(${escapeHtml(res.meta.script_id)})</a><button class="text-button" id="binder-export-json" data-icon="export">Export manifest JSON</button><button class="text-button" id="binder-export-csv" data-icon="export">Export manifest CSV</button></div><p class="plan-note">Extract into the NIMBY Rails private mods directory and enable the mod in game. Then activate extensions per object using the checklist below.</p><div class="script-safety"><strong>${binding.binary_write_supported?"Batch write supported":"Bind in game only"}</strong><p>${escapeHtml(binding.binary_write_supported?"Enable the mod in the game and save once, then check your export and select fleets.":binding.reason||'')}</p></div><div class="bind-list">${secHtml}</div>`;
   $('#binder-export-json').addEventListener('click', () => exportBinderChecklist('json'));
   $('#binder-export-csv').addEventListener('click', () => exportBinderChecklist('csv'));
 }
@@ -2093,24 +2096,34 @@ $('#main-nav').addEventListener('click', e => { const b=e.target.closest('[data-
 /* ---- Command palette (Ctrl/Cmd+K) + keyboard view switching ---- */
 const CMDK = { open:false, items:[], filtered:[], cursor:0 };
 function cmdkBuild() {
-  const iconOf = {}; $$('.nav-item').forEach(b => { iconOf[b.dataset.view] = (b.querySelector('span')?.innerHTML || '›'); });
-  CMDK.items = Object.keys(viewMeta).map((k, i) => ({ view:k, icon:iconOf[k]||'›', title:viewMeta[k][1], sub:viewMeta[k][0], idx:i+1 }));
-  for(const [view,[parent,title]] of Object.entries(taskRoutes))CMDK.items.push({view,title,icon:iconOf[parent]||'›',sub:viewMeta[parent][1]});
+  CMDK.items = Object.keys(viewMeta).map((k, i) => ({ view:k, icon:ToolkitIcons.svg(k), title:viewMeta[k][1], sub:viewMeta[k][0], idx:i+1 }));
+  for(const [view,[parent,title]] of Object.entries(taskRoutes))CMDK.items.push({view,title,icon:ToolkitIcons.svg(view),sub:viewMeta[parent][1]});
 }
 function cmdkRender() {
   const list = $('#cmdk-list');
   list.innerHTML = CMDK.filtered.length ? CMDK.filtered.map((it, i) =>
     `<button class="cmdk-item${i===CMDK.cursor?' on':''}" data-view="${it.view}"><span class="cmdk-ic">${it.icon}</span><span class="cmdk-tt">${escapeHtml(it.title)}</span><small>${escapeHtml(it.sub)}</small>${it.idx<=9?`<kbd>Alt+${it.idx}</kbd>`:''}</button>`
   ).join('') : "<div class=\"cmdk-empty\">No matching commands</div>";
+  if (CMDK.open) list.querySelector('.cmdk-item.on')?.scrollIntoView({block:'nearest'});
 }
 function cmdkFilter(q) {
   q = (q||'').trim().toLowerCase();
   CMDK.filtered = !q ? CMDK.items.slice() : CMDK.items.filter(it => (it.title+it.sub+it.view).toLowerCase().includes(q));
   CMDK.cursor = 0; cmdkRender();
 }
-function cmdkOpen() { if(!CMDK.items.length) cmdkBuild(); CMDK.open=true; $('#cmdk').hidden=false; const inp=$('#cmdk-input'); inp.value=''; cmdkFilter(''); setTimeout(()=>inp.focus(),0); }
-function cmdkClose() { CMDK.open=false; $('#cmdk').hidden=true; }
-function cmdkChoose(view) { if(view){ goTask(view); document.querySelector(`.nav-item[data-view="${view}"]`)?.scrollIntoView({block:'nearest'}); } cmdkClose(); }
+$('#command-open').addEventListener('click',cmdkOpen);
+function cmdkOpen() {
+  CMDK.returnTo = document.activeElement;
+  if (!CMDK.items.length) cmdkBuild();
+  CMDK.open = true;
+  $('#cmdk').hidden = false;
+  const inp = $('#cmdk-input');
+  inp.value = '';
+  cmdkFilter('');
+  inp.focus({preventScroll:true});
+}
+function cmdkClose() { CMDK.open=false; $('#cmdk').hidden=true; CMDK.returnTo?.focus({preventScroll:true}); }
+function cmdkChoose(view) { cmdkClose(); if(view) goTask(view); }
 $('#cmdk-input')?.addEventListener('input', e => cmdkFilter(e.target.value));
 $('#cmdk-list')?.addEventListener('click', e => { const b=e.target.closest('[data-view]'); if(b) cmdkChoose(b.dataset.view); });
 $('#cmdk')?.addEventListener('mousedown', e => { if(e.target.id==='cmdk') cmdkClose(); });
@@ -2864,8 +2877,8 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
     +`<label class="oprule-field">Exit stop<select data-exit-selector>${opruleSelectorOptions(entry,'exit')}</select></label>`
     +`<label class="oprule-field">Timing stop<select data-timing-selector>${opruleSelectorOptions(entry,'timing')}</select></label>`
     +`</div><div class="oprule-entry-actions">`
-    +(!stacked?`<button type="button" class="text-button" data-entry-insert="${path}">Insert after</button><button type="button" class="text-button" data-entry-stack="${path}">Add stacking order</button>`:'')
-    +(isNew?`<button type="button" class="text-button danger" data-entry-remove="${path}">Remove added item</button>`:'')
+    +(!stacked?`<button type="button" class="text-button" data-icon="add" data-entry-insert="${path}">Insert after</button><button type="button" class="text-button" data-icon="box" data-entry-stack="${path}">Add stacking order</button>`:'')
+    +(isNew?`<button type="button" class="text-button danger" data-icon="minus" data-entry-remove="${path}">Remove added item</button>`:'')
     +`</div><details class="oprule-advanced"><summary>Structure details · ${isNew?"Order ID Assigned automatically when writing":`Order ${escapeHtml(entry.order_id)}`}</summary><div class="oprule-raw-grid">`
     +`<span>Order List ID (raw)<b>${escapeHtml(OPR.draft?.order_list_id_raw ?? "—")}</b></span><span>Line ID<b>${escapeHtml(entry.line_id)}</b></span><span>Loop bias<b>${escapeHtml(entry.timing_loop_bias??p.timing_loop_bias??0)}</b></span><span>Stack count<b>${(entry.stacked_entries||[]).length}</b></span><span>Original parameters<b>${escapeHtml(entry.order_parameters_hex||"Added")}</b></span>`
     +`</div></details></div>`;
@@ -2873,6 +2886,7 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
 function opruleRenderEntries(){
   const list=$('#oprule-entry-list'); if(!list||!OPR.draft) return;
   list.innerHTML=OPR.draft.entries.map((entry,index)=>`<div class="oprule-entry-block" data-entry-block="${index}">${opruleRenderRecord(entry,String(index))}<div class="oprule-stack-list">${(entry.stacked_entries||[]).map((child,childIndex)=>opruleRenderRecord(child,`${index}:${childIndex}`,{stacked:true})).join('')}</div></div>`).join('');
+  window.ToolkitIcons?.mount(list);
 }
 function opruleRenderSummary(){
   const box=$('#oprule-summary'); if(!box||!OPR.draft) return;
