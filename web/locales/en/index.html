@@ -725,9 +725,16 @@
                 </select>
               </label>
               <label class="map-toggle"><input type="checkbox" id="map-all-labels"> Show all station names</label>
+              <label class="map-toggle" id="map-label-format-wrap">Station labels
+                <select id="map-label-format">
+                  <option value="auto">Stack bilingual names</option>
+                  <option value="original">Original, single line</option>
+                  <option value="zh">Prefer Chinese</option>
+                  <option value="en">Prefer English</option>
+                </select>
+              </label>
               <label class="map-toggle"><input type="checkbox" id="map-curved" checked> Smooth curves</label>
               <button class="text-button" id="draw-map" data-icon="map">Draw route map</button>
-              <label class="map-toggle">Zoom<select id="map-zoom"><option value="fit">Fit to window</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
               <button class="text-button" id="export-map-svg" data-icon="export">Export SVG</button>
               <button class="text-button" id="export-map-json" data-icon="export">Export route-map data JSON</button>
             </div>
@@ -750,9 +757,17 @@
               <label>Stop spacing<input type="number" id="map-gap" value="66" min="24" max="200" step="2"></label>
               <button class="text-button" id="map-reset-adv" data-icon="restore">Reset defaults</button>
             </div>
-            <p class="map-adv-hint">Canvas size applies to geographic, octolinear and metro maps. Metro diagrams use straight segments, rounded corners and labels along lines. Crowded areas expand the canvas or use leader lines, never numeric labels instead of names. Choose landscape metro, portrait railway or approximate geographic orientation. Spacing affects strip and metro maps; smooth curves apply only to geographic diagrams. Interchanges require the same station ID; matching names alone are not merged.</p>
+            <p class="map-adv-hint">Geographic, octilinear and metro maps expand beyond the minimum canvas size when crowded. Label preferences apply only to recognized bilingual names. Increase spacing or reduce the font size for more room. Smooth curves apply to geographic maps only. Stations with the same name and different IDs remain separate.</p>
           </details>
           <p id="map-render-status" role="status" aria-live="polite">Select lines to draw. Railway overview is a layout under Metro network map.</p>
+          <div id="map-navigation" class="map-list-tools" hidden>
+            <label class="map-toggle">Zoom
+              <select id="map-zoom"><option value="fit">Fit to window</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+            </label>
+            <label id="map-find-wrap"><input type="search" id="map-find" placeholder="Find station by name or ID" aria-label="Find station by name or ID"></label>
+            <button type="button" id="map-find-next" class="text-button" data-icon="search">Find station</button>
+            <span id="map-find-result" role="status" aria-live="polite"></span>
+          </div>
           <div id="map-canvas" class="map-canvas"><div class="placeholder">Select lines, then Draw route map”.</div></div>
         </article>
       </section>

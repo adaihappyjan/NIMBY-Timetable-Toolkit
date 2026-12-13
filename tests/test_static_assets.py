@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 import threading
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -22,6 +22,17 @@ def assets_server():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_large_map_export_over_http(assets_server, tmp_path, monkeypatch):
+    monkeypatch.setattr(web, 'SETTINGS_FILE', tmp_path / 'settings.json')
+    monkeypatch.setattr(web, 'EXPORT_DIR', tmp_path)
+    svg = '<svg>' + '<path d="M1 2 L3 4"/>' * 50000 + '</svg>'
+    request = Request(assets_server + '/api/map/export', data=json.dumps(
+        {'format': 'svg', 'filename': 'big.svg', 'svg': svg}).encode())
+    with urlopen(request) as response:
+        assert json.load(response)['ok']
+    assert (tmp_path / 'big.svg').read_text('utf8') == svg
 
 
 def test_actual_http_entrypoint_contains_dependencies_in_order(assets_server):

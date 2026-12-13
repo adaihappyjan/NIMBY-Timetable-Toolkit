@@ -163,6 +163,14 @@ grid or strip map. Search/sort does not cancel hidden selections. Branch groupin
 merges shared sections of the same line, not unrelated lines with the same origin.
 Override groups if needed. Interchanges require matching station IDs.
 
+Geographic, octolinear and metro maps stack recognized Chinese and English
+names by default. Choose the original or a preferred language under Station
+labels. Crowded maps may expand beyond the minimum canvas size. The count
+above the map shows how many requested names fit. Hover over any station for
+its full name, or search by name or ID. Press Enter again to cycle through
+matches. Drag the background to pan. The highlight and zoom stay out of SVG
+exports. Timetable waypoints do not create extra stations.
+
 Export SVG for printing, or route-map JSON to preserve selected source data and
 drawing settings. Set the export folder on the map page. This JSON cannot replace
 a game timetable export or a track-laying GeoJSON route.

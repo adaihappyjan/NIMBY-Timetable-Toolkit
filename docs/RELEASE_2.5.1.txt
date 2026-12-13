@@ -1,0 +1,16 @@
+NIMBY Timetable Toolkit v2.5.1
+大路网线路图与车站定位
+
+• 地理图、八向图和地铁线网图默认将可识别的中英文站名分行，也可选择原名同行、中文优先或英文优先。
+• 站名优先避让站点、文字和线路。缩短引线，减少短区间绕弯。共线线路较多时收窄线束，保留各线路。
+• 在图中按站名或 ID 定位，连续按回车切换匹配结果。可拖动画布。定位高亮和缩放不影响导出的 SVG。
+• 画布会按需扩展。密集处可能只画站点，图上方显示实际标注数，悬停可查看全名。
+• 修复无车站的途经点造成的断线，以及超过 1 MB 的线路图导出请求被拒绝的问题。文件上限仍为 20 MB。绘图不修改存档。
+
+Large network maps and station search
+
+• Geographic, octolinear and metro maps stack recognized Chinese and English names. You can keep the original text or prefer one language.
+• Labels avoid markers and other labels, with shorter callouts. Short links take fewer detours and busy corridors use thinner parallel strokes.
+• Find stations by name or ID. Press Enter again for the next match and drag to pan. Search highlights and zoom stay out of SVG exports.
+• The canvas grows as needed. The count above the map shows how many labels fit. Hover over a marker to read its full name.
+• Fixed broken connections at track waypoints and failed map export requests over 1 MB. The file limit remains 20 MB. Drawing leaves the save unchanged.

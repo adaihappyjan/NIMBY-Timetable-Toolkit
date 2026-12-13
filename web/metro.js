@@ -7,6 +7,13 @@ function metroBranchFamily(name) {
     .replace(/(\d)[\s_-]*[a-z]$/i,'$1')
     .replace(/\s*\([^)]*\)\s*$/,'').trim().toLocaleLowerCase();
 }
+// The save reader keeps 0x0 in timetable positions for track waypoints.
+// Only the display copy may skip it. Missing real stations still break paths.
+function mapRouteLines(lines,stations) {
+  if(Object.hasOwn(stations,'0x0'))return lines;
+  return lines.map(line=>line.stops.includes('0x0')
+    ?{...line,stops:line.stops.filter(id=>id!=='0x0')}:line);
+}
 function metroDisplayLines(lines, mergeBranches=true, overrides={}) {
   const parent=lines.map((_,i)=>i),root=i=>parent[i]===i?i:(parent[i]=root(parent[i]));
   const data=lines.map(line=>{
@@ -24,8 +31,10 @@ function metroDisplayLines(lines, mergeBranches=true, overrides={}) {
     const oa=Object.hasOwn(overrides,String(lines[i].id))?overrides[String(lines[i].id)]:null;
     const ob=Object.hasOwn(overrides,String(lines[j].id))?overrides[String(lines[j].id)]:null;
     if(oa||ob){if(oa&&ob&&oa!=='!independent'&&oa===ob)parent[root(j)]=root(i);continue;}
-    const a=data[i],b=data[j],shared=[...a.edges].filter(e=>b.edges.has(e)).length;
+    const a=data[i],b=data[j];
     const identity=(a.family&&a.family===b.family)||(a.code&&a.code===b.code);
+    if(!identity&&(!a.color||a.color!==b.color))continue;
+    const shared=[...a.edges].filter(e=>b.edges.has(e)).length;
     const commonEnd=[...a.ends].some(id=>b.ends.has(id));
     // A common origin by itself is NOT evidence of being the same line.
     if((identity&&shared>=1)||(a.color&&a.color===b.color&&commonEnd&&shared>=2))parent[root(j)]=root(i);

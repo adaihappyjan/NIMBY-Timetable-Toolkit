@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.5.1](docs/RELEASE_2.5.1.txt)
+
+- 线路图支持双语分行和语言优先。站名自动避让，限制引线和短区间绕弯，共线较多时收窄线束。
+- 可按站名或 ID 在图中定位、拖动浏览。修复途经点导致的断线及较大 SVG 和 JSON 导出失败。
+- Maps now support stacked bilingual names, language preferences, shorter callouts, compact shared corridors and fewer detours.
+- Find stations by name or ID and drag to pan. Fixed breaks at waypoints and exports of larger SVG and JSON files.
+
 ## [v2.5.0](docs/RELEASE_2.5.0.txt)
 
 - 自动铺轨支持正向或反向单线，也可选择双线正向轨道的左右位置。预览图显示方向箭头，写入新副本前核对轨道配对和节点顺序。

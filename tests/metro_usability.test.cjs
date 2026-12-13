@@ -195,6 +195,73 @@ test('missing stations never create phantom adjacency',()=>{
   const c=harness();const g=c.metroTopology([{stops:['a','missing','c']}],stations);
   assert.equal(g.edges.length,0);assert.equal(g.missing,1);
 });
+test('display skips waypoint placeholders without changing the timetable or bridging missing IDs',()=>{
+  const c=harness(),source=[{stops:['a','0x0','b','unknown','c']}];
+  const display=c.mapRouteLines(source,stations),g=c.metroTopology(display,stations);
+  assert.equal(g.edges.length,1);assert.equal(g.missing,1);
+  assert.equal(g.edges[0].a,'a');assert.equal(g.edges[0].b,'b');
+  assert.equal(source[0].stops[1],'0x0');
+  assert.equal(c.mapRouteLines(source,{'0x0':stations.a}),source);
+});
+test('split bilingual station names without losing internal hyphens or monolingual names',()=>{
+  const c=harness(),rows=(text,format)=>Array.from(c.mapNameRows(text,format));
+  assert.deepEqual(rows('军事博物馆 - Military Museum','auto'),['军事博物馆','Military Museum']);
+  assert.deepEqual(rows('Yuyuantan East Gate / 玉渊潭东门','zh'),['玉渊潭东门']);
+  assert.deepEqual(rows('东站 — East-End','en'),['East-End']);
+  assert.deepEqual(rows('A - B','auto'),['A - B']);
+  assert.deepEqual(rows('甲站/乙站','en'),['甲站/乙站']);
+  assert.deepEqual(rows('北京西 - Beijing West','original'),['北京西 - Beijing West']);
+});
+test('bilingual labels use measured horizontal rows in both layouts',()=>{
+  const data={},routes=[],n=6;
+  for(let i=0;i<n;i++){
+    for(let j=0;j<n;j++)data[i+'-'+j]={name:'换乘站 - Interchange '+i+'-'+j,lon:i*0.01,lat:j*0.01};
+    routes.push({id:'h'+i,name:'H'+i,stops:Array.from({length:n},(_,j)=>j+'-'+i)},
+                {id:'v'+i,name:'V'+i,stops:Array.from({length:n},(_,j)=>i+'-'+j)});
+  }
+  for(const layout of ['regular','grid']){
+    const c=harness({'#map-metro-layout':layout});
+    c.drawMetroDiagram(routes,data);
+    const group=c.state.mapSvg.children.find(t=>t.tag==='g');
+    const labels=group.children.filter(t=>t.attrs['data-station-label']);
+    assert.equal(labels.length,n*n);
+    assert.ok(labels.every(t=>!t.attrs.transform&&t.children.filter(r=>r.tag==='tspan').length===2));
+    assert.ok(labels.every(t=>t.children[0].attrs['font-weight']===700&&t.children[1].attrs['font-size']<t.children[0].attrs['font-size']));
+  }
+});
+test('crowded labels stay disjoint, report overflow and never force a label over a marker',()=>{
+  const c=harness(),positions={},items=[];
+  for(let i=0;i<80;i++){
+    positions[i]={x:(i%10)*18,y:Math.floor(i/10)*18,r:5};
+    items.push({id:String(i),w:92,h:22});
+  }
+  const {labels,unplaced}=c.metroPlaceLabels(positions,[],{font:12,line:6},{items},true);
+  assert.ok(unplaced.length&&labels.length);assert.equal(unplaced.length+labels.length,items.length);
+  for(const [i,l] of labels.entries()){
+    for(const r of labels.slice(i+1))assert.ok(!c.rectsOverlap(l.box,r.box));
+    for(const p of Object.values(positions))assert.ok(!c.rectsOverlap(l.box,{x:p.x-5,y:p.y-5,w:10,h:10}));
+    if(l.callout){
+      const {start:a,end:b}=l.callout;
+      assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<50);
+      assert.ok(Math.hypot(a.x-positions[l.id].x,a.y-positions[l.id].y)>5);
+    }
+  }
+});
+test('long links only obstruct labels near the stroke and large point sets do not overflow the stack',()=>{
+  const c=harness(),index=c.mapObstacleIndex();
+  index.line({x:-8000,y:-8000},{x:8000,y:8000},3);
+  assert.ok(index.hit({x:510,y:510,w:15,h:12}));
+  assert.ok(!index.hit({x:510,y:560,w:15,h:12}));
+  const b=c.metroBounds(Array.from({length:200000},(_,i)=>({x:i,y:-i})));
+  assert.equal(b.w,199999);assert.equal(b.h,199999);
+});
+test('a heavily shared corridor retains every service without oversized markers',()=>{
+  const c=harness(),routes=Array.from({length:60},(_,i)=>({id:String(i),name:'L'+i,stops:['a','b']}));
+  c.drawMetroDiagram(routes,stations);
+  const group=c.state.mapSvg.children.find(t=>t.tag==='g');
+  assert.equal(group.children.filter(t=>t.attrs['data-line']).length,60);
+  assert.ok(group.children.filter(t=>t.attrs['data-station']).every(t=>t.attrs.r<30));
+});
 test('duplicate visits, coincident coordinates and disconnected routes remain finite',()=>{
   const c=harness();const s={a:{name:'同名',lat:0,lon:0},b:{name:'同名',lat:0,lon:0},c:{name:'孤立',lat:0,lon:0}};
   c.drawMetroDiagram([{id:'x',name:'环线',stops:['a','b','a'],color:'ff0000ff'},{id:'y',name:'支线',stops:['c'],color:'ffff0000'}],s);

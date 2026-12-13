@@ -46,8 +46,8 @@ function metroCorridorLayout(graph, raw, gap) {
   adj.forEach((edges,id)=>{if(!edges.length)anchors.add(id);});
   const ids=[...anchors].sort(),positions={},origin={};
   const all=Object.values(raw),cx=all.reduce((s,p)=>s+p.x,0)/all.length,cy=all.reduce((s,p)=>s+p.y,0)/all.length;
-  const span=Math.max(...all.map(p=>p.x))-Math.min(...all.map(p=>p.x))+Math.max(...all.map(p=>p.y))-Math.min(...all.map(p=>p.y));
-  const initialScale=Math.min(gap/unit,Math.sqrt(graph.nodes.size)*gap*5/(span||1));
+  const bounds=metroBounds(all),span=bounds.w+bounds.h;
+  const initialScale=Math.min(gap/unit,Math.sqrt(graph.nodes.size)*gap*9/(span||1));
   ids.forEach(id=>{origin[id]={x:(raw[id].x-cx)*initialScale,y:(raw[id].y-cy)*initialScale};positions[id]={...origin[id]};});
   const constraints=parts.map((c,i)=>{
     const a=c.ids[0],b=c.ids.at(-1),dx=raw[b].x-raw[a].x,dy=raw[b].y-raw[a].y;
@@ -56,23 +56,35 @@ function metroCorridorLayout(graph, raw, gap) {
     c.direction={x:Math.cos(angle),y:Math.sin(angle)};
     return {a,b,dx:Math.cos(angle)*length,dy:Math.sin(angle)*length,ux:Math.cos(angle),uy:Math.sin(angle)};
   });
-  for(let iteration=0;iteration<600;iteration++){
+  const iterations=ids.length>1500?65:ids.length>160?180:480;
+  for(let iteration=0;iteration<iterations;iteration++){
     const force={};ids.forEach(id=>{force[id]={x:(origin[id].x-positions[id].x)*0.002,y:(origin[id].y-positions[id].y)*0.002,n:0.15};});
     constraints.forEach(c=>{
       const ex=positions[c.b].x-positions[c.a].x-c.dx,ey=positions[c.b].y-positions[c.a].y-c.dy;
       const along=ex*c.ux+ey*c.uy,across=-ex*c.uy+ey*c.ux;
       // Direction takes priority over exact station spacing. Equal weighting
       // left small axis errors that turned into little hooks at every junction.
-      const dx=(along*c.ux*0.08-across*c.uy*1.5)*0.5,dy=(along*c.uy*0.08+across*c.ux*1.5)*0.5;
+      const alongWeight=ids.length>50?0.28:0.08;
+      const dx=(along*c.ux*alongWeight-across*c.uy*1.5)*0.5,dy=(along*c.uy*alongWeight+across*c.ux*1.5)*0.5;
       force[c.a].x+=dx;force[c.a].y+=dy;force[c.a].n++;
       force[c.b].x-=dx;force[c.b].y-=dy;force[c.b].n++;
     });
-    for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
-      const a=ids[i],b=ids[j],dx=positions[b].x-positions[a].x,dy=positions[b].y-positions[a].y,dist=Math.hypot(dx,dy),min=gap*0.9;
-      if(dist>=min)continue;
-      const ux=dist?dx/dist:Math.cos((i+j)*2.4),uy=dist?dy/dist:Math.sin((i+j)*2.4),push=(min-dist)*0.15;
-      force[a].x-=ux*push;force[a].y-=uy*push;force[b].x+=ux*push;force[b].y+=uy*push;
-    }
+    // Only neighbours in this or an adjacent cell can exert repulsion.
+    const cells=new Map(),min=gap*0.9;
+    ids.forEach((a,i)=>{
+      const p=positions[a],key=Math.floor(p.x/min)*1000003+Math.floor(p.y/min);
+      for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++){
+        const cell=cells.get(key+x*1000003+y);if(!cell)continue;
+        for(const j of cell){
+          const b=ids[j],dx=positions[b].x-p.x,dy=positions[b].y-p.y,dist=Math.hypot(dx,dy);
+          if(dist>=min)continue;
+          const ux=dist?dx/dist:Math.cos((i+j)*2.4),uy=dist?dy/dist:Math.sin((i+j)*2.4),push=(min-dist)*0.2;
+          force[a].x-=ux*push;force[a].y-=uy*push;force[b].x+=ux*push;force[b].y+=uy*push;
+        }
+      }
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push(i);
+    });
     ids.forEach(id=>{positions[id].x+=force[id].x/force[id].n;positions[id].y+=force[id].y/force[id].n;});
     // A short interchange link must never flip direction to satisfy its much
     // longer neighbours. That reversed Spadina / St. George in the old layout.
@@ -96,7 +108,8 @@ function metroAlignAnchors(parts,positions,gap) {
   }).filter(c=>c.length>gap*0.7&&c.error<gap*0.3);
   for(let retry=0;retry<10;retry++){
     Object.entries(original).forEach(([id,p])=>Object.assign(positions[id],p));
-    for(let pass=0;pass<1200;pass++){
+    const passes=parts.length>1000?32:parts.length>200?120:1200;
+    for(let pass=0;pass<passes;pass++){
       let maximum=0;
       constraints.forEach(c=>{
         const a=positions[c.a],b=positions[c.b],error=(b.x-a.x)*c.nx+(b.y-a.y)*c.ny;
@@ -227,23 +240,28 @@ function metroRouteParts(parts,positions,gap,gridStep=0) {
     const points=choices[port.index][selected[port.index]],a=port.end?points.at(-1):points[0],b=port.end?points.at(-2):points[1];
     const len=Math.hypot(b.x-a.x,b.y-a.y)||1;return {x:(b.x-a.x)/len,y:(b.y-a.y)/len};
   };
+  const gridCells=new Map();
+  if(gridStep)for(const [id,p] of Object.entries(positions)){
+    gridCells.set(Math.round(p.x/gridStep)*1000003+Math.round(p.y/gridStep),id);
+  }
   const fixedCosts=choices.map((options,index)=>options.map(pts=>{
     let value=(pts.length-2)*0.08;
     if(gridStep){
       value+=(pts.slice(1).reduce((s,p,i)=>s+Math.hypot(p.x-pts[i].x,p.y-pts[i].y),0)/gridStep)*0.03;
-      Object.entries(positions).forEach(([id,p])=>{
-        if(parts[index].ids.includes(id))return;
-        for(let i=1;i<pts.length;i++){
-          const a=pts[i-1],b=pts[i],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
-          const t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0;
-          if(Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<gridStep*0.25){value+=10000;break;}
+      for(let i=1;i<pts.length;i++){
+        const a=pts[i-1],b=pts[i],x=Math.round(a.x/gridStep),y=Math.round(a.y/gridStep);
+        const dx=Math.round(b.x/gridStep)-x,dy=Math.round(b.y/gridStep)-y;
+        for(let j=1;j<=Math.abs(dx)+Math.abs(dy);j++){
+          const id=gridCells.get((x+j*Math.sign(dx))*1000003+y+j*Math.sign(dy));
+          if(id!==undefined&&!parts[index].ids.includes(id))value+=10000;
         }
-      });
+      }
     }
     for(let i=1;i<pts.length;i++)value+=Math.max(0,0.3-Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y)/gap)*0.2;
     return value;
   }));
-  const localPairs=parts.map((_,index)=>pairs.filter(pair=>pair.some(p=>p.index===index)));
+  const localPairs=parts.map(()=>[]);
+  for(const pair of pairs)for(const port of pair)localPairs[port.index].push(pair);
   const score=index=>{
     let value=fixedCosts[index][selected[index]];
     localPairs[index].forEach(pair=>{
@@ -315,7 +333,21 @@ function metroSeparateCorridors(parts,routes,positions,gap) {
   const candidates=[...groups.values()].map(indices=>{
     const pts=indices.flatMap(i=>routes[i]),bounds=metroBounds(pts);
     const normal=bounds.h>=bounds.w?{x:1,y:0}:{x:0,y:1};
-    return [0,-1,1,-2,2,-3,3,-4,4].map(lane=>{
+    // A pinned short link must not zigzag around neighbouring stations.
+    // Preserve enough space to distinguish two routes with the same ends.
+    const extent=Math.max(bounds.w,bounds.h);
+    // Long chains can have a very short approach at either end. Bound
+    // the displacement there as well so the approach cannot double back.
+    let laneWidth=Math.min(1,extent/gap*0.32);
+    for(const index of indices){
+      const points=routes[index],ids=parts[index].ids;
+      for(const end of [0,1]){
+        if(movable.has(end?ids.at(-1):ids[0]))continue;
+        const a=end?points.at(-1):points[0],b=end?points.at(-2):points[1];
+        if(b)laneWidth=Math.min(laneWidth,Math.hypot(b.x-a.x,b.y-a.y)/gap*0.36);
+      }
+    }
+    return [0,-laneWidth,laneWidth].map(lane=>{
       const shift={x:normal.x*lane*gap,y:normal.y*lane*gap},paths=[],nodes=new Map();
       indices.forEach(index=>{
         const part=parts[index],original=routes[index].map(p=>({...p}));
@@ -344,12 +376,14 @@ function metroSeparateCorridors(parts,routes,positions,gap) {
         paths.push({index,points});
       });
       const segments=paths.flatMap(path=>path.points.slice(1).map((b,i)=>({a:path.points[i],b})));
-      return {paths,nodes,segments,lane,shift,indices};
+      return {paths,nodes,segments,lane,shift,indices,bounds:metroBounds(paths.flatMap(path=>path.points))};
     });
   });
   const clearance=gap*0.62;
   const distance=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l)):0;return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);};
   function conflict(a,b){
+    const x=a.bounds,y=b.bounds;
+    if(x.x+x.w+clearance<y.x||y.x+y.w+clearance<x.x||x.y+x.h+clearance<y.y||y.y+y.h+clearance<x.y)return 0;
     let cost=0;
     for(const s of a.segments)for(const t of b.segments){
       const dx=s.b.x-s.a.x,dy=s.b.y-s.a.y,len=Math.hypot(dx,dy),ex=t.b.x-t.a.x,ey=t.b.y-t.a.y,other=Math.hypot(ex,ey);
@@ -367,19 +401,27 @@ function metroSeparateCorridors(parts,routes,positions,gap) {
     }
     return cost;
   }
-  const chosen=candidates.map(()=>0),cache=new Map();
-  const pairCost=(i,a,j,b)=>{
-    if(i>j)return pairCost(j,b,i,a);
-    const key=`${i}:${a}:${j}:${b}`;
-    if(!cache.has(key))cache.set(key,conflict(candidates[i][a],candidates[j][b]));
-    return cache.get(key);
-  };
+  const chosen=candidates.map(()=>0),neighbours=candidates.map(()=>[]);
+  const sweep=candidates.map(([base],i)=>({i,...base.bounds})).sort((a,b)=>a.x-b.x);
+  const margin=2*gap+clearance;
+  for(let i=0;i<sweep.length;i++){
+    const a=sweep[i];
+    for(let j=i+1;j<sweep.length&&sweep[j].x<=a.x+a.w+margin;j++){
+      const b=sweep[j];
+      if(a.y+a.h+margin<b.y||b.y+b.h+margin<a.y)continue;
+      neighbours[a.i].push(b.i);neighbours[b.i].push(a.i);
+    }
+  }
   for(let pass=0;pass<4;pass++){
     let changed=false;
     candidates.forEach((options,i)=>{
-      const score=k=>Math.abs(options[k].lane)*0.6+chosen.reduce((sum,other,j)=>sum+(i===j?0:pairCost(i,k,j,other)),0);
+      const score=k=>{
+        let cost=k===0?0:12+Math.abs(options[k].lane)*5;
+        for(const j of neighbours[i])cost+=conflict(options[k],candidates[j][chosen[j]]);
+        return cost;
+      };
       let best=chosen[i],cost=score(best);
-      for(let k=0;k<options.length;k++){const next=score(k);if(next<cost-1e-7){best=k;cost=next;}}
+      for(let k=0;k<options.length&&cost>0;k++){const next=score(k);if(next<cost-1e-7){best=k;cost=next;}}
       changed ||= best!==chosen[i];chosen[i]=best;
     });
     if(!changed)break;
@@ -447,7 +489,7 @@ function metroJoinCorridors(routes,positions,graph,style) {
     pair.forEach(port=>routes[port.index].trim[port.end]=trim);
     joins.push(pair);
   });
-  const paths=routes.map(r=>({...metroRounded(metroTrim(r.points,...r.trim),style.gap*0.4),line:r.line}));
+  const paths=routes.map(r=>({...metroRounded(metroTrim(r.points,...r.trim),style.gap*0.4),line:r.line,width:r.width}));
   const nodeCenters=new Map();
   joins.forEach(pair=>{
     const ends=pair.map(port=>{
@@ -471,84 +513,196 @@ function metroJoinCorridors(routes,positions,graph,style) {
     const joined=corner||metroCubicJoin(a,ends[0].t,center,b,outgoing);
     if(corner){base.x=corner.center.x-(offsets[0].x+offsets[1].x)/2;base.y=corner.center.y-(offsets[0].y+offsets[1].y)/2;}
     if(!nodeCenters.has(id))nodeCenters.set(id,[]);nodeCenters.get(id).push(base);
-    paths.push({...joined,line:routes[pair[0].index].line,join:id});
+    paths.push({...joined,line:routes[pair[0].index].line,join:id,width:Math.min(...pair.map(port=>routes[port.index].width??style.line??1))});
   });
   nodeCenters.forEach((points,id)=>Object.assign(positions[id],{x:points.reduce((s,p)=>s+p.x,0)/points.length,y:points.reduce((s,p)=>s+p.y,0)/points.length}));
   return paths;
 }
 function metroBounds(poly) {
-  const xs=poly.map(p=>p.x),ys=poly.map(p=>p.y);
-  return {x:Math.min(...xs),y:Math.min(...ys),w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys)};
+  let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const p of poly){x=Math.min(x,p.x);y=Math.min(y,p.y);right=Math.max(right,p.x);bottom=Math.max(bottom,p.y);}
+  return {x,y,w:right-x,h:bottom-y};
 }
-function metroPolygonsOverlap(a,b) {
-  if(!rectsOverlap(metroBounds(a),metroBounds(b)))return false;
-  for(const poly of [a,b])for(let i=0;i<poly.length;i++){
-    const p=poly[i],q=poly[(i+1)%poly.length],nx=-(q.y-p.y),ny=q.x-p.x;
-    const aa=a.map(v=>v.x*nx+v.y*ny),bb=b.map(v=>v.x*nx+v.y*ny);
-    if(Math.max(...aa)<=Math.min(...bb)||Math.max(...bb)<=Math.min(...aa))return false;
-  }
-  return true;
-}
-function metroBox(x,y,w,h) {return [{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];}
-function metroCollisionIndex() {
-  const bins=new Map(),size=150;
-  const keys=poly=>{const b=metroBounds(poly),out=[];for(let x=Math.floor(b.x/size);x<=Math.floor((b.x+b.w)/size);x++)for(let y=Math.floor(b.y/size);y<=Math.floor((b.y+b.h)/size);y++)out.push(x+','+y);return out;};
-  return {add(poly){keys(poly).forEach(key=>{if(!bins.has(key))bins.set(key,[]);bins.get(key).push(poly);});},
-    collides(poly){const seen=new Set();for(const key of keys(poly))for(const other of bins.get(key)||[]){if(!seen.has(other)&&metroPolygonsOverlap(poly,other))return true;seen.add(other);}return false;}};
-}
-function metroMeasure(text,fs) {
+const MAP_FONT='"Microsoft YaHei","Segoe UI",sans-serif';
+function metroMeasure(text,fs,weight=400) {
   if(typeof document!=='undefined'&&document.createElement){
     const ctx=metroMeasure.context||(metroMeasure.context=document.createElement('canvas').getContext('2d'));
-    if(ctx){ctx.font=`${fs}px "Microsoft YaHei","Segoe UI",sans-serif`;return ctx.measureText(text).width+5;}
+    if(ctx){
+      ctx.font=weight+' '+fs+'px '+MAP_FONT;
+      const m=ctx.measureText(text);
+      return Math.ceil(Math.max(m.width,(m.actualBoundingBoxLeft||0)+(m.actualBoundingBoxRight||0)));
+    }
   }
-  return estTextWidth(text,fs)*1.12+5;
+  return Math.ceil(estTextWidth(text,fs)*(weight>=600?1.2:1.1));
 }
-function metroPlaceLabels(graph,positions,paths,style,wanted,maxRing=3) {
-  const index=metroCollisionIndex(),fs=style.font;
-  Object.values(positions).forEach(p=>index.add(metroBox(p.x-p.r-3,p.y-p.r-3,p.r*2+6,p.r*2+6)));
-  paths.forEach(path=>{
-    const samples=path.samples;
-    for(let i=1;i<samples.length;i++){
-      const a=samples[i-1],b=samples[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(!len)continue;
-      const nx=-(b.y-a.y)/len*(style.line/2+3),ny=(b.x-a.x)/len*(style.line/2+3);
-      index.add([{x:a.x+nx,y:a.y+ny},{x:b.x+nx,y:b.y+ny},{x:b.x-nx,y:b.y-ny},{x:a.x-nx,y:a.y-ny}]);
+// Split only a recognisable Han / Latin pair. Preserve monolingual names,
+// internal hyphens, and the original station name in the tooltip and JSON.
+function mapNameRows(name,format) {
+  const text=String(name||'').trim();
+  if(format==='original')return [text];
+  const pair=text.split(/\s*(?:\r?\n|[|｜/／—–]|\s+-\s+)\s*/u);
+  if(pair.length!==2||pair.some(t=>!t))return [text];
+  const han=pair.findIndex(t=>/\p{Script=Han}/u.test(t));
+  if(han<0||/\p{Script=Han}/u.test(pair[1-han])||!/\p{Script=Latin}/u.test(pair[1-han]))return [text];
+  return format==='zh'?[pair[han]]:format==='en'?[pair[1-han]]:[pair[han],pair[1-han]];
+}
+function mapLabelPlan(graph,sourceLines,style) {
+  const ends=new Set(sourceLines.flatMap(l=>[String(l.stops[0]),String(l.stops.at(-1))]));
+  const all=$('#map-all-labels').checked,format=$('#map-label-format')?.value||'auto';
+  const items=[];
+  for(const [id,node] of graph.nodes){
+    const major=node.lines.size>1;
+    if(!all&&!major&&!ends.has(id))continue;
+    const rows=mapNameRows(node.name,format).map((text,i)=>{
+      const fs=i?Math.max(6,Math.round(style.font*0.77)):style.font,weight=i?400:major?700:400;
+      return {text,fs,weight,width:metroMeasure(text,fs,weight)};
+    });
+    const w=Math.max(...rows.map(r=>r.width))+8,h=Math.ceil(rows.reduce((v,r)=>v+r.fs*1.24,0))+5;
+    items.push({id,name:node.name,rows,w,h,priority:major?node.lines.size:ends.has(id)?1:0});
+  }
+  items.sort((a,b)=>b.priority-a.priority||b.w-a.w||a.id.localeCompare(b.id));
+  const widths=items.map(i=>i.w).sort((a,b)=>a-b);
+  return {items,target:Math.max(style.gap,style.font*4,(widths[Math.floor(widths.length*0.7)]||0)+style.line+16)};
+}
+// Broad phase for horizontal labels. Index only cells close to the segment
+// even for an express link spanning thousands of pixels diagonally.
+function mapObstacleIndex() {
+  const cells=new Map(),size=96;
+  function visit(x,y,w,h,fn){
+    const right=Math.floor((x+w)/size),bottom=Math.floor((y+h)/size);
+    for(let i=Math.floor(x/size);i<=right;i++)for(let j=Math.floor(y/size);j<=bottom;j++){
+      if(fn(i*1000003+j))return true;
     }
-  });
-  const labels=[],unplaced=[];
-  const sorted=[...wanted].sort((a,b)=>graph.nodes.get(b).lines.size-graph.nodes.get(a).lines.size||a.localeCompare(b));
-  sorted.forEach(id=>{
-    const p=positions[id],name=graph.nodes.get(id).name,w=metroMeasure(name,fs),off=p.r+7;
-    let chosen=null,fallback=null;
-    for(let ring=0;ring<maxRing&&!chosen;ring++){
-      const dist=off+ring*(fs+8);
-      const horizontal=Math.abs(p.tx)>0.85,tilt=horizontal&&w>style.gap*1.2;
-      const candidates=horizontal?[
-        ...(tilt?[[dist,-dist,-45],[-dist-w,dist+fs,-45]]:[]),
-        [-w/2,-dist,0],[-w/2,dist+fs,0],[dist,-dist,0],[-dist-w,dist+fs,0]
-      ]:[[dist,fs*0.32,0],[-dist-w,fs*0.32,0],[dist,-dist,0],[-dist-w,dist+fs,0],[-w/2,-dist,0],[-w/2,dist+fs,0]];
-      for(const [dx,dy,angle] of candidates){
-        const x=p.x+dx,y=p.y+dy,rad=angle*Math.PI/180,co=Math.cos(rad),si=Math.sin(rad);
-        const poly=metroBox(-2,-fs*0.87,w+4,fs*1.15).map(q=>({x:x+q.x*co-q.y*si,y:y+q.x*si+q.y*co}));
-        if(index.collides(poly))continue;
-        let leaderPoly=null,leaderBlocked=false;
-        if(ring>0){
-          const box=metroBounds(poly),end={x:Math.max(box.x,Math.min(box.x+box.w,p.x)),y:Math.max(box.y,Math.min(box.y+box.h,p.y))};
-          const dx=end.x-p.x,dy=end.y-p.y,len=Math.hypot(dx,dy),skip=p.r+style.line+5;
-          if(len>skip){
-            const start={x:p.x+dx/len*skip,y:p.y+dy/len*skip},nx=-dy/len,ny=dx/len;
-            leaderPoly=[{x:start.x+nx,y:start.y+ny},{x:end.x+nx,y:end.y+ny},{x:end.x-nx,y:end.y-ny},{x:start.x-nx,y:start.y-ny}];
-            leaderBlocked=index.collides(leaderPoly);
-          }
-        }
-        const candidate={id,name,x,y,angle,poly,leader:ring>0,leaderBlocked};
-        if(leaderBlocked){fallback ||= candidate;continue;}
-        chosen=candidate;index.add(poly);if(leaderPoly)index.add(leaderPoly);break;
+    return false;
+  }
+  function add(item){
+    visit(item.x,item.y,item.w,item.h,key=>{
+      let cell=cells.get(key);if(!cell){cell=[];cells.set(key,cell);}
+      cell.push(item);
+    });
+  }
+  function line(a,b,r){
+    const dx=b.x-a.x,dy=b.y-a.y,n=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/size));
+    for(let i=0;i<n;i++){
+      const x=a.x+dx*i/n,y=a.y+dy*i/n;
+      add({x:Math.min(x,x+dx/n)-r,y:Math.min(y,y+dy/n)-r,w:Math.abs(dx/n)+2*r,h:Math.abs(dy/n)+2*r,
+        cx:x+dx/(2*n),cy:y+dy/(2*n),dx:dx/n,dy:dy/n,r});
+    }
+  }
+  function hit(box){
+    return visit(box.x,box.y,box.w,box.h,key=>{
+      const cell=cells.get(key);if(!cell)return false;
+      for(const ob of cell){
+        if(!rectsOverlap(box,ob))continue;
+        if(ob.r===undefined)return true;
+        // The bounding boxes overlap. Test the segment normal as the last separating axis.
+        const cross=(box.x+box.w/2-ob.cx)*ob.dy-(box.y+box.h/2-ob.cy)*ob.dx;
+        if(Math.abs(cross)<=(box.w/2+ob.r)*Math.abs(ob.dy)+(box.h/2+ob.r)*Math.abs(ob.dx))return true;
       }
+      return false;
+    });
+  }
+  return {add,line,hit};
+}
+function metroPlaceLabels(positions,paths,style,plan,allowHalo=false) {
+  const fixed=mapObstacleIndex(),rails=mapObstacleIndex(),labels=[],unplaced=[];
+  for(const p of Object.values(positions)){
+    const r=p.r+2;fixed.add({x:p.x-r,y:p.y-r,w:r*2,h:r*2});
+  }
+  for(const path of paths){
+    const points=path.samples;
+    for(let i=1;i<points.length;i++)rails.line(points[i-1],points[i],(path.width??style.line)/2+1);
+  }
+  // Keep text adjacent to its station. A short callout is allowed only if
+  // every part of the route from the marker rim to the label is clear.
+  let halos=0;
+  for(const item of plan.items){
+    const {w,h,id}=item,p=positions[id],off=Math.max(p.r+4,style.line/2+3);
+    let choice=null,backup=null,bestInk=Infinity;
+    const dxStep=w/6,dyStep=h/3;
+    const test=(dx,dy,align,leader)=>{
+      const box={x:p.x+dx,y:p.y+dy,w,h};
+      if(fixed.hit(box))return false;
+      if(rails.hit(box)){
+        // As a last resort choose the least ink behind the white outline.
+        // A label tangential to one track is preferable to hiding a bundle.
+        if(allowHalo&&!leader&&bestInk>0){
+          let ink=0;
+          for(let i=0;i<6&&ink<bestInk;i++)for(let j=0;j<3;j++){
+            if(rails.hit({x:box.x+i*dxStep,y:box.y+j*dyStep,w:dxStep,h:dyStep}))ink++;
+          }
+          if(ink<bestInk){bestInk=ink;backup={...item,box,align,halo:true};}
+        }
+        return false;
+      }
+      let callout=null;
+      if(leader){
+        const x=Math.max(box.x,Math.min(p.x,box.x+w)),y=Math.max(box.y,Math.min(p.y,box.y+h));
+        const len=Math.hypot(x-p.x,y-p.y),ux=(x-p.x)/len,uy=(y-p.y)/len;
+        const start={x:p.x+ux*(p.r+2),y:p.y+uy*(p.r+2)};
+        for(let t=p.r+2;t<=len;t+=1.5){
+          const b={x:p.x+t*ux-1,y:p.y+t*uy-1,w:2,h:2};
+          if(rails.hit(b)||(t*Math.max(Math.abs(ux),Math.abs(uy))>=p.r+3&&fixed.hit(b)))return false;
+        }
+        callout={start,end:{x,y}};
+      }
+      choice={...item,box,align,callout};
+      return true;
+    };
+    for(const extra of [0,Math.min(16,style.font),Math.min(32,style.font*2)]){
+      const d=off+extra;
+      const sides=[[d,-h/2,'start'],[-d-w,-h/2,'end']];
+      const vertical=[[-w/2,-d-h,'middle'],[-w/2,d,'middle']];
+      const corners=[[d,-d-h,'start'],[-d-w,-d-h,'end'],[d,d,'start'],[-d-w,d,'end']];
+      const options=Math.abs(p.tx||0)>0.75?[...vertical,...sides]:[...sides,...vertical];
+      options.push(...corners);
+      for(const t of [0.24,0.76,0.08,0.92])options.push([-w*t,-d-h,'middle'],[-w*t,d,'middle']);
+      options.push([d,-h*0.1,'start'],[-d-w,-h*0.1,'end'],[d,-h*0.9,'start'],[-d-w,-h*0.9,'end']);
+      if(options.some(([x,y,align])=>test(x,y,align,extra>0)))break;
     }
-    if(!chosen&&fallback){chosen=fallback;index.add(chosen.poly);}
-    if(chosen)labels.push(chosen);else unplaced.push(id);
-  });
-  return {labels,unplaced,leaderCrossings:labels.filter(l=>l.leaderBlocked).length};
+    choice ||= backup;
+    if(!choice){unplaced.push(id);continue;}
+    if(choice.halo)halos++;
+    fixed.add(choice.box);
+    if(choice.callout)fixed.line(choice.callout.start,choice.callout.end,2);
+    labels.push(choice);
+  }
+  return {labels,unplaced,halos,leaderCount:labels.filter(item=>item.callout).length};
+}
+function mapDrawLabels(group,placement) {
+  for(const item of placement.labels){
+    const {box,align,callout}=item;
+    if(callout){
+      const {start:a,end:b}=callout;
+      group.appendChild(metroEl('path',{d:'M'+a.x+' '+a.y+'L'+b.x+' '+b.y,stroke:'#718699','stroke-width':1,'data-leader':item.id}));
+    }
+    const x=align==='middle'?box.x+box.w/2:align==='end'?box.x+box.w-4:box.x+4;
+    const t=metroEl('text',{'data-station-label':item.id,'aria-label':item.name,'text-anchor':align,
+      'font-family':MAP_FONT,'paint-order':'stroke',stroke:'#fff','stroke-linejoin':'round','stroke-width':item.halo?4:2.6});
+    let top=box.y+2.5;
+    item.rows.forEach((row,i)=>{
+      const attrs={x:+x.toFixed(2),y:+(top+row.fs*0.99).toFixed(2),'font-size':row.fs,
+        'font-weight':row.weight,fill:i?'#465b70':'#0c2235'};
+      if(row.width>0)Object.assign(attrs,{textLength:row.width,lengthAdjust:'spacingAndGlyphs'});
+      t.appendChild(metroEl('tspan',attrs,row.text));
+      top+=row.fs*1.24;
+    });
+    t.appendChild(metroEl('title',{},item.name));
+    group.appendChild(t);
+  }
+  state.mapRenderStats={shown:placement.labels.length,hidden:placement.unplaced.length,halos:placement.halos,leaders:placement.leaderCount};
+}
+function mapContentBounds(positions,paths,placement) {
+  const points=[];
+  for(const p of Object.values(positions))points.push({x:p.x-p.r,y:p.y-p.r},{x:p.x+p.r,y:p.y+p.r});
+  for(const label of placement.labels){
+    const {x,y,w,h}=label.box;points.push({x,y},{x:x+w,y:y+h});
+  }
+  for(const path of paths){
+    if(!path.samples.length)continue;
+    const {x,y,w,h}=metroBounds(path.samples);points.push({x,y},{x:x+w,y:y+h});
+  }
+  return metroBounds(points);
 }
 function drawMetroDiagram(lines,stations) {
   const sourceLines=lines,mergeBranches=$('#map-merge-branches')?.checked!==false;
@@ -569,9 +723,10 @@ function drawMetroDiagram(lines,stations) {
   const connected=new Set(layout.parts.flatMap(c=>c.ids));
   const isolated=ids.filter(id=>!connected.has(id));
   const linkedAnchors=Object.entries(layout.anchors).filter(([id])=>connected.has(id)).map(([,p])=>p);
-  if(!grid&&linkedAnchors.length)isolated.forEach((id,i)=>{
-    layout.anchors[id]={x:Math.min(...linkedAnchors.map(p=>p.x))-style.gap*2,y:Math.min(...linkedAnchors.map(p=>p.y))+i*style.gap};
-  });
+  if(!grid&&linkedAnchors.length){
+    const {x,y}=metroBounds(linkedAnchors);
+    isolated.forEach((id,i)=>{layout.anchors[id]={x:x-style.gap*2,y:y+i*style.gap};});
+  }
   const orientation=$('#map-metro-orientation')?.value || 'h',anchorBounds=metroBounds(Object.values(layout.anchors));
   const rotate=(orientation==='h'&&anchorBounds.h>anchorBounds.w)||(orientation==='v'&&anchorBounds.w>anchorBounds.h);
   if(rotate)Object.values(layout.anchors).forEach(p=>{const x=p.x;p.x=-p.y;p.y=x;});
@@ -580,42 +735,44 @@ function drawMetroDiagram(lines,stations) {
     baseRoutes=metroRouteParts(layout.parts,layout.anchors,style.gap);
     baseRoutes=metroSeparateCorridors(layout.parts,baseRoutes,layout.anchors,style.gap);
   }
-  const termini=new Set(sourceLines.flatMap(l=>[String(l.stops[0]),String(l.stops.at(-1))]));
-  const wanted=ids.filter(id=>$('#map-all-labels').checked||termini.has(id)||graph.nodes.get(id).lines.size>1);
-  let positions,paths,placement,expansion=1;
-  for(let attempt=0;attempt<5;attempt++){
-    expansion=1.4**attempt;positions={};paths=[];
+  const plan=mapLabelPlan(graph,sourceLines,style);
+  const initial=Math.max(1,Math.min(2.2,plan.target/style.gap));
+  const factors=ids.length>2000?[initial,initial*1.85]:[initial,initial*1.36,initial*1.8];
+  let positions,paths,placement,expansion;
+  for(const factor of factors){
+    expansion=factor;positions={};paths=[];
     const routes=[];
+    // Many services may share a single corridor. Narrow their strokes
+    // before the bundle can swallow adjacent stations. Retain every ID.
+    const laneSpan=Math.max(style.line*3,Math.min(42,style.gap*expansion*0.3));
     Object.entries(layout.anchors).forEach(([id,p])=>positions[id]={x:p.x*expansion,y:p.y*expansion,tx:0,ty:1,r:style.radius});
     const routedParts=grid?metroRouteParts(layout.parts,positions,style.gap,layout.gridStep*expansion):baseRoutes.map(points=>points.map(p=>({x:p.x*expansion,y:p.y*expansion})));
     layout.parts.forEach((c,partIndex)=>{
       const points=routedParts[partIndex];
       const central=metroRounded(points,grid?0:style.gap*0.4);
+      const pitch=Math.min(style.line+2.5,laneSpan/Math.max(1,c.lines.length-1));
+      const width=Math.min(style.line,pitch*0.95);
       c.ids.forEach((id,i)=>{
         const point=metroSampleAt(central.samples,i/(c.ids.length-1));
-        const radius=graph.nodes.get(id).lines.size>1?Math.max(style.radius*1.85,(c.lines.length-1)*(style.line+2.5)/2+style.radius):style.radius;
+        const radius=graph.nodes.get(id).lines.size>1?Math.max(style.radius*1.85,(c.lines.length-1)*pitch/2+style.radius):style.radius;
         if(!positions[id]||!layout.anchors[id])positions[id]={...point,r:radius};
         else {positions[id].r=Math.max(positions[id].r,radius);}
         const score=c.lines.length*10000+c.ids.length;
         if(!positions[id].axisScore||score>positions[id].axisScore)Object.assign(positions[id],{tx:point.tx,ty:point.ty,axisScore:score});
       });
       c.lines.forEach((line,lane)=>{
-        const offset=(lane-(c.lines.length-1)/2)*(style.line+2.5)*laneSigns[partIndex];
-        routes.push({points:metroOffset(points,offset),line,ids:c.ids});
+        const offset=(lane-(c.lines.length-1)/2)*pitch*laneSigns[partIndex];
+        routes.push({points:metroOffset(points,offset),line,ids:c.ids,width});
       });
     });
-    paths=grid?routes.map(r=>({...metroRounded(r.points,0),line:r.line})):metroJoinCorridors(routes,positions,graph,style);
-    // Expand the network before resorting to long, hard-to-follow leaders.
-    placement=metroPlaceLabels(graph,positions,paths,style,wanted,attempt===4?32:6);
-    if(!placement.unplaced.length&&(!placement.labels.some(l=>l.leaderBlocked)||attempt>=1))break;
+    paths=grid?routes.map(r=>({...metroRounded(r.points,0),line:r.line,width:r.width})):metroJoinCorridors(routes,positions,graph,style);
+    const last=factor===factors.at(-1);
+    placement=metroPlaceLabels(positions,paths,style,plan,last);
+    if(!placement.unplaced.length)break;
   }
-  placement.unplaced.forEach(id=>{
-    const p=positions[id],name=graph.nodes.get(id).name,x=p.x+p.r+10,y=p.y-style.font;
-    placement.labels.push({id,name,x,y,angle:0,poly:metroBox(x,y-style.font,metroMeasure(name,style.font),style.font*1.3),leader:true});
-  });
-  const contentPoints=[...Object.values(positions),...paths.flatMap(p=>p.samples),...placement.labels.flatMap(l=>l.poly)];
-  const bounds=metroBounds(contentPoints),pad=54;
-  const W=Math.max(o.width,bounds.w+pad*2),legendColumnWidth=Math.max(230,...lines.map(l=>metroMeasure(l.name,13)+70));
+  const bounds=mapContentBounds(positions,paths,placement),pad=54;
+  const legendColumnWidth=Math.max(230,...lines.map(l=>metroMeasure(l.name,13,600)+70));
+  const W=Math.max(o.width,bounds.w+pad*2,legendColumnWidth+pad*2);
   const legendCols=Math.max(1,Math.floor((W-pad*2)/legendColumnWidth)),legendRows=Math.ceil(lines.length/legendCols);
   const header=125+legendRows*28,H=Math.max(o.height,bounds.h+header+pad+65);
   const dx=(W-bounds.w)/2-bounds.x,dy=header-bounds.y;
@@ -632,7 +789,8 @@ function drawMetroDiagram(lines,stations) {
   });
   const group=metroEl('g',{transform:`translate(${dx} ${dy})`});svg.appendChild(group);
   paths.forEach(path=>{
-    const p=metroEl('path',{d:path.d,stroke:lineColor(lines[path.line].color),'stroke-width':style.line,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','data-line':String(lines[path.line].id),'data-source-lines':JSON.stringify(lines[path.line].source_ids),...(path.join?{'data-station-join':path.join}:{})});
+    const d=path.d.replace(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi,v=>String(+Number(v).toFixed(2)));
+    const p=metroEl('path',{d,stroke:lineColor(lines[path.line].color),'stroke-width':path.width,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','data-line':String(lines[path.line].id),'data-source-lines':JSON.stringify(lines[path.line].source_ids),...(path.join?{'data-station-join':path.join}:{})});
     p.appendChild(metroEl('title',{},lines[path.line].name));group.appendChild(p);
   });
   ids.forEach(id=>{
@@ -645,16 +803,8 @@ function drawMetroDiagram(lines,stations) {
     }else marker=metroEl('circle',{...attrs,cx:p.x,cy:p.y,r:p.r});
     marker.appendChild(metroEl('title',{},node.name));group.appendChild(marker);
   });
-  placement.labels.forEach(label=>{
-    if(label.leader){
-      const p=positions[label.id],b=metroBounds(label.poly),tx=Math.max(b.x,Math.min(b.x+b.w,p.x)),ty=Math.max(b.y,Math.min(b.y+b.h,p.y));
-      group.appendChild(metroEl('path',{d:`M${p.x} ${p.y}L${tx} ${ty}`,fill:'none',stroke:'#88939b','stroke-width':0.6}));
-    }
-    const t=text(label.x,label.y,label.name,style.font,graph.nodes.get(label.id).lines.size>1?650:400);
-    t.setAttribute('data-station-label',label.id);
-    if(label.angle)t.setAttribute('transform',`rotate(${label.angle} ${label.x} ${label.y})`);
-    t.setAttribute('paint-order','stroke');t.setAttribute('stroke','#fff');t.setAttribute('stroke-width',2);group.appendChild(t);
-  });
+  mapDrawLabels(group,placement);
+  state.mapRenderStats.missing=graph.missing;
   const footer=H-33;
   svg.appendChild(metroEl('path',{d:`M${pad} ${footer-23}H${W-pad}`,stroke:'#d6e0e5','stroke-width':1}));
   svg.appendChild(text(pad,footer,`○ 普通站    ${transferStyle==='capsule'?'胶囊形':'大圆'}：换乘站    示意图不按地理比例；无站点标记的交叉不表示换乘。`,12));
@@ -662,5 +812,5 @@ function drawMetroDiagram(lines,stations) {
   canvas.innerHTML='';canvas.appendChild(svg);state.mapSvg=svg;
   const absolute=Object.fromEntries(Object.entries(positions).map(([id,p])=>[id,{x:p.x+dx,y:p.y+dy}]));
   state.metroLayout={coordinate_space:'display-only',theme,layout:grid?'grid':'regular',merge_branches:mergeBranches,display_lines:lines.map(l=>({name:l.name,source_ids:l.source_ids,group_method:l.group_method})),grid_step:grid?layout.gridStep*expansion:null,grid_origin:grid?{x:dx,y:dy}:null,transfer_style:transferStyle,orientation,rotated:rotate,width:W,height:H,positions:absolute,
-    label_count:placement.labels.length,label_conflicts:placement.unplaced.length,label_leader_crossings:placement.leaderCrossings,expansion,missing_references:graph.missing};
+    label_count:placement.labels.length,label_conflicts:placement.unplaced.length,label_halos:placement.halos,label_leaders:placement.leaderCount,expansion,missing_references:graph.missing};
 }

@@ -1435,7 +1435,9 @@ class Handler(BaseHTTPRequestHandler):
                 data = project_state(SETTINGS_DIR, key, patch, max_size=3_300_000)
                 self.send_json({'ok':True,'content':data.get('content') if patch is None else None})
                 return
-            payload = self.read_json()
+            # A large SVG can exceed the generic 1 MB request limit. Allow
+            # JSON escaping overhead only here, retaining the file size cap.
+            payload = self.read_json(40_100_000) if route == '/api/map/export' else self.read_json()
             if route == '/api/readiness':
                 from toolkit_workspace import readiness
                 path = validate_input_path(payload.get('save',''), '.nimbyrails5')

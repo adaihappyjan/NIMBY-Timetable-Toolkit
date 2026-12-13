@@ -3538,5 +3538,17 @@
   "请先核对起点和终点下方的站名提示": "Check the station hints below the start and end fields first",
   "请填写站名或经纬度": "Enter a station name or coordinates",
   "输入完整站名即可匹配。重名时，请从列表选择带编号的站名。沿途站按起终点之间的铁路路径查找，只列出存档中的已建站和蓝图站。范围过大时请分批识别。已有途经站不参与本次识别": "Type the full station name. For duplicates, select a station ID from the list. This search follows the railway between the endpoints and only lists built and planned stations saved in the game. Split large searches into batches. Existing intermediate stops are ignored",
-  "输入完整站名或经纬度": "Enter the full station name or coordinates"
+  "输入完整站名或经纬度": "Enter the full station name or coordinates",
+  "个站名": "station names",
+  "中文优先": "Prefer Chinese",
+  "原名同行": "Original, single line",
+  "双语分行": "Stack bilingual names",
+  "在图中定位站名或": "Find station by name or",
+  "地理、八向和地铁线网图以画布宽高为最小尺寸，拥挤时自动扩展。双语分行和语言优先仅影响可识别的双语站名。可调大站间距或缩小字号。平滑曲线仅用于地理示意。换乘按同一车站 ID 判断，同名不同 ID 不会自动合并": "Geographic, octilinear and metro maps expand beyond the minimum canvas size when crowded. Label preferences apply only to recognized bilingual names. Increase spacing or reduce the font size for more room. Smooth curves apply to geographic maps only. Stations with the same name and different IDs remain separate",
+  "定位车站": "Find station",
+  "密集处保留站点，悬停可看全名。可缩小字号或减少线路": "Hover over a marker to see its full name. For crowded areas, reduce the font size or select fewer lines",
+  "已标注": "Labeled",
+  "当前图中没有匹配的车站": "No matching station on this map",
+  "站名排版": "Station labels",
+  "英文优先": "Prefer English"
 }

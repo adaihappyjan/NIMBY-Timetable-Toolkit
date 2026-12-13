@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.0';
+const APP_BUILD = '2.5.1';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -667,6 +667,7 @@ function calculatePlan() {
 
 function renderMapData(result) {
   state.mapSvg = null; state.metroLayout = null;
+  $('#map-find').value='';
   state.mapBranchGroups = Object.create(null);
   $('#map-canvas').innerHTML = '';
   state.network = { lines: result.lines || [], stations: result.stations || {} };
@@ -746,10 +747,10 @@ function octilinearize(raw, lines, usedIds) {
   const edges = [];
   const seen = new Set();
   lines.forEach(l => {
-    const seq = l.stops.filter(id => raw[id]);
+    const seq = l.stops.map(String);
     for (let i = 0; i < seq.length - 1; i++) {
       const a = seq[i], b = seq[i + 1];
-      if (a === b) continue;
+      if (a === b || !Object.hasOwn(raw,a) || !Object.hasOwn(raw,b)) continue;
       const key = a < b ? `${a}|${b}` : `${b}|${a}`;
       if (seen.has(key)) continue;
       seen.add(key); edges.push([a, b]);
@@ -796,169 +797,135 @@ function mapOpts() {
     gap: Math.max(24, Math.min(200, mapNum('map-gap', 66))),
   };
 }
+let mapRedrawTimer;
 function drawTransitMap() {
+  clearTimeout(mapRedrawTimer);mapRedrawTimer=null;
   try {
+    state.mapRenderStats=null;
+    state.mapSvg=null;
     drawTransitMapContent();
     const status=$('#map-render-status');
-    if(status)status.textContent=state.mapSvg?`已绘制 ${selectedMapLines().filter(l=>l.stops.length>=2).length} 条运营线路${state.metroLayout?`，显示为 ${state.metroLayout.display_lines.length} 组线路`:''} · ${state.metroLayout?(state.metroLayout.layout==='grid'?'网格布局':state.metroLayout.theme==='atlas'?'铁路总览':'都市地铁'):'线路示意'}。可切换查看比例或导出 SVG。`:$('#map-canvas').textContent;
-    if(status&&state.metroLayout?.label_leader_crossings)status.textContent+=` ${state.metroLayout.label_leader_crossings} 条站名引线附近仍有障碍，请放大核对或调整站间距。`;
+    if(status)status.textContent=state.mapSvg?`已绘制 ${state.mapDrawnCount} 条运营线路${state.metroLayout?`，显示为 ${state.metroLayout.display_lines.length} 组线路`:''} · ${state.metroLayout?(state.metroLayout.layout==='grid'?'网格布局':state.metroLayout.theme==='atlas'?'铁路总览':'都市地铁'):'线路示意'}。可切换查看比例或导出 SVG。`:$('#map-canvas').textContent;
+    if(status&&state.mapRenderStats){
+      const {shown,hidden,missing}=state.mapRenderStats;
+      status.textContent+=` 已标注 ${shown} / ${shown+hidden} 个站名。`;
+      if(hidden)status.textContent+=' 密集处保留站点，悬停可看全名。可缩小字号或减少线路。';
+      if(missing)status.textContent+=` ${missing} 个站点引用缺坐标，已断开对应连接。`;
+    }
   } catch(error) {
     state.mapSvg=null;state.metroLayout=null;
     $('#map-canvas').textContent='这次绘图未完成。请减少所选线路后重试，或将下方错误信息反馈给开发者。';
     const status=$('#map-render-status');if(status)status.textContent=`绘图失败：${error.message}`;
     console.error('Transit map rendering failed',error);toast(`线路图绘制失败：${error.message}`,true);
+  } finally {
+    $('#map-navigation').hidden=!state.mapSvg;
+    for(const sel of ['#map-find-wrap','#map-find-next'])$(sel).hidden=mapStyle()==='strip';
+    resetMapFind();
   }
 }
 function drawTransitMapContent() {
   if (!state.network) {state.mapSvg=null;state.metroLayout=null;$('#map-canvas').textContent='请先从存档或时刻表 JSON 载入线路。';return;}
   const stations = state.network.stations;
-  const lines = selectedMapLines().filter(l => l.stops.length >= 2);
+  const lines = mapRouteLines(selectedMapLines(),stations).filter(l => l.stops.length >= 2);
+  state.mapDrawnCount=lines.length;
   const canvas = $('#map-canvas');
   if (!lines.length) { state.mapSvg=null; state.metroLayout=null; canvas.innerHTML = '<div class="placeholder">请至少选择一条有 2 站以上的线路。</div>'; return; }
   if (mapStyle() === 'strip') { state.metroLayout=null; drawStripDiagram(lines, stations); applyMapZoom(); return; }
   if (mapStyle() === 'metro') { drawMetroDiagram(lines, stations); applyMapZoom(); return; }
   state.metroLayout = null;
-  const usedIds = [...new Set(lines.flatMap(l => l.stops))].filter(id => stations[id]);
-  if (!usedIds.length) { state.mapSvg=null; state.metroLayout=null; canvas.innerHTML = '<div class="placeholder">所选线路的车站缺少坐标。</div>'; return; }
-  const lats = usedIds.map(id => stations[id].lat);
-  const meanLat = lats.reduce((a, b) => a + b, 0) / lats.length;
-  const k = Math.cos(meanLat * Math.PI / 180);
-  const schematic = mapStyle() === 'schematic';
-  const raw = {};
-  usedIds.forEach(id => { raw[id] = { x: stations[id].lon * k, y: -stations[id].lat }; });
-  if (schematic) octilinearize(raw, lines, usedIds);
-  const o = mapOpts();
-  const xs = usedIds.map(id => raw[id].x), ys = usedIds.map(id => raw[id].y);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const W = o.width, H = o.height, pad = Math.max(60, o.fontSize * 5);
-  const spanX = (maxX - minX) || 1e-6, spanY = (maxY - minY) || 1e-6;
-  const scale = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
-  const offX = (W - scale * spanX) / 2, offY = (H - scale * spanY) / 2;
-  const project = id => ({ x: offX + (raw[id].x - minX) * scale, y: offY + (raw[id].y - minY) * scale });
-  // Count how many selected lines touch each station -> interchange detection.
-  const usage = {};
-  lines.forEach(l => [...new Set(l.stops)].forEach(id => { if (stations[id]) usage[id] = (usage[id] || 0) + 1; }));
-  const curved = $('#map-curved').checked && !schematic;
-  const allLabels = $('#map-all-labels').checked;
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('class', 'transit-svg');
-  svg.setAttribute('xmlns', SVG_NS);
-  const bg = document.createElementNS(SVG_NS, 'rect');
-  bg.setAttribute('x', 0); bg.setAttribute('y', 0); bg.setAttribute('width', W); bg.setAttribute('height', H); bg.setAttribute('fill', '#ffffff');
-  svg.appendChild(bg);
-  // Catmull-Rom spline -> cubic Béziers. Unlike the old quadratic version, this
-  // interpolates *through* every station point, so the curve always sits exactly
-  // on the dots (smoothing only bends the segments between stations).
-  const pathFor = pts2 => {
-    if (!curved || pts2.length < 3) return pts2.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    let d = `M${pts2[0].x.toFixed(1)} ${pts2[0].y.toFixed(1)}`;
-    for (let i = 0; i < pts2.length - 1; i++) {
-      const p0 = pts2[i - 1] || pts2[i], p1 = pts2[i], p2 = pts2[i + 1], p3 = pts2[i + 2] || p2;
-      const cp1x = p1.x + (p2.x - p0.x) / 6, cp1y = p1.y + (p2.y - p0.y) / 6;
-      const cp2x = p2.x - (p3.x - p1.x) / 6, cp2y = p2.y - (p3.y - p1.y) / 6;
-      d += ` C${cp1x.toFixed(1)} ${cp1y.toFixed(1)} ${cp2x.toFixed(1)} ${cp2y.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  const graph=metroTopology(lines,stations),usedIds=[...graph.nodes.keys()];
+  if(!usedIds.length){state.mapSvg=null;canvas.textContent='所选线路没有可用的车站坐标。';return;}
+  const k=Math.cos(usedIds.reduce((sum,id)=>sum+stations[id].lat,0)/usedIds.length*Math.PI/180);
+  const schematic=mapStyle()==='schematic',curved=$('#map-curved').checked&&!schematic;
+  const raw=Object.fromEntries(usedIds.map(id=>[id,{x:stations[id].lon*k,y:-stations[id].lat}]));
+  if(schematic)octilinearize(raw,lines,usedIds);
+  const o=mapOpts(),style={font:o.fontSize,line:o.lineWidth,gap:o.gap};
+  const plan=mapLabelPlan(graph,lines,style),span=metroBounds(Object.values(raw)),pad=38;
+  const scale=Math.min((o.width-2*pad)/(span.w||1e-6),(o.height-2*pad)/(span.h||1e-6));
+  // A city centre may occupy a tiny fraction of an intercity map. Use a
+  // local stop interval to set detail, with a ceiling for continental saves.
+  const lengths=graph.edges.map(({a,b})=>Math.hypot(raw[a].x-raw[b].x,raw[a].y-raw[b].y)).filter(d=>d>0).sort((a,b)=>a-b);
+  const typical=lengths[Math.floor(lengths.length*0.32)];
+  const limit=Math.max(scale,Math.min(160000,4000*Math.sqrt(usedIds.length))/(Math.max(span.w,span.h)||1));
+  const target=typical?Math.max(scale,Math.min(limit,plan.target/typical)):scale;
+  const factors=[...new Set([target,Math.min(limit,target*1.6)])];
+  const sorted=[...lines].sort((a,b)=>b.stops.length-a.stops.length);
+  let positions,paths,placement;
+  for(const factor of factors){
+    positions={};paths=[];
+    for(const [id,node] of graph.nodes){
+      positions[id]={x:(raw[id].x-span.x)*factor,y:(raw[id].y-span.y)*factor,r:(node.lines.size>1?6:3.2)*o.dotScale};
     }
-    return d;
-  };
-  // Draw thicker lines first so shorter ones stay visible on top.
-  [...lines].sort((a, b) => b.stops.length - a.stops.length).forEach(l => {
-    const seq = l.stops.filter(id => stations[id]).map(project);
-    if (seq.length < 2) return;
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', pathFor(seq));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', lineColor(l.color));
-    path.setAttribute('stroke-width', o.lineWidth);
-    path.setAttribute('stroke-linejoin', 'round');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('opacity', '0.92');
-    svg.appendChild(path);
-  });
-  // Which stations get labelled: termini + interchanges always; the rest only
-  // when "显示所有站名" is on.
-  const labelIds = new Set();
-  lines.forEach(l => { const s = l.stops.filter(id => stations[id]); if (s.length) { labelIds.add(s[0]); labelIds.add(s[s.length - 1]); } });
-  Object.keys(usage).forEach(id => { if (usage[id] > 1) labelIds.add(id); });
-  // Reserved boxes act as obstacles for label placement (dots + legend).
-  const obstacles = [];
-  // Legend, drawn first so labels can route around it.
-  const legendX = 24, legendY = 30;
-  let legendMaxW = 0;
-  lines.forEach((l, i) => {
-    const y = legendY + i * 24;
-    const sw = document.createElementNS(SVG_NS, 'rect');
-    sw.setAttribute('x', legendX); sw.setAttribute('y', y - 11); sw.setAttribute('width', 26); sw.setAttribute('height', 8); sw.setAttribute('rx', 4);
-    sw.setAttribute('fill', lineColor(l.color)); svg.appendChild(sw);
-    const t = document.createElementNS(SVG_NS, 'text');
-    t.setAttribute('x', legendX + 34); t.setAttribute('y', y); t.setAttribute('class', 'legend-label');
-    const label = `${l.name}${l.code ? ' (' + l.code + ')' : ''}`;
-    t.textContent = label; svg.appendChild(t);
-    legendMaxW = Math.max(legendMaxW, 34 + estTextWidth(label, 13));
-  });
-  if (lines.length) obstacles.push({ x: legendX - 8, y: legendY - 20, w: legendMaxW + 16, h: lines.length * 24 + 8 });
-  // Station dots (drawn under the labels), each reserved as an obstacle.
-  usedIds.forEach(id => {
-    const p = project(id); const interchange = usage[id] > 1;
-    const rr = (interchange ? 6 : 3.2) * o.dotScale;
-    const dot = document.createElementNS(SVG_NS, 'circle');
-    dot.setAttribute('cx', p.x.toFixed(1)); dot.setAttribute('cy', p.y.toFixed(1));
-    dot.setAttribute('r', rr.toFixed(1));
-    dot.setAttribute('fill', interchange ? '#ffffff' : '#0b1d2a');
-    dot.setAttribute('stroke', interchange ? '#0b1d2a' : '#ffffff');
-    dot.setAttribute('stroke-width', (interchange ? 2.4 : 1.2) * o.dotScale);
-    svg.appendChild(dot);
-    obstacles.push({ x: p.x - rr, y: p.y - rr, w: rr * 2, h: rr * 2 });
-  });
-  // Greedy label placement: important labels first, each tries several anchors
-  // and takes the first that clears every other label + obstacle. Minor labels
-  // that can't fit are dropped so the map stays readable instead of overlapping.
-  const wantIds = usedIds.filter(id => allLabels || labelIds.has(id));
-  const priority = id => (usage[id] > 1 ? 2 : (labelIds.has(id) ? 1 : 0));
-  wantIds.sort((a, b) => priority(b) - priority(a));
-  const placed = [];
-  wantIds.forEach(id => {
-    const p = project(id); const interchange = usage[id] > 1;
-    const fs = interchange ? o.fontSize + 1 : o.fontSize;
-    const name = stations[id].name;
-    const w = estTextWidth(name, fs), h = fs * 1.2;
-    const off = (interchange ? 9 : 6) * o.dotScale;
-    // [dx, dy(baseline), anchor]; ordered by visual preference.
-    const cands = [
-      [off, -off, 'start'], [-off, -off, 'end'],
-      [off, off + h * 0.5, 'start'], [-off, off + h * 0.5, 'end'],
-      [0, -off - 2, 'middle'], [0, off + h * 0.7, 'middle'],
-      [off + 3, fs * 0.35, 'start'], [-off - 3, fs * 0.35, 'end'],
-    ];
-    const boxFor = (dx, dy, anchor) => {
-      const left = anchor === 'start' ? p.x + dx : anchor === 'end' ? p.x + dx - w : p.x + dx - w / 2;
-      return { x: left, y: p.y + dy - fs * 0.8, w, h };
-    };
-    let chosen = null;
-    for (const [dx, dy, anchor] of cands) {
-      const box = boxFor(dx, dy, anchor);
-      if (!placed.some(q => rectsOverlap(box, q)) && !obstacles.some(q => rectsOverlap(box, q))) {
-        chosen = { dx, dy, anchor, box }; break;
+    for(const line of sorted){
+      let seq=[];
+      const finish=()=>{if(seq.length>=2)paths.push({...mapGeoPath(seq,curved),line});seq=[];};
+      for(const id of line.stops){
+        if(!Object.hasOwn(positions,id)){finish();continue;}
+        if(seq.at(-1)!==positions[id])seq.push(positions[id]);
       }
+      finish();
     }
-    if (!chosen) {
-      if (priority(id) === 0) return; // drop only unimportant labels
-      const dx = off, dy = -off, anchor = 'start';
-      chosen = { dx, dy, anchor, box: boxFor(dx, dy, anchor) };
-    }
-    placed.push(chosen.box);
-    const t = document.createElementNS(SVG_NS, 'text');
-    t.setAttribute('x', (p.x + chosen.dx).toFixed(1)); t.setAttribute('y', (p.y + chosen.dy).toFixed(1));
-    t.setAttribute('text-anchor', chosen.anchor);
-    t.setAttribute('class', interchange ? 'st-label major' : 'st-label');
-    t.setAttribute('style', `font-size:${fs.toFixed(1)}px`); // inline wins over CSS class
-    t.textContent = name;
-    svg.appendChild(t);
+    placement=metroPlaceLabels(positions,paths,style,plan,factor===factors.at(-1));
+    if(!placement.unplaced.length)break;
+  }
+  // Reserve a separate legend band. Names at any canvas edge contribute
+  // their full measured extents to the exported viewBox.
+  const b=mapContentBounds(positions,paths,placement);
+  const legend=lines.map(l=>l.name+(l.code?' ('+l.code+')':''));
+  const cell=Math.max(180,...legend.map(t=>metroMeasure(t,13,600)+60));
+  const W=Math.max(o.width,b.w+2*pad,cell+2*pad);
+  const columns=Math.max(1,Math.floor((W-2*pad)/cell));
+  const header=40+Math.ceil(lines.length/columns)*26,H=Math.max(o.height,b.h+2*pad+header);
+  const svg=metroEl('svg',{xmlns:SVG_NS,class:'transit-svg','data-map-style':mapStyle(),role:'img',viewBox:'0 0 '+W+' '+H});
+  svg.appendChild(metroEl('rect',{width:W,height:H,fill:'#fff'}));
+  lines.forEach((l,i)=>{
+    const x=pad+(i%columns)*(W-2*pad)/columns,y=32+Math.floor(i/columns)*26;
+    svg.appendChild(metroEl('rect',{x,y:y-4,width:26,height:8,rx:4,fill:lineColor(l.color)}));
+    svg.appendChild(metroEl('text',{x:x+35,y:y+5,'font-family':MAP_FONT,'font-size':13,'font-weight':600,fill:'#152d40'},legend[i]));
   });
-  canvas.innerHTML = '';
-  canvas.appendChild(svg);
-  state.mapSvg = svg;
+  svg.appendChild(metroEl('path',{d:'M'+pad+' '+header+'H'+(W-pad),stroke:'#d7e0e5'}));
+  const dx=(W-b.w)/2-b.x,dy=header+(H-header-b.h)/2-b.y;
+  const group=metroEl('g',{transform:'translate('+dx+' '+dy+')'});svg.appendChild(group);
+  for(const {d,line} of paths){
+    const path=metroEl('path',{d,fill:'none',stroke:lineColor(line.color),'stroke-width':o.lineWidth,
+      'stroke-linejoin':'round','stroke-linecap':'round','data-line':line.id});
+    path.appendChild(metroEl('title',{},line.name));group.appendChild(path);
+  }
+  for(const [id,node] of graph.nodes){
+    const p=positions[id],major=node.lines.size>1;
+    const dot=metroEl('circle',{cx:p.x,cy:p.y,r:p.r,fill:major?'#fff':'#102332',stroke:major?'#102332':'#fff',
+      'stroke-width':(major?2.4:1.2)*o.dotScale,'data-station':id,'data-transfer':String(major)});
+    dot.appendChild(metroEl('title',{},node.name));group.appendChild(dot);
+  }
+  mapDrawLabels(group,placement);
+  state.mapRenderStats.missing=graph.missing;
+  canvas.innerHTML='';canvas.appendChild(svg);state.mapSvg=svg;
   applyMapZoom();
+}
+// Interpolate through each station, limiting the handles to the current
+// link so a long express segment cannot curl back over a short local one.
+function mapGeoPath(seq,curved) {
+  const fmt=p=>p.x.toFixed(2)+' '+p.y.toFixed(2),samples=[seq[0]];
+  let d='M'+fmt(seq[0]);
+  for(let i=1;i<seq.length;i++){
+    const a=seq[i-1],b=seq[i],len=Math.hypot(b.x-a.x,b.y-a.y);
+    if(!len)continue;
+    if(a.tx===undefined)a.tx=(b.x-a.x)/len;
+    if(b.tx===undefined)b.tx=(b.x-a.x)/len;
+    if(!curved||seq.length<3){d+=' L'+fmt(b);samples.push(b);continue;}
+    const handle=(p,q,r)=>{
+      const dx=q.x-r.x,dy=q.y-r.y,k=Math.min(1/6,0.35*len/(Math.hypot(dx,dy)||1));
+      return {x:p.x+k*dx,y:p.y+k*dy};
+    };
+    const c=handle(a,b,seq[i-2]||a),e=handle(b,a,seq[i+1]||b);
+    d+=' C'+fmt(c)+' '+fmt(e)+' '+fmt(b);
+    const steps=Math.max(6,Math.min(96,Math.ceil(Math.sqrt(len))));
+    for(let j=1;j<=steps;j++){
+      const t=j/steps,u=1-t;
+      samples.push({x:u*u*u*a.x+3*u*u*t*c.x+3*u*t*t*e.x+t*t*t*b.x,y:u*u*u*a.y+3*u*u*t*c.y+3*u*t*t*e.y+t*t*t*b.y});
+    }
+  }
+  return {d,samples};
 }
 function svgEl(name, attrs) {
   const e = document.createElementNS(SVG_NS, name);
@@ -1091,12 +1058,12 @@ function drawStripDiagram(lines, stations) {
 }
 function buildMapSvgData() {
   const clone = state.mapSvg.cloneNode(true);
+  clone.querySelector('[data-map-focus]')?.remove();
   clone.removeAttribute('style'); // Preview zoom is not part of exported artwork.
-  const css = 'text.st-label{font:11px "Segoe UI",sans-serif;fill:#0b1d2a;paint-order:stroke;stroke:#fff;stroke-width:3px;}text.st-label.major{font-weight:700;font-size:12px;}text.legend-label{font:13px "Segoe UI",sans-serif;fill:#0b1d2a;}';
-  const style = document.createElementNS(SVG_NS, 'style'); style.textContent = css; clone.insertBefore(style, clone.firstChild);
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
 }
 async function exportMapSvg() {
+  if(mapRedrawTimer)drawTransitMap();
   if (!state.mapSvg) { toast('请先绘制线路图', true); return; }
   const data = buildMapSvgData();
   const filename = `线路图_${timestamp()}.svg`;
@@ -1114,14 +1081,14 @@ async function exportMapSvg() {
 function buildMapJsonData() {
   const lines = selectedMapLines();
   if (!lines.length) throw Error('请先载入路网并勾选需要导出的线路');
-  const ids = new Set(lines.flatMap(line => line.stops || []));
+  const ids = new Set(lines.flatMap(line => line.stops || []).map(String));
   const stations = Object.fromEntries(Object.entries(state.network.stations).filter(([id]) => ids.has(id)));
   return {schema:'nimby-toolkit-line-map.v1', exported_at:new Date().toISOString(),
     schematic_layout: mapStyle() === 'metro' ? state.metroLayout || null : null,
     toolkit_version:state.bootstrap?.app_version || '', lines, stations,
-    missing_station_ids:[...ids].filter(id=>!stations[id]),
+    missing_station_ids:[...ids].filter(id=>id!=='0x0'&&!stations[id]),
     drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups:{...state.mapBranchGroups}, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value,
-      all_labels:$('#map-all-labels').checked, curved:$('#map-curved').checked, ...mapOpts()}};
+      label_format:mapStyle()==='strip'?'original':$('#map-label-format')?.value||'auto', all_labels:$('#map-all-labels').checked, curved:$('#map-curved').checked, ...mapOpts()}};
 }
 async function exportMapJson() {
   try {
@@ -2264,12 +2231,14 @@ $('#realnet-route').onclick=()=>{if(window.autotrackWaypoints(REALNET.pins.map(p
 $('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return $('#load-map-save').click(); startTask('map-data',{export:$('#export-select').value}); });
 $('#draw-map').addEventListener('click',drawTransitMap);
 $('#export-map-svg').addEventListener('click',exportMapSvg);
-$('#export-map-json').addEventListener('click',exportMapJson);
+$('#export-map-json').addEventListener('click',()=>{if(mapRedrawTimer)drawTransitMap();exportMapJson();});
 $('#map-export-save').addEventListener('click',()=>saveMapExportFolder());
 $('#map-export-default').addEventListener('click',()=>saveMapExportFolder(true));
 $('#map-all-labels').addEventListener('change',drawTransitMap);
+$('#map-label-format').addEventListener('change',drawTransitMap);
 $('#map-curved').addEventListener('change',drawTransitMap);
 function updateMapStyleControls() {
+  $('#map-label-format-wrap').hidden=mapStyle()==='strip';
   $('#map-orient-wrap').hidden=mapStyle()!=='strip';
   $('#map-metro-theme-wrap').hidden=mapStyle()!=='metro';
   $('#map-transfer-wrap').hidden=mapStyle()!=='metro';
@@ -2280,20 +2249,84 @@ function updateMapStyleControls() {
 }
 $('#map-style').addEventListener('change',()=>{updateMapStyleControls();drawTransitMap();});
 function applyMapZoom() {
-  if(!state.mapSvg)return;
-  const zoom=$('#map-zoom').value,box=state.mapSvg.getAttribute('viewBox').split(/\s+/).map(Number),width=box[2],height=box[3];
-  const canvas=$('#map-canvas');
-  // Fit both dimensions: a tall rail atlas must not push its network below
-  // the viewport. Explicit width avoids the intrinsic SVG aspect-ratio trap.
+  const svg=state.mapSvg;if(!svg)return;
+  const zoom=$('#map-zoom').value,{width,height}=svg.viewBox.baseVal,canvas=$('#map-canvas');
+  const old=svg.getBoundingClientRect(),frame=canvas.getBoundingClientRect();
+  const cx=old.width>canvas.clientWidth?(frame.left+canvas.clientWidth/2-old.left)/old.width:0.5;
+  const cy=old.height>canvas.clientHeight?(frame.top+canvas.clientHeight/2-old.top)/old.height:0.5;
   const fit=Math.min(Math.max(200,canvas.clientWidth-2)/width,Math.max(300,Math.min(820,window.innerHeight*0.72))/height);
-  state.mapSvg.style.width=`${width*(zoom==='fit'?fit:Number(zoom))}px`;
-  state.mapSvg.style.maxWidth='none';
-  canvas.scrollTop=0;canvas.scrollLeft=0;
+  svg.style.width=width*(zoom==='fit'?fit:Number(zoom))+'px';
+  svg.style.maxWidth='none';
+  const rect=svg.getBoundingClientRect();
+  canvas.scrollLeft=zoom==='fit'?0:rect.width*cx-canvas.clientWidth/2;
+  canvas.scrollTop=zoom==='fit'?0:rect.height*cy-canvas.clientHeight/2;
 }
+function resetMapFind() {
+  state.mapSearch=null;
+  state.mapSvg?.querySelector('[data-map-focus]')?.remove();
+  $('#map-find-result').textContent='';
+}
+function findMapStation() {
+  const svg=state.mapSvg,input=$('#map-find'),out=$('#map-find-result');
+  if(!svg||mapStyle()==='strip')return;
+  const q=input.value.trim().toLocaleLowerCase();
+  if(!q){resetMapFind();input.focus();return;}
+  if(state.mapSearch?.q!==q){
+    const matches=[];
+    for(const marker of svg.querySelectorAll('[data-station]')){
+      const id=marker.getAttribute('data-station'),name=String(state.network.stations[id]?.name||id);
+      const key=name.toLocaleLowerCase();
+      if(key.includes(q)||id.toLocaleLowerCase()===q)matches.push({marker,name,id,exact:key===q});
+    }
+    state.mapSearch={q,matches:matches.sort((a,b)=>Number(b.exact)-Number(a.exact)),i:0};
+  }
+  const result=state.mapSearch,n=result.matches.length;
+  svg.querySelector('[data-map-focus]')?.remove();
+  if(!n){out.textContent='当前图中没有匹配的车站。';return;}
+  const {marker,name,id}=result.matches[result.i];
+  out.textContent=(result.i+1)+' / '+n+' · '+name+' · '+id;
+  result.i=(result.i+1)%n;
+  const zoom=$('#map-zoom');
+  if(zoom.value==='fit'||Number(zoom.value)<1){zoom.value='1';applyMapZoom();}
+  const canvas=$('#map-canvas'),frame=canvas.getBoundingClientRect(),rect=marker.getBoundingClientRect();
+  const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+  canvas.scrollLeft+=x-frame.x-canvas.clientWidth/2;
+  canvas.scrollTop+=y-frame.y-canvas.clientHeight/2;
+  const bbox=marker.getBBox(),cx=bbox.x+bbox.width/2,cy=bbox.y+bbox.height/2;
+  const r=Math.max(bbox.width,bbox.height)/2+5;
+  const ring=svgEl('g',{'data-map-focus':id,transform:marker.getAttribute('transform'),'pointer-events':'none'});
+  for(const [stroke,width] of [['#fff',6],['#082a42',3]]){
+    ring.appendChild(svgEl('circle',{cx,cy,r,fill:'none',stroke,'stroke-width':width}));
+  }
+  marker.parentElement.appendChild(ring);
+}
+$('#map-find').addEventListener('input',resetMapFind);
+$('#map-find').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();findMapStation();}});
+$('#map-find-next').addEventListener('click',findMapStation);
+const mapViewport=$('#map-canvas');
+let mapPan=null;
+mapViewport.addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.pointerType!=='mouse'||!state.mapSvg?.contains(e.target)||e.target.closest('text'))return;
+  mapViewport.setPointerCapture(e.pointerId);
+  mapViewport.classList.add('panning');
+  mapPan={id:e.pointerId,x:e.clientX+mapViewport.scrollLeft,y:e.clientY+mapViewport.scrollTop};
+});
+mapViewport.addEventListener('pointermove',e=>{
+  if(mapPan?.id!==e.pointerId)return;
+  mapViewport.scrollLeft=mapPan.x-e.clientX;mapViewport.scrollTop=mapPan.y-e.clientY;
+});
+mapViewport.addEventListener('lostpointercapture',()=>{mapPan=null;mapViewport.classList.remove('panning');});
 $('#map-zoom').addEventListener('change',applyMapZoom);
 window.addEventListener('resize',()=>{if($('#map-zoom').value==='fit'&&$('#view-map').classList.contains('active'))applyMapZoom();});
 $('#map-orient').addEventListener('change',drawTransitMap);
-['#map-fontsize','#map-width','#map-height','#map-linewidth','#map-dotscale','#map-gap'].forEach(sel=>{ const el=$(sel); if(el) el.addEventListener('input',()=>{ if(state.network) drawTransitMap(); }); });
+['#map-fontsize','#map-width','#map-height','#map-linewidth','#map-dotscale','#map-gap'].forEach(sel=>{
+  const el=$(sel);
+  el.addEventListener('input',()=>{
+    clearTimeout(mapRedrawTimer);
+    if(state.network)mapRedrawTimer=setTimeout(drawTransitMap,220);
+  });
+  el.addEventListener('change',()=>{if(mapRedrawTimer&&state.network)drawTransitMap();});
+});
 $('#map-reset-adv')?.addEventListener('click',()=>{ const d={'map-fontsize':11,'map-width':1400,'map-height':940,'map-linewidth':6,'map-dotscale':1,'map-gap':66}; Object.entries(d).forEach(([k,v])=>{ const el=$('#'+k); if(el) el.value=v; }); if(state.network) drawTransitMap(); toast('已重置为默认排版'); });
 $('#map-select-all').addEventListener('click',()=>selectVisibleMapLines('all'));
 $('#map-clear').addEventListener('click',()=>selectVisibleMapLines('none'));

@@ -159,9 +159,6 @@ main { grid-column: 2; padding: 26px 38px 70px; max-width: 1500px; width: 100%; 
 .map-toggle input { accent-color:var(--aqua); }
 .map-canvas { border:1px solid #e7eef0; border-radius:12px; background:#fff; overflow:auto; min-height:300px; }
 .transit-svg { display:block; width:100%; height:auto; }
-.transit-svg .st-label { font:11px "Microsoft YaHei UI","Segoe UI",sans-serif; fill:#0b1d2a; paint-order:stroke; stroke:#fff; stroke-width:3px; }
-.transit-svg .st-label.major { font-weight:700; font-size:12px; }
-.transit-svg .legend-label { font:13px "Microsoft YaHei UI","Segoe UI",sans-serif; fill:#0b1d2a; }
 .compare-result { display:grid; gap:8px; margin-top:6px; }
 .compare-result .cleanup-item { border-bottom:1px solid #edf1f2; }
 .change-tag { align-self:center; white-space:nowrap; border-radius:999px; padding:5px 11px; font-size:11px; font-weight:800; }

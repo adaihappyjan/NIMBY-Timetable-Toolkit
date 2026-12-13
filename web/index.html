@@ -725,9 +725,16 @@
                 </select>
               </label>
               <label class="map-toggle"><input type="checkbox" id="map-all-labels"> 显示所有站名</label>
+              <label class="map-toggle" id="map-label-format-wrap">站名排版
+                <select id="map-label-format">
+                  <option value="auto">双语分行</option>
+                  <option value="original">原名同行</option>
+                  <option value="zh">中文优先</option>
+                  <option value="en">英文优先</option>
+                </select>
+              </label>
               <label class="map-toggle"><input type="checkbox" id="map-curved" checked> 平滑曲线</label>
               <button class="text-button" id="draw-map" data-icon="map">绘制线路图</button>
-              <label class="map-toggle">查看比例<select id="map-zoom"><option value="fit">适合窗口</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
               <button class="text-button" id="export-map-svg" data-icon="export">导出 SVG</button>
               <button class="text-button" id="export-map-json" data-icon="export">导出线路图数据 JSON</button>
             </div>
@@ -750,9 +757,17 @@
               <label>站间距<input type="number" id="map-gap" value="66" min="24" max="200" step="2"></label>
               <button class="text-button" id="map-reset-adv" data-icon="restore">重置默认</button>
             </div>
-            <p class="map-adv-hint">画布宽高用于地理、八向及地铁线网图；地铁线网图采用连续直段、圆角和沿线站名；拥挤时扩展画布或使用引线，不用数字索引替代站名。支持都市地铁横向海报、铁路纵向总览或大致地理方向。站间距用于条形图及地铁线网图，平滑曲线仅用于地理示意。换乘按同一车站 ID 判断，同名不同 ID 不会自动合并。</p>
+            <p class="map-adv-hint">地理、八向和地铁线网图以画布宽高为最小尺寸，拥挤时自动扩展。双语分行和语言优先仅影响可识别的双语站名。可调大站间距或缩小字号。平滑曲线仅用于地理示意。换乘按同一车站 ID 判断，同名不同 ID 不会自动合并。</p>
           </details>
           <p id="map-render-status" role="status" aria-live="polite">选择线路后即可绘制；铁路总览在“地铁线网图”的版式中选择。</p>
+          <div id="map-navigation" class="map-list-tools" hidden>
+            <label class="map-toggle">查看比例
+              <select id="map-zoom"><option value="fit">适合窗口</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+            </label>
+            <label id="map-find-wrap"><input type="search" id="map-find" placeholder="在图中定位站名或 ID" aria-label="在图中定位站名或 ID"></label>
+            <button type="button" id="map-find-next" class="text-button" data-icon="search">定位车站</button>
+            <span id="map-find-result" role="status" aria-live="polite"></span>
+          </div>
           <div id="map-canvas" class="map-canvas"><div class="placeholder">选择线路后点“绘制线路图”。</div></div>
         </article>
       </section>
