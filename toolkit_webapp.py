@@ -559,7 +559,7 @@ class TaskManager:
 
     def _build_args(self, action: str, payload: dict) -> list[str]:
         if action == 'autotrack':
-            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256') if k in payload}
+            request = {k: payload[k] for k in ('operation', 'preset', 'geojson', 'track_source_sha256', 'variant', 'bridge_variant', 'tunnel_variant', 'structure_mode', 'obstacle_mode', 'player_obstacle_mode', 'player_station_radius_m', 'start_m', 'end_m', 'gap_m', 'fingerprint', 'from_station', 'to_station', 'from_coord', 'to_coord', 'via', 'map_path', 'route_path', 'rail_type', 'allow_partial', 'allow_overlap', 'allow_snap', 'map_conflicts', 'discovery_source_sha256') if k in payload}
             request['save'] = str(validate_input_path(payload.get('save', ''), '.nimbyrails5'))
             request['apply'] = payload.get('apply') is True
             if request['apply']:
@@ -673,7 +673,7 @@ class TaskManager:
             if not schedule or len(schedule) > 500:
                 raise RuntimeError("请提供有效的运营时刻表 id 或名称")
             entries = payload.get("entries") or []
-            if not isinstance(entries, list) or len(entries) > 32:
+            if not isinstance(entries, list) or len(entries) > 128:
                 raise RuntimeError("运营规则项数量无效")
             entry_plan = payload.get("entry_plan")
             if entry_plan is not None and entries:
@@ -688,8 +688,8 @@ class TaskManager:
                     raise RuntimeError('存档指纹无效')
                 args += ['--expected-fingerprint', str(expected)]
             if entry_plan is not None:
-                if not isinstance(entry_plan, list) or not 1 <= len(entry_plan) <= 32:
-                    raise RuntimeError("完整指令计划需包含 1–32 条顶层指令")
+                if not isinstance(entry_plan, list) or not 1 <= len(entry_plan) <= 128:
+                    raise RuntimeError("完整指令计划需包含 1–128 条顶层指令")
                 total_records = 0
 
                 def validate_plan_record(item: object, *, stacked: bool) -> dict:
@@ -722,8 +722,8 @@ class TaskManager:
                     repeat_count = item.get("repeat_count")
                     if not repeat_is_max:
                         repeat_count = int(repeat_count)
-                        if not 1 <= repeat_count <= 100:
-                            raise RuntimeError("重复次数需在 1–100 之间")
+                        if not 1 <= repeat_count <= 10000:
+                            raise RuntimeError("重复次数需在 1–10000 之间")
                     continue_into_next = item.get("continue_into_next", True)
                     if not isinstance(continue_into_next, bool):
                         raise RuntimeError("继续下一指令标记必须为布尔值")
@@ -775,7 +775,7 @@ class TaskManager:
                 index = int(item.get("index"))
                 seconds = float(item.get("time_seconds"))
                 days = int(item.get("days_mask"))
-                if not (0 <= index < 32 and 0 <= seconds <= 172800 and 1 <= days <= 0x7F):
+                if not (0 <= index < 128 and 0 <= seconds <= 172800 and 1 <= days <= 0x7F):
                     raise RuntimeError("运营时间或日期范围无效")
                 offset_group = int(item.get("offset_group_index", 0))
                 if not 0 <= offset_group < 10:
@@ -786,8 +786,8 @@ class TaskManager:
                 repeat_count = item.get("repeat_count")
                 if not repeat_is_max:
                     repeat_count = int(repeat_count)
-                    if not 1 <= repeat_count <= 100:
-                        raise RuntimeError("重复次数需在 1–100 之间")
+                    if not 1 <= repeat_count <= 10000:
+                        raise RuntimeError("重复次数需在 1–10000 之间")
                 continue_into_next = item.get("continue_into_next", True)
                 if not isinstance(continue_into_next, bool):
                     raise RuntimeError("继续下一指令标记必须为布尔值")

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from toolkit_binary import Zstd, split_save, split_save_bytes, read_uvarint, uvarint, require_verified_save, publish_save
 from toolkit_coordedit import lonlat_to_mercator, mercator_to_lonlat
-from toolkit_savereader import _try_uv, read_track_nodes
+from toolkit_savereader import _try_uv, read_track_nodes, track_definitions
 
 ROOT = Path(__file__).resolve().parent
 MAX_POINTS = 4000
@@ -41,6 +41,13 @@ def _snapshot(raw):
         cache.clear()
         cache['raw'] = raw
     return cache
+
+
+def _definitions(raw):
+    cache = _snapshot(raw)
+    if 'definitions' not in cache:
+        cache['definitions'] = track_definitions(raw)
+    return cache['definitions']
 
 
 def _track_nodes(raw):
@@ -132,7 +139,7 @@ def route_data(request):
     return xy, chain, scale, bridges
 
 
-MAX_REGISTRY_SLOTS = 300_000
+MAX_REGISTRY_SLOTS = 2_000_000
 
 
 def _registry_uint(raw, offset):
@@ -152,7 +159,7 @@ def registry(raw, offset, kind):
     The leading count includes holes, the record count excludes them.
     """
     count, cursor = _registry_uint(raw, offset)
-    check(0 < count <= MAX_REGISTRY_SLOTS, '对象表数量无效')
+    check(0 < count <= min(MAX_REGISTRY_SLOTS, (len(raw)-cursor)//7), '对象表数量无效')
     ids = []
     for slot in range(count):
         value, cursor = _registry_uint(raw, cursor)
@@ -331,8 +338,12 @@ def prepare(raw, request, *, stations=None):
     margin = number(request.get('gap_m',50), 20, 200, '接轨预留')
     variant = request.get('variant',6)
     variants={0:variant,2:request.get('bridge_variant',variant),1:request.get('tunnel_variant',variant)}
-    check(all(type(v) is int and v in (2,4,6) for v in variants.values()), '请选择中速、高速或电车轨道')
+    definitions = _definitions(raw)
+    check(all(type(v) is int for v in variants.values()), '请选择有效的轨道类型')
     for code in set(variants.values()):
+        if code not in (2,4,6):
+            check(definitions.get(code, {}).get('available'), '模组轨道未启用或定义未通过校验，请重新选择')
+            continue
         key,name={2:('waw_track_hs_1','High speed'),4:('waw_track_tram_1','Tram'),6:('waw_track_mid_1','Medium speed')}[code]
         signature=bytes([len(key)])+key.encode()+bytes([1,code,len(name)])+name.encode()
         check(raw.count(signature)==1,'存档内置轨道定义不唯一或类型编号不同，不能安全套用模板')
@@ -458,6 +469,9 @@ def prepare(raw, request, *, stations=None):
     if radii and min(radii)<150: warnings.append('参考折线有较急弯（估算半径小于 150 米）；请在游戏内调整曲线。')
     if any(math.dist(a,b)<2 for (_,a),(_,b) in zip(selected,selected[1:])):warnings.append('底图含间距小于 2 米的节点，请检查碎段和结构连接处。')
     if 4 in node_variants:warnings.append('电车类型已核对存档定义，新增双轨尚未在游戏内验收。')
+    used_mods = sorted(set(node_variants) - {2, 4, 6})
+    if used_mods:
+        warnings.append('模组轨道采用存档内的类型编号，双轨间距为 5 米。请在游戏内核对轨距、车辆兼容性及净空。')
     lengths=[0.0,0.0,0.0]
     for i,((s,_),(t,_)) in enumerate(zip(selected,selected[1:])):
         lengths[levels[i]]+=(t-s)/2
@@ -469,6 +483,8 @@ def prepare(raw, request, *, stations=None):
              'bridge_nodes':sum(level==2 for level in levels)*2,'tunnel_nodes':sum(level==1 for level in levels)*2,'warnings':warnings,
              'coordinates':coords,
              'levels':levels,'variants':node_variants,'variant':variant,'spacing_m':5}
+    if used_mods:
+        preview['mod_tracks'] = [definitions[k] for k in used_mods]
     if long_runs:
         preview['requires_overlap_confirmation']=True
         preview['overlap_m']=round(sum(b-a for a,b in long_runs),1)
@@ -483,7 +499,7 @@ def prepare(raw, request, *, stations=None):
 
 def record(ident, neighbors, point, level, pair, secondary, variant=6):
     x,y=lonlat_to_mercator(*point)
-    prefix=(ident_bytes(ident)+bytes((1,variant,level,1))+b''.join(map(ident_bytes,neighbors))+
+    prefix=(ident_bytes(ident)+b'\x01'+uvarint(variant)+bytes((level,1))+b''.join(map(ident_bytes,neighbors))+
             bytes(5)+struct.pack('<ddff',x,y,0.0,0.5))
     # Exact constant suffixes from the game-created disconnected paired templates.
     shared=bytes.fromhex('000000010001')+bytes(18)
@@ -543,8 +559,23 @@ def station_catalog(raw, *, include_offsets=False):
     Here the verified registry and exact metadata/record shape replace that
     geographical heuristic. Ambiguous records are omitted, never guessed.
     """
-    from toolkit_coordedit import _read_name
+    from toolkit_coordedit import _read_name, registered_stations
     _,_,end,_=layout(raw)
+    from toolkit_linestyle import _registry
+    try:
+        boundary = _registry(raw, 3)[0]
+    except ValueError:
+        pass  # Compact saves may lack the following table.
+    else:
+        result = []
+        for station in registered_stations(raw, end, end=boundary):
+            row = vars(station).copy()
+            if row['name'] == f"车站 {station.id}":
+                row['name'] = f"未命名站 {station.id}"
+            if not include_offsets:
+                row.pop('coord_off')
+            result.append(row)
+        return sorted(result, key=lambda s: (s['name'].casefold(), s['id']))
     station_ids,records=registry(raw,end,2)
     allowed={ident_bytes(ident):ident for ident in station_ids}
     found={}
@@ -742,6 +773,11 @@ def _dispatch(request, progress=None):
     check(digest(source.read_bytes())==source_hash,'读取期间存档改变，请重试')
     require_verified_save(header)
     raw=Zstd().decompress(frame)
+    check(not request.get('track_source_sha256') or request['track_source_sha256'] == source_hash,
+          '轨道类型来自另一份存档，请重新读取')
+    if any(type(request.get(k)) is int and request[k] > 6
+           for k in ('variant', 'bridge_variant', 'tunnel_variant')):
+        check(request.get('track_source_sha256') == source_hash, '请先从当前存档读取模组轨道')
     operation=request.get('operation','preview')
     check(operation in ('catalog','preview','discover'), '自动铺轨操作无效')
     check(not (operation in ('catalog','discover') and request.get('apply')), '读取列表或识别沿途站不能同时写入')
@@ -749,7 +785,11 @@ def _dispatch(request, progress=None):
     if operation=='catalog':
         from toolkit_autoroute import game_maps,node_runtime
         routes=route_files(source.parent)
+        from collections import Counter
+        usage = Counter(n.variant for n in _track_nodes(raw).values())
+        definitions = [dict(row, nodes=usage[k]) for k, row in _definitions(raw).items()]
         return {'action':'autotrack','operation':'catalog','stations':stations,'maps':game_maps(),
+                'track_types':definitions, 'track_nodes':sum(usage.values()),
                 'node_ready':bool(node_runtime()),'routes':routes,'save':str(source),'source_sha256':source_hash}
     if operation == 'discover':
         result = discover_stations(request, stations, progress)

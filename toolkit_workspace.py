@@ -629,6 +629,10 @@ def readiness(path):
         slots, _ = read_uvarint(raw, 0)
         report['track'] = dict(count=len(ids), free_slots=slots-len(ids),
                                planned=sum(n.state_code==1 for n in nodes.values()))
+        available = sum(code > 6 and row['available']
+                        for code, row in at.track_definitions(raw).items())
+        if available:
+            report['track']['mod_types'] = available
     except (ValueError, RuntimeError, IndexError) as exc:
         report['track'] = dict(error=str(exc))
     try:
@@ -638,7 +642,7 @@ def readiness(path):
         issues = []
         for g in rows:
             ids = [e.order_id for e in g.all_entries]
-            if keys[g.selection_key] != 1 or len(ids)!=len(set(ids)) or not sc.roundtrip_identity(raw, g):
+            if g.readonly_reason or keys[g.selection_key] != 1 or len(ids)!=len(set(ids)) or not sc.roundtrip_identity(raw, g):
                 issues.append(g.selection_key)
         report['timetable'] = dict(count=len(rows), templates=sum(bool(g.owner_line_id) for g in groups),
                                   stacked=sum(any(e.stacked_entries for e in g.entries) for g in rows),
@@ -687,7 +691,7 @@ def dispatch(request: dict, workers=1) -> dict:
     elif action == 'catalog':
         cache_root = request.get('_cache_dir')
         mark = fingerprint(path)
-        cache = Path(cache_root) / ('catalog-v5-' + mark + '.json') if cache_root else None
+        cache = Path(cache_root) / ('catalog-v6-' + mark + '.json') if cache_root else None
         if cache and cache.is_file():
             result = json.loads(cache.read_text('utf-8'))
             result.update(save=str(path), cache_hit=True)

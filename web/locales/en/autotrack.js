@@ -11,7 +11,7 @@
   const lessons=[
     ["Select a save to read automatically","Select the recently saved file in the overview. This page reads station names, Steam map data and local routes automatically. Routing requires Node.js 22+; missing components are reported, never installed silently."],
     ["Add or find intermediate stations","Choose complete endpoint station names, find intermediate stations and confirm which built/blueprint stations should replace the list. No real-world stations are created. Verify parallel lines manually. Up to 40 stops; no endpoint-distance cap, though large map areas may need batches. You can also add stops, enter coordinates and reorder manually."],
-    ["Configure structures and avoidance separately","Automatic mode keeps mapped bridges and tunnels. Choose upward or downward avoidance separately for water/roads and player tracks/stations. Player facilities include built tracks and blueprints; station areas use adjustable ground-level center circles, not building outlines. Only new blueprints change. Occupied target levels stop generation. Connect endpoints manually. Each structure type has a separate speed class; levels are not terrain elevations."],
+    ["Configure structures and avoidance separately","Auto mode respects mapped bridges and tunnels. Choose how to avoid roads, water, player tracks and station areas. Avoidance adjusts only new blueprints. An occupied target layer stops construction. Connect endpoints manually. Each structure can use built-in or mod tracks. Layers describe relative height."],
     ["You may generate only the sections that passed","Review every section. If some fail, select Generate passed sections only to retain the rest, leaving gaps without automatic connections. If all fail, generation is blocked. Alternatively remove stops or change track types and preview again. Blueprints go into a new test save; connect stations, fill gaps and configure signals in game."]
   ];
   let lesson=0;
@@ -29,7 +29,42 @@
   $('#at-tutorial-next').addEventListener('click',()=>{if(lesson===lessons.length-1)closeLesson();else{lesson++;showLesson();}});
   $('#at-tutorial-close').addEventListener('click',closeLesson);
   function option(label,value){const element=document.createElement('option');element.textContent=label;element.value=value;return element;}
-  function stationLabel(s){return `${s.name} — ${s.id}`;}
+  const materialInputs=['#at-variant','#at-tunnel-variant','#at-bridge-variant'];
+  const builtins=materialInputs.map(id=>Array.from($(id).children));
+  function showMaterials(reset=false){
+    const query=($('#at-track-search').value||'').trim().toLowerCase();
+    const mods=(catalog?.track_types||[]).filter(t=>t.variant>6&&t.available)
+      .sort((a,b)=>b.nodes-a.nodes||a.title.localeCompare(b.title)||a.variant-b.variant);
+    const matches=mods.filter(t=>[t.title,t.key,t.variant,...t.speeds].join(' ').toLowerCase().includes(query));
+    materialInputs.forEach((id,index)=>{
+      const select=$(id),previous=Number(select.value||6);
+      select.replaceChildren(...builtins[index]);
+      const keep=!reset&&mods.find(t=>t.variant===previous);
+      const rows=keep&&!matches.includes(keep)?[keep,...matches]:matches;
+      for(const used of [true,false]){
+        const group=document.createElement('optgroup');
+        group.label=used?"Used in this save":"Other enabled mods";
+        for(const t of rows){
+          if((t.nodes>0)!==used)continue;
+          const title=t.title+' · '+t.speeds[index]+' km/h · #'+t.variant;
+          const opt=option(title,String(t.variant));opt.title=t.key;group.append(opt);
+        }
+        if(group.children.length)select.append(group);
+      }
+      select.value=String(previous<=6||keep?previous:6);
+    });
+    $('#at-track-tools').hidden=!mods.length;
+    $('#at-track-count').textContent=matches.length+' / '+mods.length+" mod track types";
+    return mods.length;
+  }
+  $('#at-track-search').addEventListener('input',()=>showMaterials());
+  $('#at-track-sync').addEventListener('click',()=>{
+    $('#at-track-search').value='';
+    showMaterials();
+    for(const id of materialInputs.slice(1))$(id).value=$('#at-variant').value;
+    invalidate();
+  });
+  function stationLabel(s){return `${s.name.replace(/[\r\n\t]+/g,' ')} — ${s.id}`;}
   function endpoint(value,key){
     const station=catalog?.stations.find(s=>stationLabel(s)===value);
     if(station)return {[`${key}_station`]:station.id};
@@ -70,7 +105,7 @@
   async function readCatalog(){
     const save=$('#save-select').value;if(!save)return;
     if(state.taskActive){toast("Wait for the current task before reading files again.",true);return;}
-    invalidate();catalog=null;discoveredSource=null;$('#at-catalog-state').textContent="Reading stations, game map data and local routes in the background…";
+    invalidate();catalog=null;$('#at-track-search').value='';showMaterials(true);discoveredSource=null;$('#at-catalog-state').textContent="Reading stations, game map data and local routes in the background…";
     await startTask('autotrack',{save,operation:'catalog'},{catalogSave:save,sourceRevision:state.saveRevision});
   }
   function updateMode(){
@@ -180,7 +215,9 @@
         via:viaValues.map(parse),map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
-    return {save, preset, map_conflicts:true, ...extra, ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
+    const usesMods=materialInputs.some(id=>Number($(id).value)>6);
+    if(usesMods&&(!catalog?.source_sha256||catalog.save!==save))throw new Error("Choose a verified mod track from the current save");
+    return {save, preset, map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
       bridge_variant:Number($('#at-bridge-variant').value||6),tunnel_variant:Number($('#at-tunnel-variant').value||6),structure_mode:$('#at-structure').value||'auto',
       obstacle_mode:$('#at-structure').value==='auto'?($('#at-obstacles')?.value||'off'):'off',
       player_obstacle_mode:($('#at-structure').value||'auto')==='auto'?($('#at-player-obstacles').value||'off'):'off',
@@ -271,11 +308,13 @@
   window.autotrackResult = async (result, context) => {
     if(result.operation==='catalog'){
       if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
+      const changed=catalog?.source_sha256!==result.source_sha256;
       catalog=result;catalog.save=$('#save-select').value;
+      const mods=showMaterials(changed);
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
       $('#at-route-path').replaceChildren(...(result.routes.length?result.routes.map(r=>option(r.name,r.path)):[option("No route files found",'')]));
       if(!$('#at-map-path').value&&result.maps.length===1)$('#at-map-path').value=result.maps[0];
-      $('#at-catalog-state').textContent=`Loaded ${result.stations.length} stops · ${result.routes.length} local routes · ${result.maps.length} game map files.${result.node_ready?"Routing runtime found.":"Node.js is missing. Extract the complete portable release again, or provide Node.js 22+ for source installations. GeoJSON routes remain available."}`;
+      $('#at-catalog-state').textContent=`Loaded ${result.stations.length} stops · ${mods} mod track types · ${result.routes.length} local routes · ${result.maps.length} game map files.${result.node_ready?"Routing runtime found.":"Node.js is missing. Extract the complete portable release again, or provide Node.js 22+ for source installations. GeoJSON routes remain available."}`;
       $('#at-state').textContent="Data ready; select a route and preview";updateMode();return;
     }
     if(result.operation==='discover'){
@@ -319,6 +358,9 @@
     if(result.can_apply!==false&&Number.isFinite(result.bridge_m)&&Number.isFinite(result.tunnel_m)){
       $('#at-summary').textContent+=` · Elevated approx. ${(result.bridge_m/1000).toFixed(2)} km · Tunnel approx. ${(result.tunnel_m/1000).toFixed(2)} km`;
     }
+    const used=new Set((result.multi_station?result.legs.map(x=>x.preview):[result])
+      .flatMap(part=>(part?.mod_tracks||[]).map(t=>t.title+' #'+t.variant)));
+    if(used.size)$('#at-summary').textContent+=" · Mod tracks "+Array.from(used).join(' / ');
     $('#at-warnings').replaceChildren(...result.warnings.map(message=>{const li=document.createElement('li');li.textContent=message;return li;}));
     const reports=(result.multi_station?result.legs.filter(l=>l.status==='ok').map(l=>l.preview):[result]).map(p=>p.obstacle_avoidance).filter(Boolean);
     if(reports.length)$('#at-summary').textContent+=` · Potential water conflicts ${reports.reduce((s,r)=>s+r.water_segments,0)} sections / road candidates ${reports.reduce((s,r)=>s+r.road_segments,0)} sections · Level changes ${reports.reduce((s,r)=>s+r.changed_nodes,0)} nodes (not an in-game acceptance test)`;
@@ -429,7 +471,8 @@
   syncAvoidance();
   let waiting;
   $('#save-select').addEventListener('change',()=>{
-    catalog=null;discoveredSource=null;viaValues=[];renderVia();
+    catalog=null;$('#at-track-search').value='';showMaterials(true);
+    discoveredSource=null;viaValues=[];renderVia();
     for(const id of ['#at-from','#at-to','#at-map-path'])$(id).value='';
     $('#at-stations').replaceChildren();$('#at-route-path').replaceChildren();
     $('#at-catalog-state').textContent="Save changed. Reload the data.";

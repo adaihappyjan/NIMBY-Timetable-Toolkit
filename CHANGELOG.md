@@ -2,6 +2,12 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.4.0](docs/RELEASE_2.4.0.txt)
+
+- 自动铺轨可按地面、桥梁和隧道选择当前存档中已验证的模组轨道。支持大型轨道表，地图分批绘制。
+- 修复大型存档的站点、图标配对、分类标签、客流曲线和长时刻表识别。体检区分重名与失效引用。
+- Select verified mod tracks per structure. Improved large network rendering, station and schedule parsing, icon pairing, tags, demand curves and health checks.
+
 ## [v2.3.0](docs/RELEASE_2.3.0.txt)
 
 - 1.20.4 支持一次写入新标签、线路分配与图标，保留已有标签属性。新增只读及图标包诊断。

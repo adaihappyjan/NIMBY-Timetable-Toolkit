@@ -104,8 +104,8 @@ class StationRecord:
 def read_stations_from_raw(raw: bytes) -> list[StationRecord]:
     """Enumerate every station (id + coords, plus name when stored) in the payload.
 
-    A station record is ``[id(0x2)][4B meta][f64 x][f64 y]…``; the id sits exactly
-    12 bytes before the coordinate pair. Stations the player named store the name
+    Station records can have variable-width metadata before the coordinates.
+    Only the legacy fallback assumes four bytes. Named stations store the name
     inline right after the coordinates; stations that come from a real-network mod
     keep only id + coords + platform tracks (their display name lives in the mod, not
     the save), so we fall back to a stable id-based label for those.
@@ -164,7 +164,8 @@ def set_station_coordinates(
 
     mark, header, frame, frame_offset = save_snapshot(input_save, expected_fingerprint)
     raw = bytearray(Zstd().decompress(frame))
-    stations = read_stations_from_raw(bytes(raw))
+    reader = verified_name_stations if int.from_bytes(header[16:20], "little") else read_stations_from_raw
+    stations = reader(bytes(raw))
 
     by_id = {s.id: s for s in stations}
     by_name: dict[str, list[StationRecord]] = {}
@@ -199,6 +200,8 @@ def set_station_coordinates(
     if not resolved:
         raise RuntimeError("没有可写入的坐标更新")
 
+    if len({s.coord_off for s, _, _ in resolved}) != len(resolved):
+        raise RuntimeError("同一车站重复指定了坐标")
     changes = []
     for st, x, y in resolved:
         off = st.coord_off
@@ -224,6 +227,9 @@ def set_station_coordinates(
     readback = Zstd().decompress(output[frame_offset:])
     if readback != raw_after:
         raise RuntimeError("压缩输出未通过反向解压校验")
+    check_stations = {s.id: s.coord_off for s in reader(readback)}
+    if check_stations != {s.id: s.coord_off for s in stations}:
+        raise RuntimeError("写入后车站索引或坐标位置变化，已停止输出")
 
     from toolkit_workspace import fingerprint
     if fingerprint(input_save) != mark:
@@ -362,7 +368,7 @@ def set_station_names(
         if not valid_station_name(new_name):
             errors.append(f"名称为空、为占位编号或含无效字符: {target.id}")
             continue
-        if only_unnamed and flag == 0x00 and valid_station_name(target.name):
+        if only_unnamed and flag == 0x00 and valid_station_name(" ".join(target.name.split())):
             skipped.append({"id": target.id, "reason": "already named",
                             "name": target.name})
             continue
@@ -388,7 +394,7 @@ def set_station_names(
         raise RuntimeError("站名写入被拒绝：" + "；".join(errors))
     changed_ids = {c['id'] for c in changes}
     unresolved = [{'id':s.id,'name':s.name,'reason':'所选导出没有可用名称；请从当前游戏重新导出，或手动填写 ID=站名'}
-                  for s in stations if s.id not in changed_ids and not valid_station_name(s.name)]
+                  for s in stations if s.id not in changed_ids and not valid_station_name(" ".join(s.name.split()))]
     if name_diagnostics:
         for row in unresolved:
             row["reason"] = name_diagnostics.get(row["id"], row["reason"])
@@ -450,7 +456,33 @@ def valid_station_name(name):
     return not re.fullmatch(r'(?:(?:未命名站|车站|Station|Unnamed station)\s*)?(?:0x[0-9a-f]+|\d+)',name.strip(),re.I) and name.strip().casefold() not in {'未命名站','未命名车站','unnamed','unnamed station'}
 
 
+def registered_stations(raw, expected_start=None, *, end=None):
+    """Decode variable-width metadata only inside a bounded station table."""
+    from toolkit_linestyle import _records, _registry, _station_header, check
+    start, begin, ids = _registry(raw, 2)
+    if end is None:
+        end = _registry(raw, 3)[0]
+    check((expected_start is None or start == expected_start) and begin < end)
+    headers = _records(raw, begin, end, ids, 2, _station_header)
+    boundaries = [h[0] for h in headers.values()][1:] + [end]
+    check(headers[ids[0]][0] == begin)
+    records = []
+    for ident, limit in zip(ids, boundaries):
+        _, name, _, offset, vector_end = headers[ident]
+        check(vector_end <= limit)
+        lon, lat = mercator_to_lonlat(*struct.unpack_from('<dd', raw, offset))
+        records.append(StationRecord(hex(ident), name or f'车站 {hex(ident)}', lon, lat, offset))
+    return records
+
+
 def verified_name_stations(raw):
+    from toolkit_linestyle import _registry
+    try:
+        end = _registry(raw, 3)[0]
+    except ValueError:
+        pass  # Legacy files without the following registry need track bounds.
+    else:
+        return registered_stations(raw, end=end)
     from toolkit_autotrack import station_catalog
     records=[]
     for row in station_catalog(raw,include_offsets=True):

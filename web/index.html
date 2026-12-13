@@ -140,9 +140,15 @@
             <label>水域 / 道路预避让<select id="at-obstacles"><option value="bridge">冲突候选路段升高一格 +1</option><option value="tunnel">冲突候选路段降低一格 -1</option><option value="off">关闭 · 仅保留底图原有桥隧</option></select><small>只用于自动结构。按底图近似保守处理，可能多建桥隧；不是游戏内冲突验收。</small></label>
             <label>玩家轨道 / 车站预避让<select id="at-player-obstacles"><option value="off">关闭 · 中途遇到玩家轨道时停止</option><option value="bridge">冲突候选路段向上 · +1 层</option><option value="tunnel">冲突候选路段向下 · -1 层</option></select><small>包含已建和蓝图轨道、站台；只调整新蓝图。已分层交叉保持不变，首尾接站仍留缺口。目标层被占用则停止，不会继续升降。</small></label>
             <label>车站中心保护半径（米）<input id="at-player-radius" type="number" value="60" min="10" max="200" disabled><small>启用玩家设施避让后生效。以车站中心的地面保护圈近似站区，不是站房实际轮廓；不含本区间首尾站。桥隧净空和坡度仍须游戏内验收。</small></label>
-            <details class="at-wide"><summary>高级设置 · 速度、接轨间隙与里程范围</summary><div class="form-grid"><label>地面速度类型<select id="at-variant"><option value="6">中速 · 160 km/h（默认）</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
-            <label>桥梁速度类型<select id="at-bridge-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
-            <label>隧道速度类型<select id="at-tunnel-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
+            <details class="at-wide"><summary>高级设置 · 轨道类型、接轨间隙与里程范围</summary>
+            <div id="at-track-tools" hidden>
+              <label>筛选模组轨道<input id="at-track-search" type="search" placeholder="名称、资源键、速度或编号"></label>
+              <small id="at-track-count"></small>
+              <button id="at-track-sync" type="button">桥隧沿用地面轨道</button>
+              <p class="repair-note">优先列出已有轨道。筛选保留当前选择，生成前请核对三种结构的轨道。双轨间距固定为 5 米，特殊轨距和车辆适配需在游戏中检查。</p>
+            </div><div class="form-grid"><label>地面轨道类型<select id="at-variant"><option value="6">中速 · 160 km/h（默认）</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
+            <label>桥梁轨道类型<select id="at-bridge-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
+            <label>隧道轨道类型<select id="at-tunnel-variant"><option value="6">中速 · 160 km/h</option><option value="2">高速 · 350 km/h</option><option value="4">有轨电车 · 60 km/h</option></select></label>
             <label>接轨预留（米）<input id="at-gap" type="number" value="50" min="20" max="200"></label>
             <label>起点里程（米）<input id="at-start" type="number" value="0" min="0" step="1"></label>
             <label>终点里程（米；留空至路线末端）<input id="at-end" type="number" min="0" step="1" placeholder="整段"></label></div></details>
@@ -156,7 +162,7 @@
             <div class="button-row"><button id="at-use-route">使用坐标并预览</button><button id="at-export-route">下载 GeoJSON</button></div>
           </details>
           <button class="primary-button" id="at-preview">② 检查冲突并预览</button>
-          <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个双轨节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。仅支持游戏三种内置轨道。</p>
+          <p class="repair-note">站名读取当前存档；地图上的未建站可输入经纬度。首尾距离和路线总长均不设公里数上限，两站须至少相距 0.1 公里。短区间逐步扩大附近范围；长距离或大绕行改为从两端沿铁路分块搜索，不会因两站矩形超过 4096 块直接拒绝。后台显示实际已检查的地图块数，仍保留数据量、时间及最多 16384 个实际地图块的保护上限；达到上限不代表铁路断开。可先“识别首尾之间的沿途站”，勾选存档内的中间站后分段预览。最多 40 站、合计 8000 个双轨节点，保留坐标和冲突检查，不跨日期线、不用直线补断口。可在高级设置中选择存档内已启用且通过校验的模组轨道。</p>
         </article>
         <article class="panel">
           <div class="panel-heading"><h3>③ 检查线形，再生成</h3><span id="at-state" role="status" aria-live="polite">等待预览</span></div>

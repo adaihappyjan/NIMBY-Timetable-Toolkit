@@ -10,11 +10,12 @@ Object type codes (top hex nibble of an id):
 """
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from toolkit_binary import Zstd, save_snapshot
+from toolkit_binary import Zstd, save_snapshot, uvarint
 from toolkit_coordedit import (
     StationRecord,
     lonlat_to_mercator,
@@ -45,7 +46,7 @@ def _try_uv(raw: bytes, off: int, mx: int = 10):
     return None
 
 
-def _read_name(raw: bytes, off: int, mn: int = 1, mx: int = 90):
+def _read_name(raw: bytes, off: int, mn: int = 1, mx: int = 90, *, multiline=False):
     r = _try_uv(raw, off)
     if not r:
         return None
@@ -56,7 +57,8 @@ def _read_name(raw: bytes, off: int, mn: int = 1, mx: int = 90):
         text = raw[after:after + n].decode("utf-8")
     except UnicodeDecodeError:
         return None
-    if any(ord(c) < 0x20 and c != "\t" for c in text):
+    allowed = "\t\r\n" if multiline else "\t"
+    if any(ord(c) < 0x20 and c not in allowed for c in text):
         return None
     return text, after + n
 
@@ -121,7 +123,7 @@ class ScheduleRecord:
     stop_count: int  # >=2 means it also carries a drawable route template
 
 
-def _name_after_id(raw: bytes, end: int, skip: int = 2):
+def _name_after_id(raw: bytes, end: int, skip: int = 2, *, schedule=False):
     """Read the record name, tolerating a few optional uvarint fields after the id.
 
     Two record variants exist: ``[id][namelen][name]`` (most objects) and
@@ -130,7 +132,7 @@ def _name_after_id(raw: bytes, end: int, skip: int = 2):
     """
     p = end
     for _ in range(skip + 1):
-        nm = _read_name(raw, p, mn=2, mx=80)
+        nm = _read_name(raw, p, mn=2, mx=2048 if schedule else 80, multiline=schedule)
         if nm:
             return nm
         r = _try_uv(raw, p)
@@ -154,7 +156,7 @@ def _find_name_records(raw: bytes, type_nibble: int, *, unique=True):
         r = _is_id(raw, i, {type_nibble})
         if r:
             ident, end = r
-            nm = _name_after_id(raw, end)
+            nm = _name_after_id(raw, end, schedule=type_nibble == TYPE_SCHEDULE)
             if nm and (not unique or ident not in seen):
                 seen.add(ident)
                 recs.append((i, ident, nm[0], nm[1]))
@@ -220,19 +222,30 @@ def _operating_header(raw: bytes, name_end: int):
     owner = _try_uv(raw, p + 1)
     if not owner or owner[0] & 1 or (owner[0] and (owner[0] >> 49 != TYPE_LINE or not owner[0] & ((1 << 49) - 1))):
         return None
-    if raw[owner[1]:owner[1]+2] != b'\x0c\x00':
+    # The list header comes in two observed variants. Match the full pair.
+    p = owner[1]
+    if raw.startswith(b'\x0c\x00', p):
+        p += 2
+    elif raw.startswith(b'\xa0\xfa\x03\x02', p):
+        p += 4
+    else:
         return None
-    lists = _try_uv(raw, owner[1] + 2)
+    lists = _try_uv(raw, p)
     if not lists or not 1 <= lists[0] <= 256:
         return None
     return owner[0] >> 1, lists[0], lists[1]
+
+
+ROUTE_FLAGS = frozenset(bytes.fromhex(x) for x in (
+    '010001', '010401', '010000', '000000', '000001', '010201', '010400',
+))
 
 
 def _route_color(raw: bytes, cur: int):
     # Branch templates carry a UTF-8 suffix between code and color.
     suffix = _read_name(raw, cur, mn=0, mx=255)
     value = _try_uv(raw, suffix[1]) if suffix else None
-    if value and value[0] <= 0xffffffff and raw[value[1]:value[1]+3] == b'\x01\x00\x01':
+    if value and value[0] <= 0xffffffff and bytes(raw[value[1]:value[1]+3]) in ROUTE_FLAGS:
         return value
     if cur < len(raw) and raw[cur] == 0:
         return _try_uv(raw, cur + 1) or (None, cur)
@@ -282,6 +295,68 @@ class TimetableRecord:
     stops: list[TimetableStop] = field(default_factory=list)
 
 
+# A complete route stores an indexed timing block for every stop, including
+# the origin and pass-through waypoints. The two preceding bytes are flags.
+_LEG_HEADER = re.compile(rb'(?=[\x00\x01]\x01([\x00-\x7f]|[\x80-\xff][\x01-\x7f])[\x00\x01])')
+
+
+def _indexed_stop_fields(raw, start, end, count):
+    """Return only a unique, ordered list of all indices and their settings."""
+    if not 2 <= count <= 8192:
+        return []
+    rows = []
+    previous = 0
+    for match in _LEG_HEADER.finditer(raw, start, end):
+        idx, p = _try_uv(raw, match.start(1), 2)
+        if idx & 1 or idx >= count * 2:
+            continue
+        p += 1
+        values = []
+        for _ in range(4):
+            pair = _try_uv(raw, p, 4)
+            if not pair or pair[1] > end or pair[1] - p != len(uvarint(pair[0])):
+                break
+            values.append(pair[0])
+            p = pair[1]
+        if len(values) != 4 or p + 16 >= end:
+            continue
+        leg, arrival, departure, delta = values
+        if (any(t & 1 for t in values) or not 0 <= arrival <= departure < 10**7
+                or departure - arrival > 172800 or max(leg, delta) >= 10**7):
+            continue
+        distance, speed, mode, scale, reserved, flag, override = struct.unpack_from('<ffBfBBB', raw, p)
+        if not (0 <= distance < 2000000 and 0.5 < speed < 1500 and mode in (0, 2)
+                and 0 <= scale < 1500 and not reserved and flag in (0, 1) and override in (0, 2)):
+            continue
+        dwell = _try_uv(raw, p + 16, 3)
+        if (not dwell or dwell[0] > 172800 or dwell[1] > end
+                or dwell[1] - p - 16 != len(uvarint(dwell[0]))):
+            continue
+        if (idx != len(rows) * 2 or (not idx and arrival)
+                or (departure and arrival < previous) or (rows and match.start() < rows[-1][3][1])):
+            return []
+        rows.append((arrival // 2, departure // 2, p, dwell))
+        if departure:
+            previous = departure
+    return rows if len(rows) == count else []
+
+
+def _manual_leg(raw, flag, after_times, end):
+    # Mode 0 instead of 1 also appears on legs with manual stop settings.
+    # Require the complete neighboring distance/speed/settings signature so
+    # that an arbitrary zero byte cannot manufacture a timed stop.
+    if raw[flag] != 0:
+        return False
+    delta = _try_uv(raw, after_times)
+    if not delta or delta[1] + 16 >= end:
+        return False
+    p = delta[1]
+    distance, speed = struct.unpack_from('<ff', raw, p)
+    return (1 < distance < 2_000_000 and 0.5 < speed < 1500
+            and raw[p+8:p+16] in (bytes(8), bytes.fromhex('000000803f000000'),
+                                  bytes.fromhex('000000803f000002')))
+
+
 def _extract_stop_times(raw: bytes, start: int, end: int, max_stops: int):
     """Per-stop cumulative (arrival, departure) seconds from a route template.
 
@@ -305,7 +380,7 @@ def _extract_stop_times(raw: bytes, start: int, end: int, max_stops: int):
             i += 1
             continue
         val, nxt = r
-        if val == expected and nxt < end and raw[nxt] == 0x01:
+        if val == expected and nxt < end and raw[nxt] in (0, 1):
             p = nxt + 1
             trip = []
             ok = True
@@ -316,7 +391,7 @@ def _extract_stop_times(raw: bytes, start: int, end: int, max_stops: int):
                     break
                 trip.append(rr[0])
                 p = rr[1]
-            if ok:
+            if ok and p <= end and (raw[nxt] == 1 or _manual_leg(raw, nxt, p, end)):
                 leg2, arr2, dep2 = trip
                 # Skipped stops have no times. Retain their station positions
                 # without resetting the previous scheduled departure.
@@ -365,12 +440,15 @@ def read_line_timetables(raw: bytes) -> list[TimetableRecord]:
         stops = _collect_stops(raw, color_end, end)
         if len(stops) < 2:
             continue
-        times = _extract_stop_times(raw, name_end, end, max_stops=len(stops))
+        indexed = _indexed_stop_fields(raw, color_end, end, len(stops))
+        times = ([(arr, dep) for arr, dep, _, _ in indexed] if indexed else
+                 _extract_stop_times(raw, name_end, end, max_stops=len(stops)))
         m = min(len(stops), len(times))
         stop_recs = [TimetableStop(station_id=hex(stops[k]),
                                    arrival=times[k][0], departure=times[k][1])
                      for k in range(m)]
-        cycle = times[m - 1][1] if m else 0
+        # Never turn the first few stops of an incomplete template into a cycle.
+        cycle = times[m - 1][1] if m and m == len(stops) else 0
         out.append(TimetableRecord(
             id=hex(ident), name=name,
             color=("0x%08x" % color) if color else None,
@@ -516,10 +594,10 @@ class AssignmentRecord:
     line_ids: list[str] = field(default_factory=list)  # Line(0x4) ids this schedule serves
 
 
-def _train_id_runs(raw: bytes):
+def _train_id_runs(raw: bytes, start=0, end=None):
     """Yield (run_start, length, [ids]) for maximal runs of adjacent 0x5 train ids."""
-    n = len(raw)
-    i = 0
+    n = len(raw) if end is None else end
+    i = start
     positions = []  # (start, ident, end)
     while i < n - 8:
         pos = raw.find(b"\x05", i + 7, n - 1)
@@ -651,11 +729,25 @@ def read_schedule_assignments(raw: bytes) -> list[AssignmentRecord]:
     heads = _find_name_records(raw, TYPE_SCHEDULE, unique=False)
     if not heads:
         return []
+    # The next table can contain unrelated vectors of train IDs. Never
+    # attach those to the last timetable of a verified Schedule registry.
+    from toolkit_linestyle import _registry
+    begin, end = 0, len(raw)
+    try:
+        _, section, ids = _registry(raw, TYPE_SCHEDULE)
+        limit = _registry(raw, 7)[0]
+    except ValueError:
+        pass
+    else:
+        if section < limit:
+            begin, end = section, limit
+            live = set(ids)
+            heads = [h for h in heads if begin <= h[0] < end and h[1] in live]
     head_pos = [h[0] for h in heads]
     import bisect
 
     best: dict[int, AssignmentRecord] = {}
-    for run_start, length, train_ids in _train_id_runs(raw):
+    for run_start, length, train_ids in _train_id_runs(raw, begin, end):
         if length < 1 or length > 127:
             continue
         count_pos = run_start - 1
@@ -740,54 +832,86 @@ def _haversine_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def _track_variants(raw: bytes) -> set[int]:
-    """Admit mod track references only from a corroborated track definition table."""
-    builtin = {2, 4, 6}
-    first = raw.rfind(b'\x0ewaw_track_hs_1\x01\x02\nHigh speed')
-    if first < 0:
-        return builtin
+def track_definitions(raw: bytes) -> dict[int, dict]:
+    """Decode this save's TrackKind table, never a global Workshop ID list.
+
+    Each material has three structure profiles, six texture sets per profile
+    and four typed references per set (including empty references). Textures
+    can be supplied by any mod. A stale/disabled definition remains meaningful
+    for existing geometry, but is not offered for new construction.
+    """
+    from toolkit_linestyle import Reader, check
+    import math
+    anchor = b'\x0ewaw_track_hs_1\x01\x02\nHigh speed'
+    first = raw.rfind(anchor)
+    if first < 0 or raw.find(anchor) != first:
+        return {}
     meta = raw.rfind(b'\x04\x0ewaw_track_hs_1\nHigh speed', 0, first)
-    limit = raw.find(b'\x1fwaw_internal_footprint_building\x01\x02', first)
+    limit = raw.find(b'\x1fwaw_internal_footprint_building\x01', first)
     if meta < 0 or limit < 0:
-        return builtin
-    # The ground, tunnel and bridge sections each have this texture trailer.
-    # Stop before the next object class, whose numeric indices start over.
-    trailer = b'\x06tracks\x1acommon/base_diamond_bp.png' + bytes(6)
-    names = set()
-    p = first
+        return {}
     defaults = {2: 'waw_track_hs_1', 4: 'waw_track_tram_1', 6: 'waw_track_mid_1'}
-    for expected in range(2, 16384, 2):
-        key = _read_name(raw, p, 1, 255)
-        if not key or key[0] in names or key[0] != defaults.get(expected, key[0]):
-            break
-        t = key[1]
-        variant = _try_uv(raw, t + 1, 2)
-        if (raw[t:t+1] != b'\x01' or not variant or variant[0] != expected
-                or (variant[1] - t == 3 and expected < 128)):
-            break
-        title = _read_name(raw, variant[1], 1, 255)
-        loc = _read_name(raw, title[1], 0, 255) if title else None
-        if not loc or loc[1] + 65 > limit or raw[loc[1]] != 0:
-            break
-        signature = b'\x04' + raw[p:t] + raw[variant[1]:title[1]]
-        if raw.find(signature, meta, first) < 0:
-            break
-        p = loc[1]
-        for flag in (0, 2, 4):
-            if p + 65 > limit or raw[p] != flag:
-                return builtin
-            speed, spacing = struct.unpack_from('<dd', raw, p + 1)
-            if not (0 < speed < 10000 and 0 < spacing < 1000):
-                return builtin
-            end = raw.find(trailer, p + 65, limit)
-            if end < 0:
-                return builtin
-            p = end + len(trailer)
-        names.add(key[0])
-    # An incomplete or unrecognised definition must not shift later IDs.
-    if len(names) < 3 or raw.find(trailer, p, limit) >= 0:
-        return builtin
-    return set(range(2, 2 * len(names) + 1, 2))
+    # Legacy minimal profiles end directly in a diamond texture. Never
+    # search ahead for this suffix: some materials do not use diamonds.
+    compact = b'\x06tracks\x1acommon/base_diamond_bp.png' + bytes(6)
+    next_table = bytes(6) + struct.pack('<ff', 25.6, 1500.0)
+    rd = Reader(raw, first)
+    result, keys = {}, set()
+    try:
+        while rd.pos < limit:
+            begin = rd.pos
+            if result:
+                rd.num()
+                if raw.startswith(next_table, rd.pos):
+                    break
+                rd.pos = begin
+            key = rd.text()
+            key_end = rd.pos
+            active = rd.num(1)
+            variant = rd.num(16383)
+            check(key and key not in keys and variant == 2 * (len(result) + 1))
+            check(key == defaults.get(variant, key))
+            title_start = rd.pos
+            title = rd.text()
+            check(title)
+            signature = b'\x04' + raw[begin:key_end] + raw[title_start:rd.pos]
+            declared = raw.find(signature, meta, first) >= 0
+            rd.text()  # localization key
+            profiles = []
+            for flag in (0, 2, 4):
+                check(rd.num() == flag)
+                values = struct.unpack_from('<8d', raw, rd.pos)
+                rd.pos += 64
+                speed, width = values[:2]
+                check(all(map(math.isfinite, values)) and 0 < speed < 10000 and 0 < width < 1000)
+                profiles.append(round(speed * 3.6, 2))
+                if raw.startswith(compact, rd.pos):
+                    check(declared)
+                    rd.pos += len(compact)
+                    continue
+                rd.num()
+                for _ in range(5):
+                    rd.num(1)
+                for layer in range(0, 12, 2):
+                    check(rd.num() == layer)
+                    for _ in range(4):
+                        check(rd.num() in (0, 2, 4))
+                        rd.text()
+                        rd.text()
+            check(rd.pos <= limit and (variant > 6 or (declared and active)))
+            keys.add(key)
+            # Profiles are serialized as viaduct, ground, tunnel. Expose them
+            # indexed by the node layer codes (ground=0, tunnel=1, bridge=2).
+            speeds = [profiles[1], profiles[2], profiles[0]]
+            result[variant] = dict(variant=variant, key=key, title=title, speeds=speeds,
+                                   available=bool(active and declared))
+    except (ValueError, IndexError, struct.error):
+        return {}
+    return result if len(result) >= 3 else {}
+
+
+def _track_variants(raw: bytes) -> set[int]:
+    return set(track_definitions(raw)) or {2, 4, 6}
 
 
 def read_track_geometry(
@@ -833,6 +957,15 @@ def read_track_geometry(
     nodes_by_id: dict[int, _TrackNode] = {}
     duplicate_records = 0
     variants = _track_variants(raw)
+    # Track records always have an eight-byte, type-1 identifier. Their
+    # generation counter can exceed the heuristic used for name searches.
+    def track_id(pos):
+        value = _try_uv(raw, pos, 8)
+        if not value or value[1] != pos+8 or value[0] & 1 or value[0] >> 49 != TYPE_TRACK:
+            return None
+        ident = value[0] >> 1
+        return (ident, pos+8) if ident & 0xffff else None
+
     i = start
     while i < end:
         # Fast pre-filter: a track id is an 8-byte varint whose 8th byte == 0x1.
@@ -860,7 +993,7 @@ def read_track_geometry(
                 or level[1] >= end or raw[level[1]] not in (1, 255)):
             i += 1
             continue
-        r = _is_id(raw, i, {TYPE_TRACK})
+        r = track_id(i)
         if not r or r[1] != e:
             i += 1
             continue
@@ -876,7 +1009,7 @@ def read_track_geometry(
                 connections.append(None)
                 j += 1
                 continue
-            rr = _is_id(raw, j, {TYPE_TRACK})
+            rr = track_id(j)
             if not rr or rr[1] > end:
                 valid = False
                 break

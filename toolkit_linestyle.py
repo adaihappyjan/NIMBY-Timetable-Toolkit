@@ -11,13 +11,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from toolkit_binary import SAVE_1204, uvarint as uv
-from toolkit_savereader import _try_uv, _read_name
+from toolkit_savereader import ROUTE_FLAGS, _try_uv, _read_name
 from toolkit_timetable_writer import _apply_spans
 
 LINE = 'textures/line/icon_line2.svg'
 DEPOT = 'textures/line/icon_line_depot.svg'
 DEFAULT = b'\0\0\0\1\1'
 STATION_DEFAULT = b'\0\0\0\1'
+STATION_BUILTIN = b'\0\5icons!textures/station/icon_station.svg\1'
 MAX_OBJECTS = 300_000
 
 
@@ -41,8 +42,8 @@ class Reader:
         value, self.pos = pair
         return value
 
-    def text(self):
-        pair = _read_name(self.buf, self.pos, mn=0, mx=2048)
+    def text(self, *, multiline=False):
+        pair = _read_name(self.buf, self.pos, mn=0, mx=2048, multiline=multiline)
         check(pair)
         text, self.pos = pair
         return text
@@ -148,10 +149,10 @@ def _route(raw, start):
     parent, children = r.ident(4), r.vector(4)
     r.num()
     schedule = r.ident(6)
-    name, code = r.text(), r.text()
+    name, code = r.text(multiline=True), r.text()
     r.text()  # branch suffix
     color = r.num(0xffffffff)
-    check(raw.startswith(b'\x01\x00\x01', r.pos))
+    check(bytes(raw[r.pos:r.pos+3]) in ROUTE_FLAGS)
     r.pos += 3
     begin = r.pos
     tags = r.vector()
@@ -160,7 +161,7 @@ def _route(raw, start):
     check(raw.startswith(bytes(3), r.pos))
     r.pos += 3
     service = r.num()
-    check(schedule and name and service in (2, 4))
+    check(schedule and name and service in (0, 2, 4))
     return Route(start, ident, parent, children, schedule, name, code, color,
                  tags, span, secondary, service == 2)
 
@@ -186,9 +187,10 @@ def _schedule(raw, start):
     r = Reader(raw, start)
     r.ident(6)
     r.num()
-    name, code, color = r.text(), r.text(), r.num(0xffffffff)
-    check(name and raw.startswith(b'\x01\x00\x02', r.pos))
-    r.pos += 3
+    name, code, color = r.text(multiline=True), r.text(), r.num(0xffffffff)
+    r.num(1)
+    r.vector()
+    check(name and r.num() == 2)
     return start, name, code, color, r.ident(4)
 
 
@@ -262,13 +264,24 @@ def _station_header(raw, start):
     r.ident(2)
     r.num()
     check(r.num() == 1)
-    r.pos += 16  # projected coordinates
-    name = r.text()
-    return start, name, r.pos
+    coord = r.pos
+    check(coord + 16 < len(raw))
+    x, y = struct.unpack_from('<dd', raw, coord)
+    check(abs(x) < 20_100_000 and abs(y) < 20_100_000)
+    r.pos += 16
+    name = r.text(multiline=True)
+    name_end = r.pos
+    # A station ID also occurs inside references. Validate its track vector
+    # before accepting a match, including on large depots with short metadata.
+    r.num(1)
+    r.num()
+    r.num(0)
+    r.vector(1)
+    return start, name, name_end, coord, r.pos
 
 
 def _depot_station(raw, sid, header, end, track_ids):
-    _, name, pos = header
+    _, name, pos, _, _ = header
     r = Reader(raw, pos)
     r.num(1)
     r.num()
@@ -278,12 +291,12 @@ def _depot_station(raw, sid, header, end, track_ids):
     check(r.num() == 0)
     check(all(item >> 48 == 8 for item in r.vector()))
     r.pos += 8
-    check(r.num() == 0)
+    check(r.num() in (0, 8))
     r.num()
     check(r.num() == 1 and r.num() == 0)
     # Station has one trailing flag, unlike the two on Line and Schedule.
     start = r.pos
-    if raw[start:end] == STATION_DEFAULT:
+    if raw[start:end] in (STATION_DEFAULT, STATION_BUILTIN):
         key = ''
     else:
         key = _resource_key(r)
@@ -329,7 +342,8 @@ def _link_depots(raw, lines, ends):
             r = Reader(raw, second.end()+3)
             key = r.num()
             check(key and raw[r.pos:row.icon_spans[0][0]] == b'\0\0')
-            check(raw.endswith(b'\1\1' + uv(key), sum(row.tag_span), first.start()))
+            check(any(raw.endswith(flags + uv(key), sum(row.tag_span), first.start())
+                      for flags in (b'\1\1', b'\0\1', b'\0\0')))
             tracks = {Reader(raw, m.start()).ident(1)
                       for m in track_id.finditer(raw, sum(row.tag_span), first.start())}
             row.station = _depot_station(raw, sid, headers[sid], boundaries[sid], tracks)

@@ -174,6 +174,7 @@ class OperatingGroup:
     order_list_id_raw: int | None = None
     order_list_count: int = 1
     owner_line_id: str | None = None
+    readonly_reason: str = ""
 
     @property
     def selection_key(self) -> str:
@@ -270,6 +271,8 @@ def _parse_entry_at(
         raise ValueError("invalid operating Order id")
     line_start = p
     line = sr._is_id(raw, p, {sr.TYPE_LINE})
+    if not line and raw[p:p+1] == b'\0':
+        line = (0, p + 1)  # unbound saved order, expose only for diagnosis
     if not line:
         raise ValueError("missing operating-entry Line id")
     line_id, p = line
@@ -286,7 +289,7 @@ def _parse_entry_at(
     selectors = parameters[3:6]
     if (
         parameters[0] & 1
-        or parameters[0] > 200
+        or parameters[0] > 20000
         or parameters[1] not in (0, 1)
         or parameters[2] not in TIMING_EVENTS
         or any(value < 1 or (value != 1 and value & 1) for value in selectors)
@@ -319,7 +322,7 @@ def _read_list(raw: bytes, group_start: int, *, compact: bool):
         raise ValueError("invalid operating-group name")
     group_name, p = group
     count_field, p = _field(raw, p)
-    if count_field.raw > 32 or (compact and not count_field.raw):
+    if count_field.raw > 128 or (compact and not count_field.raw):
         raise ValueError("invalid operating-entry count")
 
     entries: list[OperatingEntry] = []
@@ -329,6 +332,8 @@ def _read_list(raw: bytes, group_start: int, *, compact: bool):
         for _ in range(entry.parameters[7]):
             child, p = _parse_entry_at(raw, p, allow_stacked=False)
             children.append(child)
+        if compact and any(item.line_id == '0x0' for item in (entry, *children)):
+            raise ValueError("missing operating-entry Line id")
         entries.append(replace(entry, stacked_entries=tuple(children)))
     return group_name, count_field, tuple(entries), p
 
@@ -396,7 +401,7 @@ def _parse_groups_at(raw: bytes, record: tuple[int, int, str, int]) -> list[Oper
             )
         )
     primary = distributions[0]
-    if primary.duration_line_id is None and (owner or not header or primary.mode == OFFSET_LINE_DURATION):
+    if primary.duration_line_id is None and (owner or not header):
         raise ValueError("missing primary offset-group line id")
 
     owner_id = hex(owner) if owner else None
@@ -432,6 +437,23 @@ def read_operating_groups(raw: bytes) -> list[OperatingGroup]:
 
     line_names = {g.owner_line_id: g.schedule_name for g in groups if g.owner_line_id}
 
+    # Some saves retain orders for deleted generations of a line. Keep
+    # these visible without manufacturing line choices from dangling IDs.
+    from toolkit_linestyle import _registry
+    try:
+        registered = {hex(v) for v in _registry(raw, sr.TYPE_LINE)[2]}
+    except ValueError:
+        registered = None
+    blocked = set()
+    for g in groups:
+        refs = [e.line_id for e in g.all_entries]
+        if g.owner_line_id:
+            refs.append(g.owner_line_id)
+        refs.extend(d.duration_line_id for d in g.distributions if d.mode == OFFSET_LINE_DURATION)
+        if any(not ref or ref == '0x0' or (registered is not None and ref not in registered)
+               for ref in refs):
+            blocked.add(g.schedule_id)
+
     def label_entry(entry: OperatingEntry) -> OperatingEntry:
         return replace(
             entry,
@@ -442,16 +464,17 @@ def read_operating_groups(raw: bytes) -> list[OperatingGroup]:
     return [
         replace(
             group,
+            readonly_reason="线路引用缺失或已失效，请在游戏中重新指定线路" if group.schedule_id in blocked else "",
             entries=tuple(label_entry(entry) for entry in group.entries),
         )
         for group in groups
     ]
 
 
-def read_shift_counts(raw: bytes) -> dict[str, int]:
+def read_shift_counts(raw: bytes, groups=None) -> dict[str, int]:
     """The shift vector follows the shared distributions, even for idle fleets."""
     counts = {}
-    for group in read_operating_groups(raw):
+    for group in (read_operating_groups(raw) if groups is None else groups):
         if group.order_list_id_raw is None or group.schedule_id in counts:
             continue
         field = group.distributions[-1].duration_line_field
@@ -587,7 +610,7 @@ def read_operating_lines(
     known = {line.line_id for line in out}
     for group in groups:
         for entry in group.all_entries:
-            if entry.line_id in known:
+            if group.readonly_reason or entry.line_id in known:
                 continue
             out.append(OperatingLine(
                 line_id=entry.line_id,
@@ -859,8 +882,8 @@ def _plan_record(
         repeat_raw = 0
     else:
         repeat_count = int(repeat_value)
-        if not 1 <= repeat_count <= 100:
-            raise ValueError("repeat count must be Max or in range 1–100")
+        if not 1 <= repeat_count <= 10000:
+            raise ValueError("repeat count must be Max or in range 1–10000")
         repeat_raw = repeat_count * 2
     continue_into_next = spec.get(
         "continue_into_next", base.continue_into_next if base else True,
@@ -932,8 +955,8 @@ def _build_entry_plan(
     plan: list[dict],
     line_catalog: dict[str, OperatingLine],
 ) -> tuple[bytes, list[tuple], IntField | None, int]:
-    if not isinstance(plan, list) or not 1 <= len(plan) <= 32:
-        raise ValueError("entry plan must contain 1–32 top-level instructions")
+    if not isinstance(plan, list) or not 1 <= len(plan) <= 128:
+        raise ValueError("entry plan must contain 1–128 top-level instructions")
     for spec in plan:
         if not isinstance(spec, dict):
             raise ValueError("operating entry plan records must be objects")
@@ -1053,6 +1076,8 @@ def set_operating_group(
     """
     before_groups = read_operating_groups(raw)
     before = _select_group(before_groups, key)
+    if before.readonly_reason:
+        raise ValueError(before.readonly_reason)
     if not before.entries:
         raise ValueError("empty order lists are read-only")
     if not roundtrip_identity(raw, before):
@@ -1128,8 +1153,8 @@ def set_operating_group(
                 repeat_raw = 0
             else:
                 repeat_count = int(repeat_value)
-                if not 1 <= repeat_count <= 100:
-                    raise ValueError("repeat count must be Max or in range 1–100")
+                if not 1 <= repeat_count <= 10000:
+                    raise ValueError("repeat count must be Max or in range 1–10000")
                 repeat_raw = repeat_count * 2
             queue(entry.parameter_fields[0], repeat_raw)
         if "continue_into_next" in values:
@@ -1349,6 +1374,8 @@ def apply_presets(raw: bytes, groups: list[OperatingGroup], plans: dict):
         raise ValueError("ambiguous preset selection")
     for key, plan in plans.items():
         group = by_key[key]
+        if group.readonly_reason:
+            raise ValueError(group.readonly_reason)
         if group.owner_line_id or not group.entries:
             raise ValueError("only populated independent timetables may be changed")
         for index, values in plan['distribution_updates'].items():
@@ -1503,7 +1530,8 @@ def group_to_dict(group: OperatingGroup) -> dict:
             }
             for distribution in group.distributions
         ],
-        "editable": bool(group.entries) and group.offset_mode in (
+        "readonly_reason": group.readonly_reason,
+        "editable": bool(group.entries) and not group.readonly_reason and group.offset_mode in (
             OFFSET_FIXED, OFFSET_MANUAL_DURATION, OFFSET_LINE_DURATION,
         ),
     }

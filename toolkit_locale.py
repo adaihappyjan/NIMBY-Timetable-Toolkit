@@ -11,12 +11,12 @@ import re
 ROOT=Path(__file__).resolve().parent
 SUPPORTED=('en','zh-CN')
 # API keys stay unchanged. These fields contain application-owned prose only.
-DISPLAY_FIELDS=frozenset(('last_error','message','detail','reason','error','warning','warnings',
+DISPLAY_FIELDS=frozenset(('last_error','message','detail','reason','readonly_reason','error','warning','warnings',
     'errors','notes','hint','help','description','action','title','recommendation',
     'limitations','risks','summary','label','note','post_load_note','scope','problem'))
 DATA_FIELDS=frozenset(('name','path','source','output','filename','save','export',
     'line_name','station_name','train_name','schedule_name','project','id','code',
-    'text','script','content','svg','geojson','coordinates','url','download_url'))
+    'text','script','content','svg','track_types','mod_tracks','geojson','coordinates','url','download_url'))
 
 
 def normalize_language(value):

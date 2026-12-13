@@ -11,7 +11,7 @@
   const lessons=[
     ['先选存档，再自动读取','在总览选择刚保存的文件。打开本页会自动读取站名、Steam 底图和本地路线。自动寻路需要 Node.js 22+；缺少时会提示，不会静默安装。'],
     ['手动添加或识别沿途站','选好存档中的完整首尾站名，可点“识别首尾之间的沿途站”，勾选路径附近的已建站 / 蓝图站并确认替换途经站。不会创建现实车站；平行线须手动核对，最多共 40 站。首尾不设公里数上限，底图范围过大时仍须分批。也可手动添加途经站、输入坐标和调整站序。'],
-    ['结构和预避让分别设置','自动模式保留底图桥隧，可分别选择水域/道路、玩家轨道/车站避让向上或向下。玩家设施包括已建和蓝图；车站另按可调的地面中心保护圈近似，不代表建筑轮廓。只改新蓝图，目标层占用则停止。首尾仍须手动接站；三种结构可分别选速度类型，层级不是地形高程。'],
+    ['结构和预避让分别设置','自动模式保留底图桥隧，可分别选择水域/道路、玩家轨道/车站避让向上或向下。玩家设施包括已建和蓝图；车站另按可调的地面中心保护圈近似，不代表建筑轮廓。只改新蓝图，目标层占用则停止。首尾仍须手动接站；三种结构可分别选择内置或模组轨道，层级不是地形高程。'],
     ['可只生成通过的区间','检查每段结果。有失败区间时，可勾选“仅生成通过区间”保留其余蓝图，失败段留空、不自动补连；全部失败则不能生成。也可删除相关站点或修改类型后重新预览。蓝图写入新测试存档；游戏内需手动接站、处理缺口和设置信号，不覆盖正式档。']
   ];
   let lesson=0;
@@ -29,7 +29,42 @@
   $('#at-tutorial-next').addEventListener('click',()=>{if(lesson===lessons.length-1)closeLesson();else{lesson++;showLesson();}});
   $('#at-tutorial-close').addEventListener('click',closeLesson);
   function option(label,value){const element=document.createElement('option');element.textContent=label;element.value=value;return element;}
-  function stationLabel(s){return `${s.name} — ${s.id}`;}
+  const materialInputs=['#at-variant','#at-tunnel-variant','#at-bridge-variant'];
+  const builtins=materialInputs.map(id=>Array.from($(id).children));
+  function showMaterials(reset=false){
+    const query=($('#at-track-search').value||'').trim().toLowerCase();
+    const mods=(catalog?.track_types||[]).filter(t=>t.variant>6&&t.available)
+      .sort((a,b)=>b.nodes-a.nodes||a.title.localeCompare(b.title)||a.variant-b.variant);
+    const matches=mods.filter(t=>[t.title,t.key,t.variant,...t.speeds].join(' ').toLowerCase().includes(query));
+    materialInputs.forEach((id,index)=>{
+      const select=$(id),previous=Number(select.value||6);
+      select.replaceChildren(...builtins[index]);
+      const keep=!reset&&mods.find(t=>t.variant===previous);
+      const rows=keep&&!matches.includes(keep)?[keep,...matches]:matches;
+      for(const used of [true,false]){
+        const group=document.createElement('optgroup');
+        group.label=used?'本存档已使用':'其他已启用模组';
+        for(const t of rows){
+          if((t.nodes>0)!==used)continue;
+          const title=t.title+' · '+t.speeds[index]+' km/h · #'+t.variant;
+          const opt=option(title,String(t.variant));opt.title=t.key;group.append(opt);
+        }
+        if(group.children.length)select.append(group);
+      }
+      select.value=String(previous<=6||keep?previous:6);
+    });
+    $('#at-track-tools').hidden=!mods.length;
+    $('#at-track-count').textContent=matches.length+' / '+mods.length+' 种模组轨道';
+    return mods.length;
+  }
+  $('#at-track-search').addEventListener('input',()=>showMaterials());
+  $('#at-track-sync').addEventListener('click',()=>{
+    $('#at-track-search').value='';
+    showMaterials();
+    for(const id of materialInputs.slice(1))$(id).value=$('#at-variant').value;
+    invalidate();
+  });
+  function stationLabel(s){return `${s.name.replace(/[\r\n\t]+/g,' ')} — ${s.id}`;}
   function endpoint(value,key){
     const station=catalog?.stations.find(s=>stationLabel(s)===value);
     if(station)return {[`${key}_station`]:station.id};
@@ -70,7 +105,7 @@
   async function readCatalog(){
     const save=$('#save-select').value;if(!save)return;
     if(state.taskActive){toast('请等待当前后台任务完成，再重新自动读取。',true);return;}
-    invalidate();catalog=null;discoveredSource=null;$('#at-catalog-state').textContent='正在后台读取站点、游戏底图与本地路线…';
+    invalidate();catalog=null;$('#at-track-search').value='';showMaterials(true);discoveredSource=null;$('#at-catalog-state').textContent='正在后台读取站点、游戏底图与本地路线…';
     await startTask('autotrack',{save,operation:'catalog'},{catalogSave:save,sourceRevision:state.saveRevision});
   }
   function updateMode(){
@@ -180,7 +215,9 @@
         via:viaValues.map(parse),map_path:$('#at-map-path').value,rail_type:$('#at-rail-type').value};
     }
     if(preset==='file')extra.route_path=$('#at-route-path').value;
-    return {save, preset, map_conflicts:true, ...extra, ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
+    const usesMods=materialInputs.some(id=>Number($(id).value)>6);
+    if(usesMods&&(!catalog?.source_sha256||catalog.save!==save))throw new Error('请选择当前存档中已验证的模组轨道');
+    return {save, preset, map_conflicts:true, ...extra, ...(usesMods?{track_source_sha256:catalog.source_sha256}:{}), ...(discoveredSource?{discovery_source_sha256:discoveredSource}:{}),geojson:preset === 'custom' ? imported : null,
       bridge_variant:Number($('#at-bridge-variant').value||6),tunnel_variant:Number($('#at-tunnel-variant').value||6),structure_mode:$('#at-structure').value||'auto',
       obstacle_mode:$('#at-structure').value==='auto'?($('#at-obstacles')?.value||'off'):'off',
       player_obstacle_mode:($('#at-structure').value||'auto')==='auto'?($('#at-player-obstacles').value||'off'):'off',
@@ -271,11 +308,13 @@
   window.autotrackResult = async (result, context) => {
     if(result.operation==='catalog'){
       if(context?.catalogSave!==$('#save-select').value||context?.sourceRevision!==state.saveRevision)return;
+      const changed=catalog?.source_sha256!==result.source_sha256;
       catalog=result;catalog.save=$('#save-select').value;
+      const mods=showMaterials(changed);
       $('#at-stations').replaceChildren(...result.stations.map(s=>option(s.name,stationLabel(s))));
       $('#at-route-path').replaceChildren(...(result.routes.length?result.routes.map(r=>option(r.name,r.path)):[option('未发现路线文件','')]));
       if(!$('#at-map-path').value&&result.maps.length===1)$('#at-map-path').value=result.maps[0];
-      $('#at-catalog-state').textContent=`已读取 ${result.stations.length} 站 · ${result.routes.length} 份本地路线 · ${result.maps.length} 份游戏底图。${result.node_ready?'自动寻路运行时已找到。':'未找到 Node.js，自动寻路寻路组件缺失：完整包请重新完整解压；源码版需提供 Node.js 22+；GeoJSON 仍可用。'}`;
+      $('#at-catalog-state').textContent=`已读取 ${result.stations.length} 站 · ${mods} 种模组轨道 · ${result.routes.length} 份本地路线 · ${result.maps.length} 份游戏底图。${result.node_ready?'自动寻路运行时已找到。':'未找到 Node.js，自动寻路寻路组件缺失：完整包请重新完整解压；源码版需提供 Node.js 22+；GeoJSON 仍可用。'}`;
       $('#at-state').textContent='资料已就绪，请选择路线并预览';updateMode();return;
     }
     if(result.operation==='discover'){
@@ -319,6 +358,9 @@
     if(result.can_apply!==false&&Number.isFinite(result.bridge_m)&&Number.isFinite(result.tunnel_m)){
       $('#at-summary').textContent+=` · 高架约 ${(result.bridge_m/1000).toFixed(2)} 公里 · 隧道约 ${(result.tunnel_m/1000).toFixed(2)} 公里`;
     }
+    const used=new Set((result.multi_station?result.legs.map(x=>x.preview):[result])
+      .flatMap(part=>(part?.mod_tracks||[]).map(t=>t.title+' #'+t.variant)));
+    if(used.size)$('#at-summary').textContent+=' · 模组轨道 '+Array.from(used).join(' / ');
     $('#at-warnings').replaceChildren(...result.warnings.map(message=>{const li=document.createElement('li');li.textContent=message;return li;}));
     const reports=(result.multi_station?result.legs.filter(l=>l.status==='ok').map(l=>l.preview):[result]).map(p=>p.obstacle_avoidance).filter(Boolean);
     if(reports.length)$('#at-summary').textContent+=` · 水域候选 ${reports.reduce((s,r)=>s+r.water_segments,0)} 段 / 道路候选 ${reports.reduce((s,r)=>s+r.road_segments,0)} 段 · 升降 ${reports.reduce((s,r)=>s+r.changed_nodes,0)} 个节点（非游戏验收）`;
@@ -429,7 +471,8 @@
   syncAvoidance();
   let waiting;
   $('#save-select').addEventListener('change',()=>{
-    catalog=null;discoveredSource=null;viaValues=[];renderVia();
+    catalog=null;$('#at-track-search').value='';showMaterials(true);
+    discoveredSource=null;viaValues=[];renderVia();
     for(const id of ['#at-from','#at-to','#at-map-path'])$(id).value='';
     $('#at-stations').replaceChildren();$('#at-route-path').replaceChildren();
     $('#at-catalog-state').textContent='存档已切换，请重新读取。';

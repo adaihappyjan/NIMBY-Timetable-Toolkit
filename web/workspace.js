@@ -124,7 +124,7 @@
           <p>图标 · ${r.icons?`${r.icons.paired} / ${r.icons.count} 条通过配对`:'未确认'}　标签库 · ${r.tags?`${r.tags.count} 个 · ${r.tags.writable?'可新增':'只读'}`:'未确认'}</p>
           <p>时刻表 · ${t.error?'未读出':ok&&!t.issues.length?'可预览修改':'需逐项检查'}　轨道 · ${r.track.error?'未读出':ok?'可预览蓝图':'只读'}　写入前仍会校验所选对象。</p>
           <small>${t.error?esc(t.error):`堆积 ${t.stacked} · 共享 ${t.shared} · 异常 ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
-            ${r.track.error?esc(r.track.error):` · 蓝图节点 ${r.track.planned}${r.track.free_slots?` · 已保留轨道空槽 ${r.track.free_slots}`:''}`}</small>
+            ${r.track.error?esc(r.track.error):` · 蓝图节点 ${r.track.planned}${r.track.mod_types?` · ${r.track.mod_types} 种模组轨道`:''}${r.track.free_slots?` · 已保留轨道空槽 ${r.track.free_slots}`:''}`}</small>
           <p>${esc(v.note)}</p>`;
       }catch(e){if(version===checkRevision)panel.textContent=e.message;}
     },450);
@@ -152,7 +152,7 @@
   function renderCatalog(){
     eligibility();
     $('#ws-count').textContent=`已选 ${W.selected.size} / 100 个指令列表`;
-    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?'线路模板':!g.editable?'空列表只读':g.order_list_count>1?'独立运营表 · 全表共享车辆':'独立运营表'} · ${g.trains.length} 列车 · ${orderRows(g).length} 条指令</small><span>${esc(orderRows(g).map(describeOrder).join(' → '))}</span><details><summary>车辆与对象 ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||'没有分配车辆')}</p></details></div></label>`).join('')||'<p>没有匹配结果。试试线路名的一部分，或显示线路模板。</p>';
+    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?'线路模板':!g.editable?esc(g.readonly_reason||'空列表只读'):g.order_list_count>1?'独立运营表 · 全表共享车辆':'独立运营表'} · ${g.trains.length} 列车 · ${orderRows(g).length} 条指令</small><span>${esc(orderRows(g).map(describeOrder).join(' → '))}</span><details><summary>车辆与对象 ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||'没有分配车辆')}</p></details></div></label>`).join('')||'<p>没有匹配结果。试试线路名的一部分，或显示线路模板。</p>';
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
@@ -292,7 +292,7 @@
           const n=entries.filter(service).length, d=entries.filter(e=>depots.has(e.line_id)).length;
           const stacked=entries.length>g.entries.length;
           let reason='';
-          if(opt.periods&&(g.order_list_count>1||stacked||n!==1||!d||opt.periods.length>10-protectedGroups.size||entries.length+opt.periods.length-1>32))reason='不符合分时段条件';
+          if(opt.periods&&(g.order_list_count>1||stacked||n!==1||!d||opt.periods.length>10-protectedGroups.size||entries.length+opt.periods.length-1>128))reason='不符合分时段条件';
           else if(opt.days_mask===0)reason='请勾选至少一个运营日';
           else if(opt.days_mask&&stacked&&!opt.include_stacked)reason='未确认子指令';
           else if(!opt.periods&&opt.service_start!=null&&n!==1)reason='客运指令不唯一';

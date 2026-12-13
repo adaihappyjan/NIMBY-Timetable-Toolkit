@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 import toolkit_savereader as sr
 from toolkit_binary import uvarint
 
-# Maximum plausible stop time, in half-seconds (2h). Used to reject false hits.
+# Maximum plausible stop time, in half-seconds (1h). Used to reject false hits.
 MAX_STOP_TIME_HALF = 2 * 3600
 _ZERO8 = b"\x00" * 8
 
@@ -109,7 +109,7 @@ def extract_route_timing(raw: bytes, start: int, end: int, max_stops: int,
             i += 1
             continue
         val, nxt = r
-        if val == expected and nxt < end and raw[nxt] == 0x01:
+        if val == expected and nxt < end and raw[nxt] in (0, 1):
             p = nxt + 1
             spans = []
             ok = True
@@ -120,7 +120,7 @@ def extract_route_timing(raw: bytes, start: int, end: int, max_stops: int,
                     break
                 spans.append((rr[0], p, rr[1] - p))
                 p = rr[1]
-            if ok:
+            if ok and p <= end and (raw[nxt] == 1 or sr._manual_leg(raw, nxt, p, end)):
                 (leg2, leg_off, leg_len), (arr2, arr_off, arr_len), (dep2, dep_off, dep_len) = spans
                 if (arr2 % 2 == 0 and dep2 % 2 == 0 and 0 <= dep2 - arr2 <= 3600
                         and arr2 // 2 > prev_dep - 1 and dep2 < 10 ** 7):
@@ -151,11 +151,13 @@ def find_route_timings(raw: bytes) -> list[RouteTiming]:
     out: list[RouteTiming] = []
     for idx, (start, ident, name, name_end) in enumerate(recs):
         end = starts[idx + 1] if idx + 1 < len(starts) else len(raw)
+        if sr._operating_header(raw, name_end):
+            continue
         stops_ids = sr._collect_stops(raw, name_end, end)
         if len(stops_ids) < 2:
             continue
         rt = extract_route_timing(raw, name_end, end, len(stops_ids), hex(ident), name)
-        if rt and rt.stops:
+        if rt and len(rt.stops) == len(stops_ids) - 1:
             out.append(rt)
     return out
 
@@ -257,7 +259,7 @@ def _f32(raw: bytes, off: int) -> float | None:
 
 def _mode_is_manual(mode: bytes) -> bool:
     """True if the 8-byte mode region marks a manual per-stop override."""
-    return len(mode) == 8 and mode[0:3] == b"\x00\x00\x00" and abs((
+    return len(mode) == 8 and mode[7] == 2 and mode[0:3] == b"\x00\x00\x00" and abs((
         struct.unpack_from("<f", mode, 1)[0]) - 1.0) < 1e-6
 
 
@@ -273,7 +275,7 @@ def _find_stop_time_fields(raw: bytes, start: int, end: int) -> list[StopTimeFie
     while i < end - 17:
         mode = raw[i + 8:i + 16]
         manual = _mode_is_manual(mode)
-        if mode != _ZERO8 and not manual:
+        if mode not in (_ZERO8, bytes.fromhex('000000803f000000')) and not manual:
             i += 1
             continue
         distance = _f32(raw, i)
@@ -318,6 +320,44 @@ def _find_default_stop_time(raw: bytes, start: int, end: int) -> StopTimeField |
     return None
 
 
+def _indexed_default(raw, start, end):
+    """A reference (possibly null) follows two multipliers and precedes the default."""
+    candidates = []
+    signature = b'\xc0\xd1\x02'
+    pos = raw.find(signature, start, end)
+    while pos >= 0:
+        for width in (1, 2):
+            off = pos - width
+            val = sr._try_uv(raw, off, 2)
+            if (not val or val[1] != pos or not 0 < val[0] <= MAX_STOP_TIME_HALF
+                    or len(uvarint(val[0])) != width or pos+7 > end
+                    or raw[pos+3] not in (0, 2)
+                    or raw[pos+4:pos+7] not in (b'\xa0\xfa\x03', b'\x80\xc2\x03', b'\x9f\x99\x02')):
+                continue
+            ref = off - (1 if raw[off-1] == 0 else 8)
+            if ref - 10 < start:
+                continue
+            if ref != off-1 and (raw[off-1] != sr.TYPE_TRAIN or not sr._is_id(raw, ref, {sr.TYPE_TRAIN})):
+                continue
+            a, x, b, y = struct.unpack_from('<BfBf', raw, ref-10)
+            if a <= 1 and b <= 1 and 0 < x <= 100 and 0 < y <= 100:
+                candidates.append(StopTimeField(off, width, val[0], is_default=True))
+        pos = raw.find(signature, pos+1, end)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _indexed_dwell(raw, rows):
+    """Keep independent motion settings. Never turn a pass-through into a stop."""
+    fields = []
+    for _, _, p, (value, end) in rows:
+        if not 0 < value <= MAX_STOP_TIME_HALF or raw[p+8] != 0:
+            return []
+        distance, speed = struct.unpack_from('<ff', raw, p)
+        fields.append(StopTimeField(p+16, end-p-16, value, distance, speed,
+                                    p+8, is_manual=raw[p+15] == 2))
+    return fields
+
+
 def find_line_timings(raw: bytes) -> list[LineTiming]:
     """Every line record that exposes editable stop-time inputs."""
     recs = sr._find_name_records(raw, sr.TYPE_SCHEDULE)
@@ -331,24 +371,40 @@ def find_line_timings(raw: bytes) -> list[LineTiming]:
         if not code:
             continue
         color, stop_start = sr._route_color(raw, code[1])
-        if not color or not raw.startswith(b'\x01\x00\x01', stop_start):
+        if (not color or sr._operating_header(raw, name_end)
+                or bytes(raw[stop_start:stop_start+3]) not in sr.ROUTE_FLAGS):
             continue
         station_ids = sr._collect_stops(raw, stop_start, end)
         if len(station_ids) < 2:
             continue
-        stops = _find_stop_time_fields(raw, name_end, end)
+        indexed = sr._indexed_stop_fields(raw, stop_start, end, len(station_ids))
+        if indexed:
+            if 0 in station_ids:
+                continue
+            stops = _indexed_dwell(raw, indexed)
+            default = _indexed_default(raw, indexed[-1][3][1], end)
+            if default and any(not s.is_manual and s.half != default.half for s in stops):
+                continue
+        else:
+            stops = _find_stop_time_fields(raw, name_end, end)
+            default = _find_default_stop_time(raw, name_end, end)
         if len(stops) != len(station_ids):
             continue
         out.append(LineTiming(id=hex(ident), name=name, start=start, end=end,
-                              stops=stops, default=_find_default_stop_time(raw, name_end, end)))
+                              stops=stops, default=default))
     return out
 
 
-def get_line_timing(raw: bytes, key: str) -> LineTiming | None:
-    for lt in find_line_timings(raw):
-        if lt.id == key or lt.name == key:
-            return lt
-    return None
+def get_line_timing(raw: bytes, key: str, *, lines=None) -> LineTiming | None:
+    if lines is None:
+        lines = find_line_timings(raw)
+    direct = next((lt for lt in lines if lt.id == key), None)
+    if direct:
+        return direct
+    matches = [lt for lt in lines if lt.name == key]
+    if len(matches) > 1 or (matches and sum(t.name == key for t in sr.read_line_timetables(raw)) > 1):
+        raise ValueError('线路重名，请使用对象 ID')
+    return matches[0] if matches else None
 
 
 def stop_time_roundtrip_identity(raw: bytes, key: str | LineTiming) -> bool:
@@ -426,11 +482,15 @@ def set_stop_times(raw: bytes, key: str | LineTiming,
         if field_.mode_off is None:
             continue
         if sec is None:
-            edits.append((field_.mode_off, 8, INHERIT_MODE))
+            edits.append((field_.mode_off + 7, 1, INHERIT_MODE[-1:]))
             if default_half is not None:
                 edits.append((field_.off, field_.length, uvarint(default_half)))
         else:
-            edits.append((field_.mode_off, 8, MANUAL_MODE))
+            # Set the default scale only when no motion settings are present.
+            if raw[field_.mode_off:field_.mode_off+8] == INHERIT_MODE:
+                edits.append((field_.mode_off, 8, MANUAL_MODE))
+            else:
+                edits.append((field_.mode_off + 7, 1, MANUAL_MODE[-1:]))
             edits.append((field_.off, field_.length, uvarint(_half(sec))))
         written += 1
     if lt.default is not None and default_half is not None:

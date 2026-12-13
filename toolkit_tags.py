@@ -57,8 +57,8 @@ def validate(paths):
     for path in paths:
         check(isinstance(path, list) and 1 <= len(path) <= MAX_DEPTH, BAD_PATH)
         for name in path:
-            check(isinstance(name, str) and name and name == name.strip()
-                  and all(ch.isprintable() for ch in name) and len(name.encode('utf-8')) <= 40, BAD_PATH)
+            check(isinstance(name, str) and name.strip() and name.lstrip("\t") == name.strip()
+                  and all(ch.isprintable() for ch in name.strip()) and len(name.encode('utf-8')) <= 40, BAD_PATH)
 
 
 def merge(raw, table, last, rows, paths, *, model=230):

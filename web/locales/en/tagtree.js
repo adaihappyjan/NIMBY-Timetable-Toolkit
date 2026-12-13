@@ -71,7 +71,7 @@
       if (current !== fileRead) return;
       if (json?.format !== format || !Array.isArray(json.paths) || !json.paths.length ||
           json.paths.length > 4096 || !json.paths.every(path => Array.isArray(path) && path.length &&
-          path.length <= 16 && path.every(s => typeof s === 'string' && s.trim() && s === s.trim()))) throw Error();
+          path.length <= 16 && path.every(s => typeof s === 'string' && s.trim() && s.replace(/^\t+/, '') === s.trim()))) throw Error();
       invalidate();
       imported = json.paths;
       el('filename').textContent = file.name + ' · ' + imported.length;

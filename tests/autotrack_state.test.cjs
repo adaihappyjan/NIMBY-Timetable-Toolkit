@@ -230,3 +230,34 @@ test('map points become ordered routing inputs, never a straight imported track'
   await h.$('#at-preview').click();
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].payload.via)),[{coord:[30.01,20]}]);
 });
+
+test('mod track choices survive filtering, sync across structures and reset on a new catalog',async()=>{
+  const h=harness(), ctx={catalogSave:'source.nimbyrails5'};
+  const catalog={operation:'catalog',source_sha256:'ok',stations:[],maps:[],routes:[],track_types:[
+    {variant:260,title:'Rapid',key:'rapid_mod',available:true,speeds:[110,220,330],nodes:9},
+    {variant:262,title:'Disabled',key:'old',available:false,speeds:[10,20,30],nodes:7}]};
+  await h.context.window.autotrackResult(catalog,ctx);
+  const ground=h.$('#at-variant'),bridge=h.$('#at-bridge-variant'),search=h.$('#at-track-search');
+  assert.equal(ground.children.at(-1).children.length,1);
+  assert.match(bridge.children.at(-1).children[0].textContent,/330 km\/h/);
+  ground.value='260';search.value='no matches';search.events.input();
+  assert.equal(ground.children.at(-1).children[0].value,'260');
+  await h.$('#at-track-sync').click();
+  assert.equal(bridge.value,'260');
+  await h.$('#at-preview').click();
+  assert.equal(h.calls[0].payload.track_source_sha256,'ok');
+  assert.equal(h.calls[0].payload.tunnel_variant,260);
+  await h.context.window.autotrackResult({...catalog,source_sha256:'changed'},ctx);
+  assert.equal(ground.value,'6');assert.equal(bridge.value,'6');
+});
+
+test('large real network map batches segments without phantom connections',()=>{
+  const app=fs.readFileSync(path.join(__dirname,'../web/app.js'),'utf8');
+  const draw=app.slice(app.indexOf('function realnetDrawTracks()'),app.indexOf('function onTrackGeometry('));
+  const batches=[],segments=Array.from({length:1025},(_,i)=>[121,31,121+i/10000,32]);
+  const L={canvas:()=>({}),layerGroup:()=>({addTo:()=>({clearLayers(){}})}),
+    polyline:paths=>({addTo(){batches.push(paths);}})};
+  vm.runInNewContext(draw+'realnetDrawTracks();',{L,REALNET:{ready:true,map:{}},state:{trackSegments:segments},$:()=>({checked:true})});
+  assert.deepEqual(batches.map(b=>b.length),[1024,1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(batches[0][1])),[[31,121],[32,121.0001]]);
+});

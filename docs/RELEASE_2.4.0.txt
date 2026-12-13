@@ -1,0 +1,33 @@
+NIMBY Timetable Toolkit v2.4.0
+模组轨道与大型存档兼容
+
+打开「自动铺轨」，读取存档后展开「高级设置」。地面、桥梁和隧道可以分别选轨道，也可以点「桥隧沿用地面轨道」。输入名称、资源键、速度或编号筛选。列表优先显示存档内已经使用的轨道，编号只对当前存档有效。
+
+轨道与地图
+• 读取多字节轨道编号、自定义纹理和三类结构的速度。保留可解析的旧轨道，停用或缺少资源声明的模组不能用于新建。
+• 支持最多 200 万个轨道槽位，保留删除后的空槽。校验节点、连接、原有轨道和其余存档内容。选择另一存档或存档内容发生变化后重新读取。
+• 大型地图分批绘制独立线段，减少图层数量。
+
+车站、线路与排班
+• 按车站对象表验证坐标、名称和站台轨道，识别不同长度的记录头与多行名称。
+• 支持更多线路标记、车辆段车站图标、前导制表符标签、自定义客流曲线及资源来源列表。
+• 支持较长的时刻表。完整编排器每份计划最多 128 条记录，每条指令最多 32 条堆积子项。失效线路引用会显示具体对象并禁止改写相关时刻表。
+• 逐站时刻按序号核对，识别零距离折返与长停站。切换停站设置时保留其他运行参数，途经点及停站输入无法确认时限制写入。
+• 同名提示不扣分。仅在循环完整且列车归属明确时估算班距。
+
+兼容范围
+自动铺轨支持 1.19.10 和 1.20.4（模型 246）。线路换图标需 1.20.4，并在游戏里启用相应图标包。只写新副本。新建双轨间距固定 5 米。请保留原档，在游戏中核对模组、轨距、车辆兼容性、坡度及净空，手动接轨、设置信号并试车。
+
+Mod tracks and large saves
+
+Open Auto Track, read the save and expand Advanced. Choose tracks separately for ground, bridges and tunnels or copy the ground selection to both structures. Search by name, asset key, speed or ID. Tracks already used in the save appear first. IDs are local to each save.
+
+• Reads multi-byte track IDs, custom textures and structure speeds. Retains recognized legacy track data and excludes disabled or undeclared materials from new construction.
+• Supports up to two million track slots, preserves deleted slots and checks connections and unchanged data. Reload track types when the source changes.
+• Batches map segments and validates variable-length station headers, multiline names and platform references.
+• Recognizes additional line and depot records, indented tags and custom demand curves.
+• Supports plans with up to 128 total orders and up to 32 stacked children per order. Schedules with missing line references remain read-only.
+• Reads indexed stop times, including turnbacks and long stops. Preserves separate movement settings during dwell edits and blocks unverified waypoints.
+• Duplicate names no longer lower the health score. Headway estimates require a complete cycle and unambiguous train assignments.
+
+Auto Track supports 1.19.10 and 1.20.4 (model 246). Changing line icons requires 1.20.4 and an enabled icon pack. Keep your original save. New double tracks use 5 m spacing. Load the copy in game to check gauges, rolling stock, gradients and clearances, then connect rails, add signals and test service.

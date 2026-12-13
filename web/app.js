@@ -1,4 +1,4 @@
-const APP_BUILD = '2.3.0';
+const APP_BUILD = '2.4.0';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -1174,18 +1174,27 @@ function realnetDrawSignals() {
 }
 function realnetDrawTracks() {
   if (!REALNET.ready || !REALNET.map) return;
-  // Canvas renderer keeps a complete, developed save's ~20k edges smooth.
+  // Batch independent two-point paths, never join the end of one rail to the next.
   if (!REALNET.trackRenderer) REALNET.trackRenderer = L.canvas({ padding: 0.5 });
   if (!REALNET.trackLayer) REALNET.trackLayer = L.layerGroup().addTo(REALNET.map);
   REALNET.trackLayer.clearLayers();
   const show = $('#realnet-show-tracks')?.checked;
   const segs = state.trackSegments;
   if (!show || !segs || !segs.length) return;
-  segs.forEach(s => {
-    L.polyline([[s[1], s[0]], [s[3], s[2]]], {
-      color: '#6b7a83', weight: 1.4, opacity: 0.7, renderer: REALNET.trackRenderer, interactive: false,
-    }).addTo(REALNET.trackLayer);
-  });
+  const buckets=new Map();
+  for(const s of segs){
+    const key=Math.floor(s[0]*10)+','+Math.floor(s[1]*10);
+    if(!buckets.has(key))buckets.set(key,[]);
+    buckets.get(key).push(s);
+  }
+  for(const bucket of buckets.values()){
+    for(let i=0;i<bucket.length;i+=1024){
+      const paths=bucket.slice(i,i+1024).map(s=>[[s[1],s[0]],[s[3],s[2]]]);
+      L.polyline(paths, {
+        color: '#6b7a83', weight: 1.4, opacity: 0.7, renderer: REALNET.trackRenderer, interactive: false,
+      }).addTo(REALNET.trackLayer);
+    }
+  }
 }
 function onTrackGeometry(result) {
   state.trackSegments = result.segments || [];
@@ -1197,6 +1206,7 @@ function onTrackGeometry(result) {
   const el = $('#realnet-read-count');
   if (el) {
     el.textContent = `真实轨道：${result.node_count} 节点 · ${result.segment_count} 段 · ${result.total_length_km} km`
+      + ' · '+Object.keys(result.variant_counts||{}).length+' 种轨道'
       + (levels ? ` · 层级 ${levels}` : '')
       + (result.long_segment_count ? ` · 长连接 ${result.long_segment_count}` : '');
   }
@@ -1309,7 +1319,7 @@ function renderSaveOverview(r) {
   $('#overview-meta').innerHTML = `<span>存档：<strong>${escapeHtml(r.save_name || '')}</strong></span> · <span>${formatBytes(r.file_size || 0)}</span>${ver ? ` · <span>格式标记 ${escapeHtml(ver)}</span>` : ''}${when ? ` · <span>修改于 ${escapeHtml(when)}</span>` : ''}`;
   const routes = r.routes || [], containers = r.containers || [];
   const swatch = col => `<i class="ov-swatch" style="background:${lineColor(col)}"></i>`;
-  const tbadge = x => x.train_count ? `<span>${x.train_count} 车</span>` : '';
+  const tbadge = x => (x.service_train_count||x.train_count) ? '<span>'+(x.service_train_count||x.train_count)+' 车</span>' : '';
   const cbadge = x => x.cycle_seconds ? `<span title="线路模板时长（以站序为准，不一定是完整往返）">${durText(x.cycle_seconds)}</span>` : '';
   const sbadge = x => x.is_service ? `<span class="ov-svc" title="经 route↔service 链接判定为运营时刻表，服务 ${x.served_lines} 条线路">运营·${x.served_lines}线</span>` : '';
   $('#overview-routes').innerHTML = routes.length ? routes.map(x => `<div class="ov-row">${swatch(x.color)}<strong>${escapeHtml(x.name)}</strong>${sbadge(x)}${tbadge(x)}${cbadge(x)}<span>${x.stop_count} 站</span></div>`).join('') : '<div class="placeholder">无</div>';
@@ -2441,10 +2451,11 @@ function clearTheory(){
 function ttdPopulateLines(routes){
   clearTheory();
   TTD.routes = (routes||[]).filter(r=>r.stops && r.stops.length>=2);
-  const write=$('#ttd-w-write'); if(write) write.disabled=!TTD.routes.length;
+  const names=new Map();
+  for(const route of TTD.routes)names.set(route.name,(names.get(route.name)||0)+1);
   const sel = $('#ttd-line'); if(!sel) return;
   if(!TTD.routes.length){ sel.innerHTML='<option value="">无带计时线路</option>'; }
-  else sel.innerHTML = TTD.routes.map((r,i)=>`<option value="${i}">${escapeHtml(r.name)} · ${r.stop_count}站 · ${durText(r.cycle_seconds)}</option>`).join('');
+  else sel.innerHTML = TTD.routes.map((r,i)=>`<option value="${i}">${escapeHtml(r.name)}${names.get(r.name)>1?' · '+escapeHtml(r.id):''} · ${r.stop_count}站 · ${durText(r.cycle_seconds)}</option>`).join('');
   const wsel = $('#ttd-w-line');
   if(wsel){
     wsel.innerHTML = TTD.routes.length
@@ -2461,7 +2472,10 @@ function ttdSyncWriteLine(){
   const i = src ? src.value : '';
   if(i!=='' && dst.querySelector(`option[value="${i}"]`)) dst.value=i;
   const r=ttdWriteRoute();
-  const nm=$('#ttd-w-linename'); if(nm) nm.textContent = r ? `${r.name} · ${r.stop_count}站` : '（先直读线路）';
+  const write=$('#ttd-w-write'); if(write)write.disabled=!r||r.dwell_editable===false;
+  const nm=$('#ttd-w-linename');
+  if(nm) nm.textContent = r ? `${r.name} · ${r.id} · ${r.stop_count}站`+
+    (r.dwell_editable===false?' · 途经点或停站字段未通过写入校验，仅供查看':'') : '（先直读线路）';
   ttdWriteRenderStops();
   ttdWriteRefreshOutput();
 }
@@ -2486,9 +2500,9 @@ function ttdWriteRenderStops(){
   if(!stops.length){ list.innerHTML='<div class="placeholder">请先选择线路。</div>'; return; }
   list.innerHTML = stops.map((s,i)=>{
     const name = escapeHtml(s.station || s.station_id || ('站 '+(i+1)));
-    const cur = Math.round((s.dwell!=null? s.dwell : (s.departure-s.arrival))||0);
+    const cur = r.default_seconds ?? s.input_seconds ?? s.dwell ?? (s.departure-s.arrival);
     return `<div class="ttd-w-stoprow"><span class="idx">${i+1}</span><span class="nm" title="${name}">${name}</span>`
-      +`<input type="number" min="1" max="600" step="1" data-i="${i}" placeholder="继承(${cur}s)" aria-label="${name} 停站秒数"></div>`;
+      +`<input type="number" min="1" max="3600" step="0.5" data-i="${i}" placeholder="继承(${cur}s)" aria-label="${name} 停站秒数"></div>`;
   }).join('');
 }
 function ttdWriteCollectList(){
@@ -2541,7 +2555,7 @@ function ttdBackfill(){
   } else {
     if(mode) mode.value='perstop';
     ttdWriteRenderStops();
-    document.querySelectorAll('#ttd-w-stoplist input[data-i]').forEach((inp,i)=>{ const s=r.stops[i]; inp.value=Math.round((s?.dwell!=null?s.dwell:(s.departure-s.arrival))||0); });
+    document.querySelectorAll('#ttd-w-stoplist input[data-i]').forEach((inp,i)=>{ const s=r.stops[i]; inp.value=s.input_seconds??Math.round(s.dwell??(s.departure-s.arrival)); });
     toast('已按线路模板逐站回填到写入表，可微调后写入。');
   }
   ttdWriteRefreshOutput();
@@ -2550,6 +2564,7 @@ function ttdBackfill(){
 function ttdCompute(){
   clearTheory();
   const r=ttdCurrentRoute(); if(!r) return toast('请先选择线路',true);
+  if(r.cycle_seconds===0)return toast('未读到完整的循环时间，无法试算',true);
   const first=ttdTime($('#ttd-first').value); let last=ttdTime($('#ttd-last').value);
   if(first==null||last==null) return toast('请检查首/末班时间格式（HH:MM，末班可用 24:30 表示次日）',true);
   if(last<=first) last+=86400;
@@ -2675,7 +2690,7 @@ $('#ttd-w-perstop')?.addEventListener('click',(e)=>{
   const r=ttdWriteRoute(); const stops=ttdWriteStops(r);
   document.querySelectorAll('#ttd-w-stoplist input[data-i]').forEach((inp,i)=>{
     if(btn.dataset.fill==='clear') inp.value='';
-    else { const s=stops[i]; inp.value=Math.round((s?.dwell!=null? s.dwell : (s.departure-s.arrival))||0); }
+    else { const s=stops[i]; inp.value=s.input_seconds??Math.round(s.dwell??(s.departure-s.arrival)); }
   });
 });
 function onTimetableWriteDone(res){
@@ -2703,6 +2718,7 @@ async function ttdWrite(){
   const r=ttdWriteRoute(); if(!r) return toast('请先“直读线路”并选择线路',true);
   ttdWriteRefreshOutput();
   const output=$('#ttd-w-output')?.value; if(!output) return toast('无法生成输出文件名',true);
+  if(r.dwell_editable===false)return toast('途经点或停站字段未通过写入校验，仅供查看',true);
   const source=state.lineTimetable;
   if(source?.save!==save || !source.fingerprint || source.fingerprint!==state.sourceFingerprint)
     return toast('请重新读取当前存档后再写入',true);
@@ -2711,7 +2727,7 @@ async function ttdWrite(){
     const list=ttdWriteCollectList();
     if(!list.length) return toast('该线路没有可设置的停站',true);
     if(list.every(v=>v===null)) return toast('请至少给一个停站填入秒数（其余留空＝继承）',true);
-    for(const v of list){ if(v!==null && !(v>=1 && v<=600)) return toast('逐站停站时间需在 1–600 秒之间',true); }
+    for(const v of list){ if(v!==null && !(v>=1 && v<=3600)) return toast('逐站停站时间需在 1–3600 秒之间',true); }
     payload.dwell_list=list.map(v=>v===null?'':v);
   } else {
     const stop=+$('#ttd-w-stop')?.value;
@@ -2836,7 +2852,7 @@ function opruleRenderRecord(entry,path,{stacked=false}={}){
     +`<label class="oprule-field">时间<input type="text" data-time value="${opruleFormatTime(entry.time_seconds)}" placeholder="HH:MM[:SS.5]"></label>`
     +`<div class="oprule-dayblock"><span class="oprule-days">${checks}</span><span class="oprule-day-presets"><button type="button" data-row-days="127">每天</button><button type="button" data-row-days="31">工作日</button><button type="button" data-row-days="96">周末</button></span></div>`
     +`<label class="oprule-field">偏移组<select data-offset-group>${groups}</select></label>`
-    +`<div class="oprule-field oprule-repeat">重复<div class="oprule-repeat-controls"><label><input type="checkbox" data-repeat-max ${entry.repeat_is_max?'checked':''}>∞</label><input type="number" min="1" max="100" step="1" data-repeat-count value="${entry.repeat_count||1}" ${entry.repeat_is_max?'disabled':''}></div></div>`
+    +`<div class="oprule-field oprule-repeat">重复<div class="oprule-repeat-controls"><label><input type="checkbox" data-repeat-max ${entry.repeat_is_max?'checked':''}>∞</label><input type="number" min="1" max="10000" step="1" data-repeat-count value="${entry.repeat_count||1}" ${entry.repeat_is_max?'disabled':''}></div></div>`
     +`<label class="oprule-continue"><input type="checkbox" data-continue ${entry.continue_into_next?'checked':''}>继续下一指令</label>`
     +`<div class="oprule-routing">`
     +`<label class="oprule-field">校时方式<select data-timing-event><option value="0" ${timing===0?'selected':''}>准确到达</option><option value="2" ${timing===2?'selected':''}>准确发车</option><option value="4" ${timing===4?'selected':''}>不迟于此时到达</option></select></label>`
@@ -2952,9 +2968,9 @@ function opruleRenderDerived(){ opruleRenderSummary(); window.renderOrderDiff?.(
 function showOrderCapacity(){
   const hint=$('#oprule-capacity');if(!hint||!OPR.draft)return;
   const start=opruleParseTime($('#oprule-smart-start').value),end=opruleParseTime($('#oprule-smart-end').value);
-  const gap=Number($('#oprule-smart-headway').value)*60,left=32-OPR.draft.entries.length;
+  const gap=Number($('#oprule-smart-headway').value)*60,left=128-OPR.draft.entries.length;
   const n=start==null||end==null||end<start||gap<30||gap>86400?0:Math.floor((end-start)/gap)+1;
-  hint.textContent=n?`将追加 ${n} 条 · 剩余 ${left} / 32`+(n>left?' · 超出上限，可用分时段预设':''):'请检查起止时间和间隔';
+  hint.textContent=n?`将追加 ${n} 条 · 剩余 ${left} / 128`+(n>left?' · 超出上限，可用分时段预设':''):'请检查起止时间和间隔';
   $('#oprule-smart-generate').disabled=!n||n>left;
 }
 function opruleRenderAll(){
@@ -3017,7 +3033,7 @@ function opruleNewRecord(source,timeSeconds){
 }
 function opruleInsertAfter(path){
   opruleSyncEntries(); const index=+String(path).split(':')[0], source=OPR.draft?.entries[index]; if(!source)return;
-  if(OPR.draft.entries.length>=32)return toast('顶层指令已达到安全上限 32 条',true);
+  if(OPR.draft.entries.length>=128)return toast('顶层指令已达到安全上限 128 条',true);
   const next=OPR.draft.entries[index+1], current=Number(source.time_seconds||0);
   const suggested=next?.time_seconds>current+1?(current+next.time_seconds)/2:current+1800;
   OPR.draft.entries.splice(index+1,0,opruleNewRecord(source,Math.round(suggested*2)/2));
@@ -3055,7 +3071,7 @@ function opruleGenerateSmart(){
   if(!lineId||start==null||end==null||end<start)return toast('请检查智能生成的线路和起止时间',true);
   if(!(headway>=30&&headway<=86400))return toast('发车间隔需在 0.5–1440 分钟之间',true);
   const count=Math.floor((end-start)/headway)+1;
-  if(count<1||OPR.draft.entries.length+count>32)return toast(`本次将生成 ${count} 条，顶层总数会超过安全上限 32`,true);
+  if(count<1||OPR.draft.entries.length+count>128)return toast(`本次将生成 ${count} 条，顶层总数会超过安全上限 128`,true);
   const seed=OPR.draft.entries.find(entry=>entry.line_id===lineId)||OPR.draft.entries[0];
   for(let i=0;i<count;i++){
     const record=opruleNewRecord({...seed,line_id:lineId,days_mask:days,offset_group_index:offset,timing_event:2},start+i*headway);
@@ -3089,7 +3105,7 @@ function opruleDiff(){
   const entries=opruleSyncEntries(), all=entries.flatMap(entry=>[entry,...entry.stacked_entries]);
   if(all.some(e=>e.time_seconds==null)) throw new Error('时间格式应为 HH:MM、HH:MM:SS 或 HH:MM:SS.5');
   if(all.some(e=>!e.days_mask)) throw new Error('每条指令至少选择一天');
-  if(all.some(e=>!e.repeat_is_max&&!(e.repeat_count>=1&&e.repeat_count<=100))) throw new Error('重复次数需在 1–100 之间，或选择 ∞');
+  if(all.some(e=>!e.repeat_is_max&&!(e.repeat_count>=1&&e.repeat_count<=10000))) throw new Error('重复次数需在 1–10000 之间，或选择 ∞');
   if(all.some(e=>![0,2,4].includes(e.timing_event)))throw new Error('存在无效的 Timing 事件');
   if(all.some(e=>!OPR.lines.some(line=>line.id===e.line_id)))throw new Error('存在不属于当前存档的 Line ID');
   const distributions=OPR.draft.offset_distributions.map(opruleDistributionEditable);
@@ -3142,7 +3158,7 @@ async function opruleImportPlan(file){
     if(plan.offset_distributions.length!==10) throw new Error('方案必须包含 10 个偏移组');
     const candidate=opruleClone(OPR.draft);
     if(plan.entries.some(e=>[e,...(e.stacked_entries||[])].some(x=>
-      (x.repeat_count!=null&&(!Number.isInteger(x.repeat_count)||x.repeat_count<1||x.repeat_count>100))||
+      (x.repeat_count!=null&&(!Number.isInteger(x.repeat_count)||x.repeat_count<1||x.repeat_count>10000))||
       ['continue_into_next','repeat_is_max'].some(k=>k in x&&typeof x[k]!=='boolean'))))
       throw new Error('方案中的指令参数无效');
     if(plan.selection_key&&plan.selection_key!==OPR.selected)throw new Error('方案与当前指令列表不匹配');
@@ -3152,7 +3168,7 @@ async function opruleImportPlan(file){
     }else{
       const persisted=new Set(OPR.original.entries.flatMap(entry=>[entry,...(entry.stacked_entries||[])]).map(entry=>entry.order_id).filter(id=>id!=null));
       const imported=plan.entries.flatMap(entry=>[entry,...(entry.stacked_entries||[])]);
-      if(plan.entries.length<1||plan.entries.length>32||imported.length>128)throw new Error('方案超过 32 条顶层 / 128 条总记录的安全上限');
+      if(plan.entries.length<1||plan.entries.length>128||imported.length>128)throw new Error('方案超过 128 条顶层 / 128 条总记录的安全上限');
       const ids=new Set(imported.map(entry=>entry.order_id).filter(id=>id!=null));
       if([...persisted].some(id=>!ids.has(id))||[...ids].some(id=>!persisted.has(id)))throw new Error('方案必须完整保留当前存档中已有的 Order ID');
       if(imported.some(entry=>!OPR.lines.some(line=>line.id===entry.line_id)))throw new Error('方案引用了当前存档不存在的 Line ID');
@@ -3173,7 +3189,7 @@ async function opruleImportPlan(file){
         if(!line||!finite(row.time_seconds,172800)||!Number.isInteger(row.days_mask)||row.days_mask<1||row.days_mask>127||
            !Number.isInteger(row.offset_group_index)||row.offset_group_index<0||row.offset_group_index>9||
            ![0,2,4].includes(row.timing_event)||row.timing_loop_bias!==(old?.timing_loop_bias??0)||
-           (!row.repeat_is_max&&(!Number.isInteger(row.repeat_count)||row.repeat_count<1||row.repeat_count>100))||
+           (!row.repeat_is_max&&(!Number.isInteger(row.repeat_count)||row.repeat_count<1||row.repeat_count>10000))||
            (row!==entry&&row.stacked_entries?.length))throw new Error('方案中的指令参数无效');
         for(const field of ['enter_selector','exit_selector','timing_selector']){
           if(row[field]!==1&&!line.selectors?.some(s=>s.selector===row[field])&&

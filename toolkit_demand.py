@@ -21,8 +21,10 @@ def _curve(r, modern):
     key = r.num()
     check(key == r.num())
     linked = r.num(1)
-    check(r.num(1) == linked)
-    if linked:
+    # A customized local copy can still retain its source resource key.
+    has_resource = r.num(1)
+    check(has_resource or not linked)
+    if has_resource:
         check(r.num() == 4 and r.text())
     name = r.text()
     check(name)
@@ -68,9 +70,11 @@ def locate(raw, modern):
                 rows = [_curve(r, modern) for _ in range(count)]
                 check(len({row['id'] for row in rows}) == count)
                 # Adjacent settings signature observed in both supported models.
-                end = r.pos + (3 if modern else 2)
-                check(raw[r.pos:end] in (bytes(end-r.pos), b'\x02'+bytes(end-r.pos-1))
-                      and raw[end:end+8] == struct.pack('<d', 1.25))
+                check(r.num() in (0, 2))
+                if modern:
+                    for _ in range(r.num(4096)):
+                        check(r.text() and r.num() == 1 and r.num() == r.num() == 0)
+                check(r.num() == 0 and raw[r.pos:r.pos+8] == struct.pack('<d', 1.25))
                 tables.append(rows)
             except (ValueError, struct.error):
                 continue

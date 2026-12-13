@@ -124,7 +124,7 @@
           <p>Icons · ${r.icons?`${r.icons.paired} / ${r.icons.count} paired`:"Unconfirmed"}　Tag library · ${r.tags?`${r.tags.count} items · ${r.tags.writable?"Can add":"Read-only"}`:"Unconfirmed"}</p>
           <p>Timetable · ${t.error?"Unavailable":ok&&!t.issues.length?"Changes can be previewed":"Check individually"}　Tracks · ${r.track.error?"Unavailable":ok?"Blueprint preview available":"Read-only"}　Selected objects are checked again before writing.</p>
           <small>${t.error?esc(t.error):`Stacking ${t.stacked} · Shared ${t.shared} · Issue ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
-            ${r.track.error?esc(r.track.error):` · Blueprint nodes ${r.track.planned}${r.track.free_slots?` · Preserved empty track slots ${r.track.free_slots}`:''}`}</small>
+            ${r.track.error?esc(r.track.error):` · Blueprint nodes ${r.track.planned}${r.track.mod_types?` · ${r.track.mod_types} mod track types`:''}${r.track.free_slots?` · Preserved empty track slots ${r.track.free_slots}`:''}`}</small>
           <p>${esc(v.note)}</p>`;
       }catch(e){if(version===checkRevision)panel.textContent=e.message;}
     },450);
@@ -152,7 +152,7 @@
   function renderCatalog(){
     eligibility();
     $('#ws-count').textContent=`Selected ${W.selected.size} / 100 order lists`;
-    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?"Line templates":!g.editable?"Empty list (read only)":g.order_list_count>1?"Timetable · Shared fleet":"Independent operating timetable"} · ${g.trains.length} Trains · ${orderRows(g).length} orders</small><span>${esc(orderRows(g).map(describeOrder).join(' → '))}</span><details><summary>Trains & objects ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||"No trains assigned")}</p></details></div></label>`).join('')||"<p>No matches. Try part of a line name or enable line templates.</p>";
+    $('#ws-catalog').innerHTML=filtered().map(g=>`<label class="ws-card"><input type="checkbox" data-ws-group="${esc(opruleKey(g))}" ${W.selected.has(opruleKey(g))?'checked':''} ${g.kind==='template'||!g.editable?'disabled':''}><div><strong>${esc(g.schedule_name+(g.order_list_count>1?' · '+g.group_name+' #'+g.order_list_id_raw:''))}</strong><small>${g.kind==='template'?"Line templates":!g.editable?esc(g.readonly_reason||"Empty list (read only)"):g.order_list_count>1?"Timetable · Shared fleet":"Independent operating timetable"} · ${g.trains.length} Trains · ${orderRows(g).length} orders</small><span>${esc(orderRows(g).map(describeOrder).join(' → '))}</span><details><summary>Trains & objects ID</summary>${esc(g.schedule_id)}<p>${esc(g.trains.map(t=>t.name).join('、')||"No trains assigned")}</p></details></div></label>`).join('')||"<p>No matches. Try part of a line name or enable line templates.</p>";
   }
   let projectTimer;
   function saveProject(){clearTimeout(projectTimer); const key=W.catalog?.save;if(!key)return;projectTimer=setTimeout(()=>{
@@ -292,7 +292,7 @@
           const n=entries.filter(service).length, d=entries.filter(e=>depots.has(e.line_id)).length;
           const stacked=entries.length>g.entries.length;
           let reason='';
-          if(opt.periods&&(g.order_list_count>1||stacked||n!==1||!d||opt.periods.length>10-protectedGroups.size||entries.length+opt.periods.length-1>32))reason="Not eligible for time bands";
+          if(opt.periods&&(g.order_list_count>1||stacked||n!==1||!d||opt.periods.length>10-protectedGroups.size||entries.length+opt.periods.length-1>128))reason="Not eligible for time bands";
           else if(opt.days_mask===0)reason="Select at least one operating day";
           else if(opt.days_mask&&stacked&&!opt.include_stacked)reason="Child orders not confirmed";
           else if(!opt.periods&&opt.service_start!=null&&n!==1)reason="Multiple passenger orders";

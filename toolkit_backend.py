@@ -1369,9 +1369,13 @@ def command_save_overview(args: argparse.Namespace) -> dict:
     routes = [s for s in schedules if s.stop_count >= 2]
     containers = [s for s in schedules if s.stop_count < 2]
     named_stations = sum(1 for s in stations if not s.name.startswith("车站 "))
-    from toolkit_scheduleconfig import read_shift_counts
+    from toolkit_scheduleconfig import read_shift_counts, read_operating_groups
+    groups = read_operating_groups(raw)
+    service_trains = _service_trains(routes, groups, assignments)
+    template_ids = {g.schedule_id for g in groups if g.owner_line_id}
+    issues = {g.schedule_id: g.readonly_reason for g in groups if g.readonly_reason}
     shift_counts = {a.schedule_id: len(a.shift_ids) for a in assignments}
-    shift_counts.update(read_shift_counts(raw))
+    shift_counts.update(read_shift_counts(raw, groups))
     total_shifts = sum(shift_counts.values())
     assigned_train_ids = {t for a in assignments for t in a.train_ids}
 
@@ -1383,10 +1387,13 @@ def command_save_overview(args: argparse.Namespace) -> dict:
             "shift_count": shift_counts.get(s.id, 0),
             "served_lines": len(a.line_ids) if a else 0,
             "is_service": bool(a and a.line_ids),
+            "is_template": s.id in template_ids,
+            "readonly_reason": issues.get(s.id, ""),
         }
         if with_stops:
             row["stop_count"] = s.stop_count
             row["cycle_seconds"] = cycle_by_id.get(s.id, 0)
+            row["service_train_count"] = len(service_trains[s.id])
         return row
 
     route_rows = sorted(
@@ -1456,16 +1463,16 @@ def _overview_health(
     """
     findings: list[dict] = []
 
-    names = [r["name"] for r in route_rows + container_rows]
-    seen: dict[str, int] = {}
-    for nm in names:
-        seen[nm] = seen.get(nm, 0) + 1
-    for nm, cnt in seen.items():
+    # A template and its operating timetable often share a display name.
+    from collections import Counter
+    seen = Counter((kind, row["name"]) for kind, rows in (
+        ("线路", route_rows), ("时刻表", container_rows)) for row in rows)
+    for (kind, nm), cnt in seen.items():
         if cnt > 1 and nm.strip():
             findings.append({
-                "code": "DUP_SCHEDULE_NAME", "severity": "warning", "schedule": nm,
-                "title": f"重名时刻表：{nm}（×{cnt}）",
-                "detail": "存在同名时刻表，可能是误复制；请确认是否有意为之。",
+                "code": "DUP_SCHEDULE_NAME", "severity": "info", "schedule": nm,
+                "title": f"重名{kind}：{nm}（×{cnt}）",
+                "detail": "同名对象可通过 ID 区分，重名不影响评分。",
             })
 
     if idle_trains > 0:
@@ -1484,8 +1491,16 @@ def _overview_health(
                 "detail": "该线路的逐站时刻模板未能直读（可能为退化/异常模板或非常规存储）。",
             })
 
+    for r in route_rows + container_rows:
+        if r.get("readonly_reason"):
+            findings.append({
+                "code": "INVALID_LINE_REFERENCE", "severity": "warning", "schedule": r["name"],
+                "title": f"线路引用待修复：{r['name']}",
+                "detail": r["readonly_reason"] + " · " + r["id"],
+            })
     for r in container_rows:
-        if r["train_count"] == 0 and not r.get("shift_count") and not _DEPOT_RE.search(r["name"] or ""):
+        if (not r.get("is_template") and not r.get("readonly_reason") and r["train_count"] == 0
+                and not r.get("shift_count") and not _DEPOT_RE.search(r["name"] or "")):
             findings.append({
                 "code": "EMPTY_SCHEDULE", "severity": "info", "schedule": r["name"],
                 "title": f"空时刻表：{r['name']}",
@@ -1496,7 +1511,7 @@ def _overview_health(
         sev: sum(f["severity"] == sev for f in findings)
         for sev in ("critical", "warning", "info")
     }
-    # JSON-free health can't assert critical faults; score reflects warnings only.
+    # Warnings count verified problems. Display name collisions are advisory.
     health_score = max(0, 100 - severity_counts["warning"] * 5)
     findings.sort(key=lambda f: {"critical": 0, "warning": 1, "info": 2}[f["severity"]])
     return {
@@ -1510,6 +1525,31 @@ def _overview_health(
             "回工具箱选择对应文件，点击“核对存档与游戏导出”。"
         ),
     }
+
+
+def _service_trains(routes, groups, assignments):
+    """Match by live Line IDs only. Do not count a shared fleet on every route."""
+    from collections import defaultdict
+    route_ids = {r.id for r in routes}
+    templates = {g.owner_line_id: g.schedule_id for g in groups
+                 if g.owner_line_id and g.schedule_id in route_ids}
+    targets, fleets = defaultdict(set), defaultdict(set)
+    blocked = {g.schedule_id for g in groups if g.readonly_reason}
+    for g in groups:
+        for order in g.all_entries:
+            target = templates.get(order.line_id)
+            if target:
+                targets[g.schedule_id].add(target)
+    for assignment in assignments:
+        sid = assignment.schedule_id
+        if sid in blocked:
+            continue
+        linked = targets[sid]
+        if sid in route_ids:
+            linked.add(sid)
+        if len(linked) == 1:
+            fleets[next(iter(linked))].update(assignment.train_ids)
+    return fleets
 
 
 def command_save_health(args: argparse.Namespace) -> dict:
@@ -1544,9 +1584,13 @@ def command_save_health(args: argparse.Namespace) -> dict:
     routes = [s for s in schedules if s.stop_count >= 2]
     containers = [s for s in schedules if s.stop_count < 2]
     named_stations = sum(1 for s in stations if not s.name.startswith("车站 "))
-    from toolkit_scheduleconfig import read_shift_counts
+    from toolkit_scheduleconfig import read_shift_counts, read_operating_groups
+    groups = read_operating_groups(raw)
+    service_trains = _service_trains(routes, groups, assignments)
+    template_ids = {g.schedule_id for g in groups if g.owner_line_id}
+    issues = {g.schedule_id: g.readonly_reason for g in groups if g.readonly_reason}
     shift_counts = {a.schedule_id: len(a.shift_ids) for a in assignments}
-    shift_counts.update(read_shift_counts(raw))
+    shift_counts.update(read_shift_counts(raw, groups))
     total_shifts = sum(shift_counts.values())
     assigned_train_ids = {t for a in assignments for t in a.train_ids}
 
@@ -1560,12 +1604,15 @@ def command_save_health(args: argparse.Namespace) -> dict:
             "shift_count": shift_counts.get(s.id, 0),
             "served_lines": len(a.line_ids) if a else 0,
             "is_service": bool(a and a.line_ids),
+            "is_template": s.id in template_ids,
+            "readonly_reason": issues.get(s.id, ""),
         }
         if with_stops:
             row["stop_count"] = s.stop_count
             cyc = cycle_by_id.get(s.id, 0)
             row["cycle_seconds"] = cyc
-            n = a.count if a else 0
+            n = len(service_trains[s.id])
+            row["service_train_count"] = n
             if cyc and n:
                 row["headway_estimate_seconds"] = estimate_headway(cyc, n)
         return row
@@ -1583,7 +1630,7 @@ def command_save_health(args: argparse.Namespace) -> dict:
     ops_routes: list[dict] = []
     for s in routes:
         cyc = cycle_by_id.get(s.id, 0)
-        n = assign_by_id.get(s.id).count if assign_by_id.get(s.id) else 0
+        n = len(service_trains[s.id])
         if not cyc or not n:
             continue
         h_est = estimate_headway(cyc, n)
@@ -1668,6 +1715,8 @@ def command_line_timetable(args: argparse.Namespace) -> dict:
     stations = {s.id: s.name for s in savereader.read_stations_from_raw(raw)}
     emit_progress("timetable", 2, 3, "正在展开逐站时刻…")
     timetables = savereader.read_line_timetables(raw)
+    import toolkit_timetable_writer as ttw
+    writable = {lt.id: lt for lt in ttw.find_line_timings(raw) if lt.default is not None}
     rows = []
     for t in timetables:
         stops = [
@@ -1680,8 +1729,15 @@ def command_line_timetable(args: argparse.Namespace) -> dict:
             }
             for s in t.stops
         ]
+        timing = writable.get(t.id)
+        editable = bool(timing and len(timing.stops) == len(stops))
+        if editable:
+            for row, field in zip(stops, timing.stops):
+                row['input_seconds'] = field.seconds
         rows.append({
             "id": t.id, "name": t.name, "color": t.color,
+            "dwell_editable": editable,
+            "default_seconds": timing.default.seconds if editable else None,
             "cycle_seconds": t.cycle_seconds, "stop_count": len(t.stops),
             "stops": stops,
         })
@@ -1718,8 +1774,9 @@ def command_ops_analyze(args: argparse.Namespace) -> dict:
     timetables = savereader.read_line_timetables(raw)
     emit_progress("ops", 2, 4, "正在估算各线班距（h≈循环/车数）…")
 
-    name_by_id = {s.id: s.name for s in schedules}
-    count_by_id = {a.schedule_id: a.count for a in assignments}
+    from toolkit_scheduleconfig import read_operating_groups
+    service_trains = _service_trains([s for s in schedules if s.stop_count >= 2],
+                                     read_operating_groups(raw), assignments)
     cycle_by_id = {t.id: t.cycle_seconds for t in timetables if t.cycle_seconds}
 
     target = getattr(args, "target_headway", None)
@@ -1728,7 +1785,7 @@ def command_ops_analyze(args: argparse.Namespace) -> dict:
         if s.stop_count < 2:
             continue
         cycle = cycle_by_id.get(s.id, 0)
-        n = count_by_id.get(s.id, 0)
+        n = len(service_trains[s.id])
         if not cycle or not n:
             continue
         h_est = estimate_headway(cycle, n)
@@ -1978,7 +2035,7 @@ def command_timetable_write(args: argparse.Namespace) -> dict:
     mark, header, frame, frame_offset = core.save_snapshot(args.save, getattr(args, "expected_fingerprint", None))
     raw = Zstd().decompress(frame)
     lines = ttw.find_line_timings(raw)
-    line = next((lt for lt in lines if lt.id == args.route or lt.name == args.route), None)
+    line = ttw.get_line_timing(raw, args.route, lines=lines)
     if not line:
         raise RuntimeError(f"未在存档中找到可编辑停站时间的线路：{args.route}")
     if line.default is None:
