@@ -2,6 +2,11 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.7.1](docs/RELEASE_2.7.1.txt)
+
+- 修复车站落在孤立支线旁时，相邻两个区间同时寻路失败的问题。预览可以对照新旧吸附点，改用正线需要单独确认。
+- Auto Track now checks for a unique through track beside an isolated spur. Compare both snap points and confirm the change before writing.
+
 ## [v2.7.0](docs/RELEASE_2.7.0.txt)
 
 - 自动铺轨可为新建双线布设路径信号、单向标和区间末端应答器。分段限速只预览并保存到清单，不改游戏限速。

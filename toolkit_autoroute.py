@@ -410,8 +410,18 @@ def station_approach(nodes,adj,order,props,i,target,scale):
     return gap,order[:i+2]+path,props[:i+1]+links,q
 
 
-class IsolatedEndpoint(ValueError):
+class EndpointProblem(ValueError):
+    def __init__(self, message, locations=()):
+        super().__init__(message)
+        self.locations = list(locations)
+
+
+class IsolatedEndpoint(EndpointProblem):
     """No eligible track on one side can reach an unread tile."""
+
+
+class AmbiguousSpur(EndpointProblem):
+    """A choice of parallel mains must not trigger a rail-family fallback."""
 
 
 def touches_unread(point, coverage):
@@ -510,7 +520,16 @@ def station_projections(nodes,edges,points,scale,coverage,via_sides):
         for side in via_sides:
             if chosen[side][0]<=60:
                 chosen[side]=through_track(nodes,edges,nearby[side],chosen[side],scale)
-        return chosen,{side:round(c[0],1) for side,c in enumerate(nearest) if c!=chosen[side]}
+        changes = {}
+        for side,c in enumerate(nearest):
+            if c == chosen[side]:
+                continue
+            change = dict(old_snap_m=round(c[0],1), reason='parallel')
+            if edges[c[1]][2].get('service') == 'spur':
+                change.update(reason='isolated_spur', old_coord=lonlat(c[3]),
+                              shift_m=round(math.dist(c[3],chosen[side][3])*scale,1))
+            changes[side] = change
+        return chosen,changes
     if component(nearest[0])==component(nearest[1]):
         return select(nearest.copy())
     relevant={component(c) for options in nearby+[nearest] for c in options}
@@ -524,9 +543,11 @@ def station_projections(nodes,edges,points,scale,coverage,via_sides):
         for d in (0,1):
             box[d]=min(box[d],point[d])
             box[d+2]=max(box[d+2],point[d])
-    def heading(choice):
+    def heading(choice, *, allow_spur=False):
         a,b,props=edges[choice[1]]
-        if props.get('brunnel') or props.get('layer') or props.get('service') not in (None,'','yard','siding'):
+        service=props.get('service')
+        if props.get('brunnel') or props.get('layer') or (
+                service not in (None,'','yard','siding') and not (allow_spur and service=='spur')):
             return None
         p,q=nodes[a][0],nodes[b][0]
         length=math.dist(p,q)
@@ -535,26 +556,45 @@ def station_projections(nodes,edges,points,scale,coverage,via_sides):
         original=nearest[side]
         key=component(original)
         options={key:original}
-        axis=heading(original)
-        if key in open_tracks or not axis or math.dist(bounds[key][:2],bounds[key][2:])*scale>5000:return options
+        source=edges[original[1]][2]
+        spur=source.get('service')=='spur'
+        axis=heading(original,allow_spur=True)
+        # Use the station latitude for a spur on both legs. Leg-average
+        # scales can put the same pair just above/below a threshold.
+        local_scale=40075016.686/N*math.cos(math.radians(lonlat(points[side])[1])) if spur else scale
+        if key in open_tracks or not axis or math.dist(bounds[key][:2],bounds[key][2:])*local_scale>5000:return options
+        # A spur can also be an intentional industrial destination. Only
+        # move off a short, completely explored spur to ONE parallel main.
+        # A candidate on a clamped track tip cannot demonstrate continuity.
+        if spur and not 0<original[2]<1:return options
+        spur_matches=[]
         for c in nearby[side]:
             k=component(c)
             if k==key:continue
             # A yard can span a whole block. Use the wider radius only
             # between an explicitly marked siding and a parallel main.
-            yard=edges[original[1]][2].get('service') in ('siding','yard')
+            yard=source.get('service') in ('siding','yard')
             main=not edges[c[1]][2].get('service')
+            if spur and (not main or not 0<c[2]<1):continue
             wide=yard and main and 0<c[2]<1
-            if c[0]>(80 if wide else 30) or c[0]>original[0]+(35 if wide else 25):continue
-            if edges[c[1]][2]['subclass']!=edges[original[1]][2]['subclass']:continue
+            if spur:
+                if c[0]*local_scale/scale>60:continue
+            elif c[0]>(80 if wide else 30) or c[0]>original[0]+(35 if wide else 25):continue
+            if edges[c[1]][2]['subclass']!=source['subclass']:continue
             other=heading(c)
-            if not other or abs(sum(a*b for a,b in zip(axis,other)))<0.96:continue
+            if not other or abs(sum(a*b for a,b in zip(axis,other)))<(0.99 if spur else 0.96):continue
             # A longitudinal gap at the end of an alignment is not a
             # parallel track. Reject projections clamped beyond a rail tip.
-            delta=[(c[3][d]-original[3][d])*scale for d in (0,1)]
+            delta=[(c[3][d]-original[3][d])*local_scale for d in (0,1)]
             separation=math.hypot(*delta)
-            if separation<1 or separation>(60 if wide else 30) or abs(sum(a*b for a,b in zip(axis,delta)))>min(3,separation*.3):continue
+            limit=35 if spur else 60 if wide else 30
+            if not 1<=separation<=limit or abs(sum(a*b for a,b in zip(axis,delta)))>min(3,separation*.3):continue
+            if spur:spur_matches.append(c)
             if k not in options or c<options[k]:options[k]=c
+        if len(spur_matches)>1:
+            location=dict(endpoint=side,coord=lonlat(original[3]),snap_m=round(original[0],1),
+                          service='spur',tips=[],ambiguous=True)
+            raise AmbiguousSpur('孤立支线旁有多条平行正线，请用正线上的准确坐标指定接轨位置。',[location])
         return options
     left,right=map(candidates,(0,1))
     common=sorted((left[k][0]+right[k][0],k) for k in left.keys() & right.keys())
@@ -563,10 +603,29 @@ def station_projections(nodes,edges,points,scale,coverage,via_sides):
             raise ValueError('附近有多组距离相近的平行股道，请用准确坐标指定接轨位置')
         k=common[0][1]
         return select([left[k],right[k]])
-    closed=[label for label,options in zip(('起点','终点'),(left,right)) if not open_tracks.intersection(options)]
+    closed=[i for i,options in enumerate((left,right)) if not open_tracks.intersection(options)]
     if closed:
-        side='、'.join(closed)
-        raise IsolatedEndpoint(f'{side}附近的轨道在已读底图内结束，无法连到另一端。请检查站场侧线、线路类型或将端点移到正线附近。')
+        # Only mark genuine degree-one tips in the closed component. Never
+        # label a tile boundary or a geometric crossing as a missing link.
+        degree=defaultdict(int)
+        for a,b,_ in edges:
+            degree[a]+=1
+            degree[b]+=1
+        locations=[]
+        for i in closed:
+            c=nearest[i]
+            tips=sorted((math.dist(c[3],nodes[j][0])*scale,j) for j,d in degree.items()
+                        if d==1 and root(j)==component(c))
+            locations.append(dict(endpoint=i,coord=lonlat(c[3]),snap_m=round(c[0],1),
+                                  service=edges[c[1]][2].get('service'),
+                                  tips=[lonlat(nodes[j][0]) for dist,j in tips[:2] if dist<=1500]))
+        if len(closed)==2:
+            message='起点和终点吸附在两组互不连通的轨道上。请核对线路类型和两端的正线位置。'
+        elif closed[0]==0:
+            message='起点吸附的轨道无法通往终点。请核对线路类型，或改用起点附近的正线坐标。'
+        else:
+            message='终点吸附的轨道无法通往起点。请核对线路类型，或改用终点附近的正线坐标。'
+        raise IsolatedEndpoint(message,locations)
     return nearest,{}
 
 
@@ -789,9 +848,9 @@ def route_graph(features,start,end,rail_type='auto',coverage=None,via_sides=()):
                 structures[-1]['geometry']['coordinates'].append(coords[-1])
             else:structures.append({'type':'Feature','properties':{'kind':'structure','brunnel':brunnel},'geometry':{'type':'LineString','coordinates':[first,coords[-1]]}})
     coords=compact_alignment(coords,structures,scale)
-    for side,old in relocated.items():
+    for side,change in relocated.items():
         approaches=[c for c in approaches if c['endpoint']!=side]
-        approaches.append(dict(endpoint=side,reason='parallel',old_snap_m=old,snap_m=snap[side],
+        approaches.append(dict(endpoint=side,**change,snap_m=snap[side],
                                coord=coords[0 if side==0 else -1]))
     data={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'kind':'reference_alignment'},'geometry':{'type':'LineString','coordinates':coords}}]+structures}
     return data,{'snap_m':snap,'rail_types':sorted(classes),'route_length_m':round(cost[target]*scale,1),
@@ -805,6 +864,10 @@ def choose_route(features,start,end,rail_type='auto',coverage=None,via_sides=())
     try:return route_graph(features,start,end,rail_type,coverage,via_sides)
     except ValueError as original:
         if rail_type!='auto' or (not isinstance(original,IsolatedEndpoint) and '没有连续铁路路径' not in str(original)):raise
+        # Retrying with an unrelated family would discard the spur entirely,
+        # bypassing the proximity, direction and approval checks above.
+        if isinstance(original,IsolatedEndpoint) and any(p.get('service')=='spur' for p in original.locations):
+            raise
         # A metro and an adjacent regional line may be closer at opposite ends.
         # Retry a common family, never fabricate a link between those networks.
         candidates=[]

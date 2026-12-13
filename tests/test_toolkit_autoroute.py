@@ -320,6 +320,88 @@ def mock_local_map(tmp_path,monkeypatch):
     return path
 
 
+def spur(points, **properties):
+    track=feature(points)
+    track['properties'].update(service='spur',**properties)
+    return track
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+@pytest.mark.parametrize('rail_type',['rail','auto'])
+def test_isolated_spur_at_via_uses_same_main_on_both_legs(tmp_path,monkeypatch,reverse,rail_type):
+    mock_local_map(tmp_path,monkeypatch)
+    fs=[feature([(100,1000),(4000,1000)]),spur([(1500,1020),(2800,1020)])]
+    monkeypatch.setattr(route,'decode',lambda *a,**kw:dict(features=fs,tiles=1,bytesRead=1))
+    points=[ll(200,1000),ll(2100,1029),ll(3900,1000)]
+    if reverse:points.reverse()
+    save=save_fixture(tmp_path)
+    initial=save.read_bytes()
+    req=dict(save=str(save),preset='auto',via=[dict(coord=points[1])],
+             from_coord=points[0],to_coord=points[2],rail_type=rail_type)
+    result=at.dispatch(req)
+    assert result['successful_legs']==2 and result['requires_snap_confirmation']
+    for leg,side in zip(result['legs'],(1,0)):
+        change,=leg['preview']['routing']['approach_adjustments']
+        assert change['reason']=='isolated_spur' and change['endpoint']==side
+        assert change['coord']==pytest.approx(ll(2100,1000),abs=1e-8)
+        assert change['old_coord']==pytest.approx(ll(2100,1020),abs=1e-8)
+        assert change['shift_m']==11.9
+        assert change['old_snap_m']==5.4 and change['snap_m']==17.3
+    output=tmp_path/'rerouted.nimbyrails5'
+    apply=dict(req,apply=True,output=str(output),fingerprint=result['fingerprint'])
+    with pytest.raises(ValueError,match='端点'):at.dispatch(apply)
+    assert not output.exists()
+    at.dispatch(dict(apply,allow_snap=True))
+    assert output.is_file() and save.read_bytes()==initial
+
+
+def test_reachable_spur_stays_selected_even_beside_main():
+    fs=[feature([(100,1000),(1100,1000),(4000,1000)]),
+        spur([(1100,1000),(1500,1020),(2800,1020)])]
+    _,info=route.choose_route(fs,ll(200,1000),ll(2100,1020),'rail',[8192]*4,(1,))
+    assert info['snap_m']==[0,0] and not info.get('approach_adjustments')
+
+
+@pytest.mark.parametrize('track,point',[
+    (spur([(1500,1080),(2800,1080)]),(2100,1080)), # too far across
+    (spur([(1500,1050),(2800,1050)]),(2100,1120)), # main too far from station
+    (spur([(1500,1020),(2800,1020)],layer=1),(2100,1020)),
+    (spur([(1500,1020),(2800,1020)],brunnel='bridge'),(2100,1020)),
+    (spur([(1500,1020),(2800,1020)],subclass='tram'),(2100,1020)),
+    (spur([(2100,990),(2100,1060)]),(2100,1020)), # crossing
+    (spur([(2100,1020),(2800,1020)]),(2090,1020)), # outside projection
+])
+def test_spur_has_no_unsafe_shortcut(track,point):
+    with pytest.raises(route.IsolatedEndpoint) as err:
+        route.choose_route([feature([(100,1000),(4000,1000)]),track],
+                           ll(200,1000),ll(*point),'auto',[8192]*4)
+    issue=next(c for c in err.value.locations if c['endpoint']==1)
+    assert issue['service']=='spur' and len(issue['tips'])==2
+
+
+def test_spur_rejects_multiple_mains_and_unread_ends():
+    fs=[feature([(0,1000),(4000,1000)]),feature([(0,990),(4000,990)]),
+        spur([(1500,1020),(2800,1020)])]
+    with pytest.raises(route.AmbiguousSpur) as err:
+        route.choose_route(fs,ll(200,1000),ll(2100,1020),'auto',[8192]*4)
+    assert err.value.locations[0]['ambiguous']
+    fs=[fs[0],spur([(1500,1020),(4096,1020)])]
+    with pytest.raises(ValueError,match='没有连续铁路路径'):
+        route.choose_route(fs,ll(200,1000),ll(2100,1020),'rail',{(8192,8192)})
+
+
+def test_unreachable_spur_bubbles_up_to_leg_diagnostics(tmp_path,monkeypatch):
+    mock_local_map(tmp_path,monkeypatch)
+    fs=[feature([(0,1000),(4000,1000)]),spur([(1500,1100),(2800,1100)])]
+    monkeypatch.setattr(route,'decode',lambda *a,**kw:dict(features=fs,tiles=1,bytesRead=1))
+    result=at.dispatch(dict(save=str(save_fixture(tmp_path)),preset='auto',via=[],
+                            from_coord=ll(200,1000),to_coord=ll(2100,1100)))
+    assert not result['can_apply']
+    issue=next(c for c in result['legs'][0]['isolated_endpoints'] if c['endpoint']==1)
+    assert issue['coord']==pytest.approx(ll(2100,1100))
+    assert issue['tips'][0]==pytest.approx(ll(1500,1100))
+
+
 def station_siding(points):
     f=feature(points)
     f['properties']['service']='siding'

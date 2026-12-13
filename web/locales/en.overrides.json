@@ -3987,5 +3987,21 @@
   "限速范围超过裁剪后的区间或起止顺序有误": "Speed range exceeds the trimmed leg or has invalid start and end values",
   "限速请填写区间序号、起始米、结束米和 1–1000 的整数时速": "Enter a leg number, start and end in metres, and a whole speed of 1–1000 km/h",
   "默认仅生成区间蓝图。接站和双线信号需单独启用，不安排列车": "By default only track blueprints are created. Platform connections and double-track signals are optional. No trains are scheduled",
-  "接站路径与已有单向标冲突，请核对股道或关闭自动接站": "An existing one-way sign conflicts with a platform connection. Review the platform or turn off automatic connections"
+  "接站路径与已有单向标冲突，请核对股道或关闭自动接站": "An existing one-way sign conflicts with a platform connection. Review the platform or turn off automatic connections",
+  "原支线吸附点": "Original spur snap point",
+  "孤立支线旁有多条平行正线，请用正线上的准确坐标指定接轨位置": "Several parallel tracks run beside the isolated spur. Enter exact coordinates on the desired main track",
+  "定位吸附点": "Locate snap point",
+  "对照支线与正线": "Compare spur and main track",
+  "底图吸附点": "Map snap point",
+  "底图轨道端头": "Map track end",
+  "待核对的吸附点": "Check this snap point",
+  "支线吸附点": "Spur snap point",
+  "最近的支线不通，建议改用相邻正线。吸附距离": "The nearest spur is disconnected. Suggested main track snap distance",
+  "最近的支线在底图中不连通，已改用相邻的平行正线。请核对调整后的吸附点和接轨位置": "The nearest spur is disconnected on the map. Review the new snap point on the parallel main track and check the planned connection",
+  "正线吸附点": "Main track snap point",
+  "米。橙叉为原位置，黄菱形为新位置": "m. The orange cross marks the original point and the yellow diamond marks the new point",
+  "红叉标出附近的轨道端头": "Red crosses mark nearby track ends",
+  "起点和终点吸附在两组互不连通的轨道上。请核对线路类型和两端的正线位置": "The start and end points snapped to disconnected tracks. Check the rail type and both main track positions",
+  "起点吸附的轨道无法通往终点。请核对线路类型，或改用起点附近的正线坐标": "The track at the start cannot reach the end. Check the rail type or enter coordinates on the main track near the start",
+  "终点吸附的轨道无法通往起点。请核对线路类型，或改用终点附近的正线坐标": "The track at the end cannot reach the start. Check the rail type or enter coordinates on the main track near the end"
 }

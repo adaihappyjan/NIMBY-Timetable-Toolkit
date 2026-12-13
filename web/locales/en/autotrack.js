@@ -264,7 +264,7 @@
   }
   $('#at-clone-route').addEventListener('click',()=>copyPart(editableParts[+$('#at-leg-choice').value]));
   function zoomMap(factor,center=focus){
-    zoom=Math.min(80,Math.max(1,zoom*factor));focus=zoom===1?[450,160]:center;
+    zoom=Math.min(1024,Math.max(1,zoom*factor));focus=zoom===1?[450,160]:center;
     for(const arrow of arrows)arrow.setAttribute('transform','scale('+(1/zoom)+')');
     $('#at-map').setAttribute('viewBox',`${focus[0]-450/zoom} ${focus[1]-160/zoom} ${900/zoom} ${320/zoom}`);
   }
@@ -360,6 +360,20 @@
       arrows.push(symbol);group.append(symbol);svg.append(group);
     }
   }
+  // Keep the screen transform out of the JSON preview and the write request.
+  const approachViews=new WeakMap();
+  function locateApproach(row,change){
+    if(!approachViews.has(change))return;
+    const button=document.createElement('button');
+    button.type='button';button.className='text-button';button.setAttribute('data-icon','pin');
+    button.textContent=change.old_coord?"Compare spur and main track":"Locate snap point";
+    button.addEventListener('click',()=>{
+      const [center,factor]=approachViews.get(change);
+      zoomMap(factor/zoom,center);
+      $('#at-map').scrollIntoView?.({block:'nearest'});
+    });
+    row.append(button);
+  }
   function draw(result) {
     const svg = $('#at-map'); svg.replaceChildren();
     contacts=[];contactIndex=0;arrows=[];zoomMap(0);
@@ -371,7 +385,10 @@
     const stations=result.multi_station?result.waypoints.filter(p=>Array.isArray(p.coord)&&p.coord.every(Number.isFinite)):[];
     const layerPoints=(result.legs||[]).filter(l=>l.layer_break).map(l=>l.layer_break.coord)
       .concat(parts.flatMap(p=>(p.grade_changes||[]).map(g=>g.coord)));
-    const coords=parts.flatMap(p=>p.coordinates).concat(stations.map(p=>p.coord),layerPoints);
+    const adjustments=parts.flatMap(p=>p.routing?.approach_adjustments||[]).filter(c=>c.old_coord&&c.coord);
+    const isolated=(result.legs||[]).flatMap(leg=>leg.isolated_endpoints||[]);
+    const coords=parts.flatMap(p=>p.coordinates).concat(stations.map(p=>p.coord),layerPoints,
+      adjustments.flatMap(c=>[c.coord,c.old_coord]),isolated.flatMap(c=>[c.coord,...c.tips]));
     if(!coords.length)return;
     const lat = coords.reduce((sum,p) => sum+p[1],0)/coords.length;
     const project=p=>[p[0]*Math.cos(lat*Math.PI/180),-p[1]];
@@ -425,16 +442,44 @@
       contacts.push(p);svg.append(ring);
     }
     renderInfra(result,svg,position);
-    $('#at-conflict').disabled=!contacts.length;
     const markers=result.multi_station?stations.map(s=>[s.coord,`${s.index+1} · ${s.label}`,s.status]):
       [[result.coordinates[0],"Origin",'ready'],[result.coordinates[result.coordinates.length-1],"Destination",'ready']];
     markers.forEach(([coord,name,status])=>{
       const p=position(coord),text=document.createElementNS(SVG_NS,'text'),circle=document.createElementNS(SVG_NS,'circle');
-      for(const [key,value] of Object.entries({cx:p[0],cy:p[1],r:5,fill:status==='ready'?'#53decc':'#ff8d83'}))circle.setAttribute(key,value);
-      text.setAttribute('x',p[0]);text.setAttribute('y',p[1]+22);text.setAttribute('fill','#fff');
+      const group=document.createElementNS(SVG_NS,'g'),symbol=document.createElementNS(SVG_NS,'g');
+      group.setAttribute('transform','translate('+p.join(' ')+')');
+      circle.setAttribute('r',5);circle.setAttribute('fill',status==='ready'?'#53decc':'#ff8d83');
+      text.setAttribute('y',22);text.setAttribute('fill','#fff');
       text.setAttribute('text-anchor',p[0]>600?'end':'start');text.setAttribute('font-size','12');
-      text.textContent=name;svg.append(circle,text);
+      text.textContent=name;symbol.append(circle,text);arrows.push(symbol);group.append(symbol);svg.append(group);
     });
+    const seen=new Set();
+    function mark(coord,color,path,label){
+      const key=color+coord.join(',');
+      if(seen.has(key))return;
+      seen.add(key);
+      const group=document.createElementNS(SVG_NS,'g'),symbol=document.createElementNS(SVG_NS,'path');
+      group.setAttribute('transform','translate('+position(coord).join(' ')+')');
+      for(const [k,v] of Object.entries({d:path,stroke:color,'stroke-width':2,fill:'none'}))symbol.setAttribute(k,v);
+      const title=document.createElementNS(SVG_NS,'title');title.textContent=label+' · '+coord.map(x=>x.toFixed(6)).join(', ');
+      symbol.append(title);arrows.push(symbol);group.append(symbol);svg.append(group);
+    }
+    for(const c of [...adjustments,...isolated]){
+      const center=position(c.coord), others=c.old_coord?[c.old_coord]:c.tips;
+      const extent=Math.max(0,...others.map(p=>{const [x,y]=position(p);return Math.max(Math.abs(x-center[0])/370,Math.abs(y-center[1])/125);}));
+      // Keep a metre-scale shift visible even when the full route spans kilometres.
+      const distance=c.old_coord?Math.hypot(...position(c.old_coord).map((v,i)=>v-center[i])):0;
+      approachViews.set(c,[center,distance?Math.min(1024,64/distance):Math.min(18,extent?1/extent:18)]);
+      if(c.old_coord){
+        mark(c.old_coord,'#ff966f','M-5 -5 L5 5 M5 -5 L-5 5',"Original spur snap point");
+        mark(c.coord,'#ffdb54','M0 -8 L8 0 L0 8 L-8 0 Z',"Main track snap point");
+      }else{
+        mark(c.coord,'#ff9960','M0 -8 L8 0 L0 8 L-8 0 Z',"Check this snap point");
+        contacts.push(center);
+        for(const p of c.tips)mark(p,'#ff7777','M-5 -5 L5 5 M5 -5 L-5 5',"Map track end");
+      }
+    }
+    $('#at-conflict').disabled=!contacts.length;
   }
   function renderInfra(result,svg,position){
     const root=$('#at-infra-result'), plan=result.signal_plan;
@@ -530,11 +575,21 @@
       for(const change of leg.preview?.routing?.approach_adjustments||[]){
         const note=document.createElement('p');note.className='at-approach';
         const name=change.endpoint===0?leg.from_name:leg.to_name;
-        note.textContent=change.reason==='parallel'
+        note.textContent=change.reason==='isolated_spur'
+          ?name+' · '+"The nearest spur is disconnected. Suggested main track snap distance "+change.old_snap_m+' → '+change.snap_m+" m. The orange cross marks the original point and the yellow diamond marks the new point."
+          :change.reason==='parallel'
           ?`${name} · Using a parallel track to avoid a dead end or a reversal. Map snap distance ${change.old_snap_m} → ${change.snap_m} m.`
           :`${name} · Connected track selected to avoid a reversal. Map snap distance ${change.old_snap_m} → ${change.snap_m} m.`;
         if(Number.isFinite(change.blueprint_gap_m))note.textContent+=` Approximate distance from station to blueprint endpoint ${change.blueprint_gap_m} m. Check the connection point in game.`;
         row.append(note);
+        locateApproach(row,change);
+      }
+      for(const issue of leg.isolated_endpoints||[]){
+        const note=document.createElement('p');note.className='at-approach';
+        const name=issue.endpoint===0?leg.from_name:leg.to_name;
+        note.textContent=name+' · '+(issue.service==='spur'?"Spur snap point":"Map snap point")+' '+issue.coord.map(x=>x.toFixed(6)).join(', ')+
+          ' · '+issue.snap_m+' m'+(issue.tips.length?" · Red crosses mark nearby track ends.":'');
+        row.append(note);locateApproach(row,issue);
       }
       if(leg.status!=='ok'&&leg.conflict?.track_contact){
         const location=document.createElement('small');
@@ -546,7 +601,7 @@
       const ends=[leg.from_index,leg.to_index];
       const invalid=ends.filter(i=>result.waypoints[i].status==='invalid');
       for(const index of invalid.length?invalid:ends){
-        if(result.waypoints[index].status==='invalid'){
+        if(result.waypoints[index].status==='invalid'||leg.isolated_endpoints?.some(e=>ends[e.endpoint]===index)){
           const edit=document.createElement('button');edit.type='button';edit.className='text-button';
           edit.setAttribute('data-icon','search');edit.textContent=`Edit stop ${index+1}`;
           edit.addEventListener('click',()=>{

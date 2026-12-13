@@ -10,6 +10,8 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
+[v2.7.1](docs/RELEASE_2.7.1.txt) fixes Auto Track routing near isolated spurs. Compare the two snap points in the preview and confirm a change to a nearby through track.
+
 [v2.7.0](docs/RELEASE_2.7.0.txt) adds station ownership, batch train names and short codes, depot path checks, terminal wait screening and timetable comparisons for 1.20.4 saves. Auto Track also offers optional double-track signals and a preview of section speed limits.
 
 [v2.6.0](docs/RELEASE_2.6.0.txt) Station connections, bridge/tunnel checks, route extensions, full cycle timing, weekly departures and deadlock diagrams.

@@ -1,0 +1,12 @@
+NIMBY Timetable Toolkit v2.7.1
+自动铺轨 · 孤立支线与正线
+
+• 途经站靠近孤立支线时，自动铺轨会复查附近唯一、平行且能通往另一端的同类地面正线。原股道可达时保留原选择。
+• 点击「对照支线与正线」查看原吸附点和建议位置。核对后需单独确认，车站本身不会移动。蓝图可能预留接轨空隙，请在游戏内复查。
+• 多条正线都符合条件时保留手选。无法连通时可定位吸附点、查看附近的轨道端头，再修改站点坐标重新预览。
+
+Auto Track · Isolated spurs
+
+• Auto Track checks for a unique, reachable parallel main of the same type beside an isolated spur. Reachable spurs remain available.
+• Compare both snap points before approving a change. Stations stay in place. Check any remaining blueprint gaps in the game.
+• Ambiguous cases require manual selection. Locate the snap point and nearby track ends, then edit the coordinates and preview again.

@@ -341,7 +341,9 @@ def report_snap(detail, info):
     if info.get('approach_adjustments'):
         detail['requires_snap_confirmation']=True
         a,b=info['snap_m']
-        if any(change.get('reason')=='parallel' for change in info['approach_adjustments']):
+        if any(change.get('reason')=='isolated_spur' for change in info['approach_adjustments']):
+            detail['warnings'].append('最近的支线在底图中不连通，已改用相邻的平行正线。请核对调整后的吸附点和接轨位置。')
+        elif any(change.get('reason')=='parallel' for change in info['approach_adjustments']):
             detail['warnings'].append(f'为避开断开的股道或站场折返，改用附近的平行股道。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对股道和接轨位置。')
         else:
             detail['warnings'].append(f'为避开站前折返，改沿相连的平行股道进站。起点偏差约 {a} 米，终点偏差约 {b} 米，请核对股道和接轨位置。')
@@ -705,7 +707,7 @@ def station_key(text):
 def waypoint_plan(raw, request, stations, progress=None):
     """Stage independent legs in memory; never silently skip failed sections."""
     alignment = track_layout(request)
-    from toolkit_autoroute import automatic_route, tile_point, LayerBreak
+    from toolkit_autoroute import automatic_route, tile_point, LayerBreak, EndpointProblem
     via = request.get('via')
     check(isinstance(via, list) and len(via) <= MAX_WAYPOINTS-2, f'最多添加 {MAX_WAYPOINTS-2} 个途经站（共 {MAX_WAYPOINTS} 站）')
     check(not via or (request.get('start_m', 0) == 0 and request.get('end_m') is None),
@@ -800,6 +802,8 @@ def waypoint_plan(raw, request, stations, progress=None):
                 detail['warnings'].append(f"本区间沿铁路分块搜索，实际检查 {info['searched_tiles']} 个地图块；未扫描整个两站矩形。请核对路线。")
             leg.update(status='ok', preview=detail)
         except (ValueError, OSError) as exc:
+            if isinstance(exc, EndpointProblem):
+                leg['isolated_endpoints'] = exc.locations
             if isinstance(exc, LayerBreak):
                 leg['layer_break'] = exc.detail
             if isinstance(exc,RouteConflict):

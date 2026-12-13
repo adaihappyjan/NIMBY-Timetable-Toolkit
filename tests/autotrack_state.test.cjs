@@ -242,6 +242,43 @@ test('a confirmed parallel approach shows the map and blueprint offsets separate
   await $('#at-apply').click();assert.equal(h.calls[1].payload.allow_snap,true);
 });
 
+test('isolated spur can be inspected without altering the preview or accepting the move',async()=>{
+  const h=await autoHarness(), $=h.$;
+  await $('#at-preview').click();
+  const change={endpoint:1,reason:'isolated_spur',old_snap_m:4.6,snap_m:13.4,
+    coord:[30.02,20],old_coord:[30.02,20.00008]};
+  const routing={snap_m:[0,13.4],approach_adjustments:[change]};
+  const result={...h.result,multi_station:true,requires_snap_confirmation:true,successful_legs:1,failed_legs:0,
+    waypoints:[{index:0,label:'A',coord:[30,20]},{index:1,label:'B',coord:[30.02,20.00012]}],
+    legs:[{index:0,from_index:0,to_index:1,from_name:'A',to_name:'B',status:'ok',
+      preview:{...h.result,coordinates:[[30,20],change.coord],routing}}]};
+  const before=JSON.stringify(result);
+  await h.context.window.autotrackResult(result,h.calls[0].ctx);
+  const row=$('#at-leg-results').children[0].children,map=$('#at-map');
+  assert.match(row[2].textContent,/B .*4\.6 → 13\.4 米/);
+  map.setAttribute=(k,v)=>map[k]=v;
+  await row.find(c=>c.textContent==='对照支线与正线').click();
+  assert.ok(Number(map.viewBox.split(' ')[2])<900);
+  assert.equal(JSON.stringify(result),before);
+  assert.equal($('#at-snap-accept').checked,false);
+  assert.equal($('#at-apply').disabled,true);
+});
+
+test('unreachable spur highlights the affected station and track ends without a path',async()=>{
+  const h=await autoHarness(), $=h.$;
+  await $('#at-preview').click();
+  const result={...h.result,multi_station:true,can_apply:false,successful_legs:0,failed_legs:1,
+    waypoints:[{index:0,label:'A',coord:[30,20]},{index:1,label:'B',coord:[30.02,20]}],
+    legs:[{index:0,from_index:0,to_index:1,from_name:'A',to_name:'B',status:'error',error:'断线',
+      isolated_endpoints:[{endpoint:1,coord:[30.02,20],snap_m:1,service:'spur',tips:[[30.021,20]]}]}]};
+  await h.context.window.autotrackResult(result,h.calls[0].ctx);
+  const labels=$('#at-leg-results').children[1].children.map(c=>c.textContent);
+  assert.ok(labels.some(s=>s.includes('B · 支线吸附点')&&s.includes('红叉')));
+  assert.ok(labels.includes('修改站点 2')&&labels.includes('定位吸附点'));
+  assert.equal($('#at-conflict').disabled,false);
+  assert.equal($('#at-apply').disabled,true);
+});
+
 test('editing geometry clears partial consent and output permission',async()=>{
   const h=harness();await h.$('#at-preview').click();
   await h.context.window.autotrackResult({...h.result,requires_partial_confirmation:true,successful_legs:1,can_apply:true},h.calls[0].ctx);
