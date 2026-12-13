@@ -30,6 +30,26 @@
 #map-find {width:100%;min-width:0;}
 #map-find-result {flex:1 1 200px;font-size:13px;overflow-wrap:anywhere;color:var(--muted);}
 #map-render-status {font-size:13px;color:var(--muted);line-height:1.6;}
+#map-tag-panel {margin:14px 0;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;}
+.map-tag-head,.map-tag-tools,#map-tag-active {display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;}
+#map-tag-expand {padding:6px 0;background:transparent;border:none;}
+#map-tag-expand::after {content:"▾";margin-left:4px;}
+#map-tag-expand[aria-expanded=false]::after {content:"▸";}
+#map-tag-reset {margin-left:auto;padding:6px 10px;}
+#map-tag-summary,#map-tag-options small {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+#map-tag-active:not(:empty),.map-tag-tools {margin:8px 0;}
+.map-tag-tools input[type=search],.map-tag-tools select {border-radius:8px;background:var(--surface-2);border:1px solid var(--line);color:var(--text);padding:8px 10px;max-width:100%;}
+.map-tag-tools input[type=search] {flex:1 1 230px;min-width:0;}
+#map-tag-options {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:5px 8px;overflow:auto;max-height:164px;overscroll-behavior:contain;}
+#map-tag-options label,#map-tag-active button {display:flex;gap:8px;align-items:center;padding:7px 10px;cursor:pointer;border:1px solid var(--line);border-radius:8px;font-size:13px;min-width:0;}
+#map-tag-options label:hover,#map-tag-options label:focus-within {border-color:var(--aqua);}
+#map-tag-options label:has(:checked),#map-tag-active button {color:var(--aqua);border-color:#2f6f6a;background:#12302e;}
+#map-tag-active button {padding:4px 10px;border-radius:20px;overflow-wrap:anywhere;}
+#map-tag-options input {accent-color:var(--aqua);flex:none;margin:0;}
+#map-tag-options span,.map-line-option span:last-child {min-width:0;overflow-wrap:anywhere;}
+#map-tag-options small:last-child {margin-left:auto;}
+#map-tag-options .placeholder,.map-line-grid>.placeholder {grid-column:1/-1;padding:14px;}
+.map-line-tags {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .map-list-tools {display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin:16px 0 6px;}
 .map-list-tools>label {display:flex;flex-direction:column;gap:6px;font-size:12px;}
 .map-list-tools>label:first-child {flex:1;min-width:230px;}

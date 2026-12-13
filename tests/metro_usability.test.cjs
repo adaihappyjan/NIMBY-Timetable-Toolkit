@@ -19,6 +19,63 @@ function harness(options={}){
 const stations={a:{name:'起点',lon:-73.6,lat:45.5},b:{name:'换乘',lon:-73.58,lat:45.51},c:{name:'终点',lon:-73.55,lat:45.52},d:{name:'支线',lon:-73.57,lat:45.48}};
 const lines=[{id:'1',name:'红线',color:'ff3333ee',stops:['a','b','c']},{id:'2',name:'蓝线',color:'ffee8833',stops:['d','b','c']}];
 
+test('map tag scope supports hierarchy, same-name tags, any/all, empty and unknown assignments',()=>{
+  const c=harness(),rows=[['a','x'],['b'],['a','root'],[],null,['missing']].map((tags,i)=>({id:String(i),tags}));
+  const defs=[['root','华北'],['a','地铁','root'],['b','地铁','other'],['other','华南'],['x','快线'],['unused','车队']]
+    .map(([id,name,parent])=>({id,name,parent}));
+  const index=c.mapTagIndex(rows,defs);
+  assert.ok(!index.entries.has('unused'));
+  assert.equal(index.entries.get('root').total,2);
+  assert.equal(index.entries.get('root').exact,1);
+  assert.equal(index.entries.get('b').label,'华南 › 地铁');
+  const ids=(...keys)=>{index.selected=new Set(keys);return c.scopedMapLines(rows,index).map(l=>l.id);};
+  assert.deepEqual(ids('root','b'),['0','1','2']);
+  index.mode='all';
+  assert.deepEqual(ids('root','x'),['0']);
+  assert.deepEqual(ids('a','b'),[]);
+  index.descendants=false;
+  assert.deepEqual(ids('root'),['2']);
+  assert.deepEqual(ids('!none'),['3']);
+  assert.deepEqual(ids('!unknown'),['4']);
+  assert.deepEqual(ids('missing'),['5']);
+  assert.equal(ids().length,rows.length);
+  const cycle=c.mapTagIndex(rows,[{id:'a',parent:'x',name:'1'},{id:'x',parent:'a',name:'2'}]);
+  assert.equal(cycle.entries.get('x').total,2);
+});
+
+test('map selection and exports intersect tag scope without discarding other checks',()=>{
+  const c=harness();
+  vm.runInContext(between('function mapScopedLines()', 'function renderMapTagOptions()')+
+    between('function selectedMapLines()', 'function setMapBranchGroup(')+
+    between('function buildMapJsonData()', 'async function exportMapJson()'),c);
+  c.mapStyle=()=>'geo';
+  const rows=lines.map((l,i)=>({...l,tags:[i?'south':'north']}));
+  const index=c.mapTagIndex(rows,[{id:'north',name:'北',parent:'root'},{id:'root',name:'地区'},{id:'south',name:'南'}]);
+  Object.assign(c.state,{network:{lines:rows,stations},mapTags:index,mapBranchGroups:{1:'one',2:'two'},mapSelected:new Set(['1','2'])});
+  index.selected.add('root');
+  const out=c.buildMapJsonData();
+  assert.deepEqual(Object.keys(out.stations),['a','b','c']);
+  assert.deepEqual(out.lines,[rows[0]]);
+  assert.deepEqual(Object.keys(out.drawing.branch_groups),['1']);
+  assert.deepEqual(Array.from(out.tags,t=>t.id),['north','root']);
+  c.state.mapSelected.delete('1');
+  assert.throws(()=>c.buildMapJsonData(),/勾选/);
+  index.selected.clear();
+  assert.deepEqual(c.selectedMapLines(),[rows[1]]);
+});
+
+test('unnamed stations retain their marker and ID but no placeholder label by default',()=>{
+  const c=harness(),id='0x2000027ac0001',routes=[{stops:['a',id,'c']}];
+  const graph=c.metroTopology(routes,{...stations,[id]:{...stations.b,name:'车站 '+id}});
+  const plan=()=>c.mapLabelPlan(graph,routes,{gap:70,line:6,font:12});
+  assert.equal(graph.nodes.size,3);
+  assert.equal(plan().items.find(l=>l.id===id).rows[0].text,id);
+  c.$=s=>({checked:s!=='#map-show-ids'});
+  assert.equal(plan().items.length,2);
+  assert.ok(c.mapStationHasName(id,'北京站'));
+  assert.ok(c.mapStationHasName(id,'车站 0xabc'));
+});
+
 test('independent corridors sharing a hub separate their tracks and bend anchors',()=>{
   const c=harness(),parts=[{ids:['hub','a','bend'],lines:[0]},{ids:['bend','b','end'],lines:[0]},{ids:['hub','x','tip'],lines:[1]}];
   const p={hub:{x:0,y:0},bend:{x:0,y:-180},end:{x:0,y:-360},tip:{x:0,y:-300}};

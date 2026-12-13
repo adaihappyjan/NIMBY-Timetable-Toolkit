@@ -2,6 +2,11 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.5.2](docs/RELEASE_2.5.2.txt)
+
+- 线路图可按游戏线路标签和父分类筛选，支持任一或全部匹配。绘图、分组与导出使用同一范围。无名站默认保留站点并隐藏编号。
+- Filter maps, branch groups and exports by line tags and parent categories. Match any or all selected tags. Unnamed stations keep their markers with optional ID labels.
+
 ## [v2.5.1](docs/RELEASE_2.5.1.txt)
 
 - 线路图支持双语分行和语言优先。站名自动避让，限制引线和短区间绕弯，共线较多时收窄线束。

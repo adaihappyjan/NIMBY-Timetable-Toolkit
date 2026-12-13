@@ -682,13 +682,32 @@
               <button class="text-button" id="map-clear-all" data-icon="none">Deselect all lines</button>
             </div>
           </div>
+          <section id="map-tag-panel" hidden aria-label="Filter by line tags">
+            <div class="map-tag-head">
+              <button id="map-tag-expand" type="button" class="text-button" data-icon="filter" aria-expanded="true" aria-controls="map-tag-picker">Filter by line tags</button>
+              <span id="map-tag-summary" role="status"></span>
+              <button id="map-tag-reset" type="button" class="text-button" data-icon="restore">Clear tag filter</button>
+            </div>
+            <div id="map-tag-active"></div>
+            <div id="map-tag-picker">
+              <div class="map-tag-tools">
+                <input type="search" id="map-tag-search" aria-label="Search tags or categories" placeholder="Search tags or categories" autocomplete="off">
+                <select id="map-tag-mode" aria-label="Tag matching mode">
+                  <option value="any">Match any tag</option>
+                  <option value="all">Match all tags</option>
+                </select>
+                <label class="map-toggle"><input type="checkbox" id="map-tag-descendants" checked>Include child tags</label>
+              </div>
+              <div id="map-tag-options" role="group" aria-label="Line tags"></div>
+            </div>
+          </section>
           <div class="map-list-tools">
             <label>Search lines<input id="map-line-search" type="search" placeholder="Line name, number or station name" autocomplete="off"></label>
             <label>Sort<select id="map-line-sort"><option value="name-asc">Name A–Z (natural sort)</option><option value="name-desc">Name Z–A</option><option value="code-asc">Line number ↑</option><option value="stops-desc">Most stops first → fewer</option><option value="stops-asc">Fewest stops first → more</option><option value="selected-first">Selected first</option></select></label>
             <label class="map-toggle"><input id="map-only-selected" type="checkbox">Selected only</label>
             <p id="map-selection-summary" role="status">No lines loaded</p>
           </div>
-          <p class="map-selection-note">Search filters only the list, not selection or drawing. Selected lines hidden by search are still drawn and exported.</p>
+          <p class="map-selection-note">Tags filter the map and exports. Clear the filter to restore selections outside its scope. Text search and “Selected only” affect the list only.</p>
           <div id="map-line-list" class="map-line-grid"><div class="placeholder">Select a save and choose Draw from save. You can also load the game's Timetable Export JSON.</div></div>
           <details class="map-branch-controls">
             <summary>Group branches of the same line (metro diagram only)</summary>
@@ -699,7 +718,7 @@
               <button id="map-branch-independent" data-icon="turnout" type="button">Keep selected lines separate</button>
               <button id="map-branch-auto" data-icon="corridor" type="button">Selected lines reset to automatic grouping</button>
             </div>
-            <p>Applies to all selected lines, including those hidden by search. Clear the selection first, then choose the branches to group. A group uses the first listed line's color and draws shared adjacent-stop sections once; sections with different stop orders remain distinct. Reloading data clears manual groups. Route-map JSON exports retain grouping. Game lines and saves are unchanged.</p>
+            <p>Grouping applies to all checked lines in the current tag filter, including lines hidden by text search. Groups use the first line’s color. Shared sections are drawn once and distinct stop sequences are preserved. Reloading clears manual groups. Map JSON includes these groups. Your game lines and save stay unchanged.</p>
           </details>
         </article>
         <article class="panel" id="map-render-panel" hidden>
@@ -725,6 +744,7 @@
                 </select>
               </label>
               <label class="map-toggle"><input type="checkbox" id="map-all-labels"> Show all station names</label>
+              <label class="map-toggle"><input type="checkbox" id="map-show-ids"> Show unnamed station IDs</label>
               <label class="map-toggle" id="map-label-format-wrap">Station labels
                 <select id="map-label-format">
                   <option value="auto">Stack bilingual names</option>

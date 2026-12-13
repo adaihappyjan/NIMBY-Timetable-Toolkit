@@ -158,6 +158,11 @@ def _route(raw, start):
     r.num()
     parent, children = r.ident(4), r.vector(4)
     r.num()
+    return Route(start, ident, parent, children, *_route_fields(r))
+
+
+def _route_fields(r):
+    raw = r.buf
     schedule = r.ident(6)
     name, code = r.text(multiline=True), r.text()
     r.text()  # branch suffix
@@ -172,8 +177,15 @@ def _route(raw, start):
     r.pos += 3
     service = r.num()
     check(schedule and name and service in (0, 2, 4))
-    return Route(start, ident, parent, children, schedule, name, code, color,
-                 tags, span, secondary, service == 2)
+    return schedule, name, code, color, tags, span, secondary, service == 2
+
+
+def map_route_fields(raw, start, end):
+    """Read only this physical line's inline fields, independent of icon registries."""
+    r = Reader(raw, start)
+    schedule, name, code, color, tags, *_ = _route_fields(r)
+    check(r.pos <= end)
+    return schedule, name, code, color, list(map(hex, tags)), r.pos
 
 
 def _records(raw, begin, end, ids, kind, parse):
@@ -586,10 +598,10 @@ def _parse_tag_table(raw, start, expected):
     return TagTable(start, index_start, r.pos, tags, attributes, pairs)
 
 
-def tag_table(raw):
+def tag_table(raw, *, max_name=40):
     """Locate a unique table. A marker hit alone is never a write boundary."""
     from toolkit_savereader import read_tags_from_raw
-    hints = read_tags_from_raw(raw)
+    hints = read_tags_from_raw(raw, max_name=max_name)
     if not 1 <= len(hints) <= 16384:
         return None
     expected = {t.id: (t.parent, t.name) for t in hints}
@@ -600,8 +612,8 @@ def tag_table(raw):
     found = None
     pos = raw.find(anchor)
     while pos >= 0:
-        # At most 40 name bytes + three 3-byte IDs + metadata per record.
-        start = raw.find(prefix, max(0, pos - 80 * len(hints)), pos)
+        # Name bytes plus IDs and metadata. Map reads also support long UTF-8 names.
+        start = raw.find(prefix, max(0, pos - (max_name + 40) * len(hints)), pos)
         while start != -1:
             try:
                 table = _parse_tag_table(raw, start, expected)

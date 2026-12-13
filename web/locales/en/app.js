@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.1';
+const APP_BUILD = '2.5.2';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -667,18 +667,62 @@ function calculatePlan() {
   } catch(e){toast(e.message,true);}
 }
 
+function mapScopedLines() {
+  return scopedMapLines(state.network?.lines||[],state.mapTags);
+}
+function renderMapTagOptions() {
+  const index=state.mapTags;
+  if(!index)return;
+  const query=$('#map-tag-search').value.trim().toLocaleLowerCase().split(/\s+/);
+  const matches=index.options.filter(item=>query.every(word=>(item.label+' '+item.id).toLocaleLowerCase().includes(word)));
+  $('#map-tag-options').innerHTML=matches.map(item=>{
+    const count=index.descendants?item.total:item.exact;
+    return `<label><input type="checkbox" value="${escapeHtml(item.id)}" ${index.selected.has(item.id)?'checked':''}><span>${escapeHtml(item.label)}</span><small>${count}</small></label>`;
+  }).join('')||"<div class=\"placeholder\">No matching tags</div>";
+}
+function renderMapTagSummary() {
+  const index=state.mapTags;
+  const count=index.options.length,active=index.selected.size;
+  const empty=!count||index.options.every(item=>item.id==='!unknown');
+  $('#map-tag-panel').hidden=!state.network.lines.length;
+  $('#map-tag-expand').disabled=empty;
+  $('#map-tag-reset').hidden=empty;
+  $('#map-tag-picker').hidden=empty||$('#map-tag-expand').getAttribute('aria-expanded')==='false';
+  $('#map-tag-summary').textContent=empty?"Line tag data unavailable. Select lines manually.":
+    active?`Selected ${active} filters · Lines in scope ${mapScopedLines().length} lines`:`All lines · ${count} filter options`;
+  $('#map-tag-active').innerHTML=[...index.selected].map(id=>
+    `<button type="button" value="${escapeHtml(id)}">${escapeHtml(index.entries.get(id).label)} ×</button>`).join('');
+}
+function updateMapTagScope() {
+  renderMapTagSummary();
+  renderMapLineList();
+  drawTransitMap();
+}
+function resetMapTagFilter() {
+  const index=state.mapTags;
+  if(!index)return;
+  index.selected.clear();
+  $('#map-tag-search').value='';
+  $('#map-tag-mode').value=index.mode='any';
+  $('#map-tag-descendants').checked=index.descendants=true;
+  renderMapTagOptions();
+  $('#map-tag-options').scrollTop=0;
+  updateMapTagScope();
+}
 function renderMapData(result) {
   state.mapSvg = null; state.metroLayout = null;
-  $('#map-find').value='';
-  state.mapBranchGroups = Object.create(null);
+  $('#map-find').value=$('#map-line-search').value='';
+  $('#map-only-selected').checked=false;
   $('#map-canvas').innerHTML = '';
+  state.mapBranchGroups = Object.create(null);
   state.network = { lines: result.lines || [], stations: result.stations || {} };
   const lines = state.network.lines;
   state.mapSelected = new Set(lines.filter(l => l.stop_count > 1).map(l => String(l.id)));
-  renderMapLineList();
+  state.mapTags=mapTagIndex(lines,result.tags||[]);
+  $('#map-tag-expand').setAttribute('aria-expanded','true');
+  $('#map-render-panel').hidden=!lines.length;
+  resetMapTagFilter();
   if (!lines.length) { $('#map-line-list').innerHTML = "<div class=\"placeholder\">No drawable lines in this export.</div>"; return; }
-  $('#map-render-panel').hidden = false;
-  drawTransitMap();
   toast(`Loaded ${lines.length} lines, ${result.station_count} stations`);
 }
 function filterMapLines(lines, stations, selected, query='', order='name-asc', onlySelected=false) {
@@ -700,20 +744,27 @@ function filterMapLines(lines, stations, selected, query='', order='name-asc', o
   });
 }
 function visibleMapLines() {
-  return filterMapLines(state.network?.lines || [],state.network?.stations || {},state.mapSelected || new Set(),
+  return filterMapLines(mapScopedLines(),state.network?.stations || {},state.mapSelected || new Set(),
     $('#map-line-search').value,$('#map-line-sort').value,$('#map-only-selected').checked);
 }
 function renderMapLineList() {
   if(!state.network)return;
   const focused=document.activeElement?.classList.contains('map-line-check')?document.activeElement.value:null;
   const lines=visibleMapLines();
-  $('#map-selection-summary').textContent=`Show ${lines.length} / ${state.network.lines.length} items · Total selected ${state.mapSelected.size} items`;
+  const selected=selectedMapLines().length,scope=mapScopedLines().length;
+  $('#map-selection-summary').textContent=`List ${lines.length} / ${scope} lines · Selected in scope ${selected} items`;
+  if(!scope){
+    $('#map-line-list').innerHTML="<div class=\"placeholder\">No matching lines. Change tags or switch to “Match any tag”.</div>";
+    return;
+  }
   $('#map-line-list').innerHTML = lines.map(l => {
     const c = lineColor(l.color);
     const service = l.stop_count > 1;
     const branch=state.mapBranchGroups?.[String(l.id)];
+    const path=(l.tags||[]).map(id=>state.mapTags.entries.get(String(id)).label).join(' · ');
+    const tags=path?`<small class="map-line-tags" title="${escapeHtml(path)}">${escapeHtml(path)}</small>`:'';
     const badge=branch?` · ${branch==='!independent'?"Keep separate":`Group: ${branch}`}`:'';
-    return `<label class="map-line-option"><input class="map-line-check" type="checkbox" value="${escapeHtml(l.id)}" data-service="${service ? 1 : 0}" ${state.mapSelected.has(String(l.id)) ? 'checked' : ''}><span class="line-swatch" style="background:${c}"></span><span><strong>${escapeHtml(l.name)}</strong><small>${escapeHtml(l.code || '')}${l.code ? ' · ' : ''}${l.stop_count} stops ${escapeHtml(badge)}</small></span></label>`;
+    return `<label class="map-line-option"><input class="map-line-check" type="checkbox" value="${escapeHtml(l.id)}" data-service="${service ? 1 : 0}" ${state.mapSelected.has(String(l.id)) ? 'checked' : ''}><span class="line-swatch" style="background:${c}"></span><span><strong>${escapeHtml(l.name)}</strong><small>${escapeHtml(l.code || '')}${l.code ? ' · ' : ''}${l.stop_count} stops ${escapeHtml(badge)}</small>${tags}</span></label>`;
   }).join('') || "<div class=\"placeholder\">No matching lines. Change the search or disable Selected only. Existing selections are retained.</div>";
   if(focused!==null){const inputs=$$('.map-line-check');(inputs.find(el=>el.value===focused)||inputs[0]||$('#map-line-search')).focus({preventScroll:true});}
 }
@@ -727,7 +778,7 @@ function selectVisibleMapLines(mode) {
   renderMapLineList();drawTransitMap();
 }
 function selectedMapLines() {
-  return (state.network?.lines || []).filter(l => state.mapSelected?.has(String(l.id)));
+  return mapScopedLines().filter(l => state.mapSelected?.has(String(l.id)));
 }
 function setMapBranchGroup(mode) {
   const lines=selectedMapLines(),name=$('#map-branch-name').value.trim();
@@ -814,6 +865,8 @@ function drawTransitMap() {
       if(hidden)status.textContent+=" Hover over a marker to see its full name. For crowded areas, reduce the font size or select fewer lines.";
       if(missing)status.textContent+=` ${missing} station references lack coordinates; their connections were omitted.`;
     }
+    if(status&&state.mapSvg&&state.mapUnnamed&&!$('#map-show-ids').checked)
+      status.textContent+=` ${state.mapUnnamed} stations have markers but no names. Show IDs or load a timetable JSON with station names.`;
   } catch(error) {
     state.mapSvg=null;state.metroLayout=null;
     $('#map-canvas').textContent="Drawing did not finish. Try fewer selected lines, or report the diagnostic details below.";
@@ -829,9 +882,15 @@ function drawTransitMapContent() {
   if (!state.network) {state.mapSvg=null;state.metroLayout=null;$('#map-canvas').textContent="Load lines from a save or timetable JSON.";return;}
   const stations = state.network.stations;
   const lines = mapRouteLines(selectedMapLines(),stations).filter(l => l.stops.length >= 2);
+  state.mapUnnamed=new Set(lines.flatMap(l=>l.stops).filter(id=>stations[id]&&!mapStationHasName(id,stations[id].name))).size;
   state.mapDrawnCount=lines.length;
   const canvas = $('#map-canvas');
-  if (!lines.length) { state.mapSvg=null; state.metroLayout=null; canvas.innerHTML = "<div class=\"placeholder\">Select at least one line with 2 or more stops.</div>"; return; }
+  if (!lines.length) {
+    state.mapSvg=null;state.metroLayout=null;
+    canvas.innerHTML=mapScopedLines().length?"<div class=\"placeholder\">Select at least one line with 2 or more stops.</div>":
+      "<div class=\"placeholder\">No matching lines. Change tags or switch to “Match any tag”.</div>";
+    return;
+  }
   if (mapStyle() === 'strip') { state.metroLayout=null; drawStripDiagram(lines, stations); applyMapZoom(); return; }
   if (mapStyle() === 'metro') { drawMetroDiagram(lines, stations); applyMapZoom(); return; }
   state.metroLayout = null;
@@ -936,12 +995,14 @@ function svgEl(name, attrs) {
 }
 // Metro-sticker single-line strip diagram (like the printed line maps at stations).
 // One evenly-spaced strip per selected line, with terminus caps, interchange
-// rings and transfer badges pulled from the whole network. Text uses inline
+// rings and transfer badges pulled from the current tag scope. Text uses inline
 // attributes so the SVG export stays faithful without external CSS.
 function drawStripDiagram(lines, stations) {
   const canvas = $('#map-canvas');
   const vertical = ($('#map-orient')?.value || 'h') === 'v';
-  const allLines = state.network.lines || [];
+  const allLines = mapScopedLines();
+  const showIds=$('#map-show-ids').checked;
+  const stationText=id=>mapStationHasName(id,stations[id].name)?stations[id].name:showIds?id:'';
   const stationLines = {};
   allLines.forEach(l => [...new Set(l.stops)].forEach(id => { (stationLines[id] || (stationLines[id] = [])).push(l); }));
   const rows = lines.map(l => ({ line: l, stops: l.stops.filter(id => stations[id]) })).filter(r => r.stops.length >= 2);
@@ -990,7 +1051,7 @@ function drawStripDiagram(lines, stations) {
     // Space above each strip for the (angled) full station names, space below for
     // the vertical stack of every transfer badge; horizontal gap widens so a
     // station's badge column never touches its neighbour's.
-    const maxNameW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stations[id].name, nameFS))));
+    const maxNameW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stationText(id), nameFS))));
     const maxBadgeW = Math.max(0, ...rows.flatMap(r => r.stops.flatMap(id => badgesFor[r.line.id + '|' + id].map(b => pillW(b.label, badgeFS)))));
     const maxTransfers = Math.max(0, ...rows.flatMap(r => r.stops.map(id => badgesFor[r.line.id + '|' + id].length)));
     const localGap = Math.max(gap, maxBadgeW + 12);
@@ -1019,7 +1080,7 @@ function drawStripDiagram(lines, stations) {
         dot(x, yMid, term, badges.length > 0, color);
         const ny = yMid - 20;
         const nm = svgEl('text', { x: (x + 4).toFixed(1), y: ny.toFixed(1), 'text-anchor': 'start', transform: `rotate(-55 ${(x + 4).toFixed(1)} ${ny.toFixed(1)})`, 'font-family': FONT, 'font-size': term || badges.length ? nameFS : 13, 'font-weight': term || badges.length ? 800 : 500, fill: '#12202b' });
-        nm.textContent = stations[id].name; svg.appendChild(nm);
+        nm.textContent = stationText(id); svg.appendChild(nm);
         badges.forEach((b, k) => pill(x, yMid + 28 + k * (badgeFS * 1.75 + 6), b.label, b.color, badgeFS));
       });
     });
@@ -1027,7 +1088,7 @@ function drawStripDiagram(lines, stations) {
     // Each station on its own row: full name to the right, every transfer badge
     // laid out to the left. Column width grows to fit the widest name and the
     // busiest interchange so nothing overlaps.
-    const nameMaxW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stations[id].name, nameFS))));
+    const nameMaxW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stationText(id), nameFS))));
     const leftArea = Math.max(60, ...rows.flatMap(r => r.stops.map(id => badgeRowW(badgesFor[r.line.id + '|' + id])))) + 18;
     const maxLinePillW = Math.max(...lineLabels.map(t => pillW(t, lineFS)));
     const colW = Math.max(leftArea + 24 + nameMaxW + 44, maxLinePillW + 30);
@@ -1048,7 +1109,7 @@ function drawStripDiagram(lines, stations) {
         const badges = badgesFor[r.line.id + '|' + id];
         dot(xMid, y, term, badges.length > 0, color);
         const nm = svgEl('text', { x: (xMid + 20).toFixed(1), y: (y + 5).toFixed(1), 'text-anchor': 'start', 'font-family': FONT, 'font-size': term || badges.length ? nameFS : 13, 'font-weight': term || badges.length ? 800 : 500, fill: '#12202b' });
-        nm.textContent = stations[id].name; svg.appendChild(nm);
+        nm.textContent = stationText(id); svg.appendChild(nm);
         let bx = xMid - dotR - 12;
         badges.forEach(b => { const w = pillW(b.label, badgeFS); pill(bx - w / 2, y, b.label, b.color, badgeFS, w); bx -= (w + 7); });
       });
@@ -1083,13 +1144,16 @@ async function exportMapSvg() {
 function buildMapJsonData() {
   const lines = selectedMapLines();
   if (!lines.length) throw Error("Load the network and select lines to export first");
+  const lineIds=new Set(lines.map(line=>String(line.id)));
+  const branch_groups=Object.fromEntries(Object.entries(state.mapBranchGroups||{}).filter(([id])=>lineIds.has(id)));
   const ids = new Set(lines.flatMap(line => line.stops || []).map(String));
   const stations = Object.fromEntries(Object.entries(state.network.stations).filter(([id]) => ids.has(id)));
   return {schema:'nimby-toolkit-line-map.v1', exported_at:new Date().toISOString(),
     schematic_layout: mapStyle() === 'metro' ? state.metroLayout || null : null,
     toolkit_version:state.bootstrap?.app_version || '', lines, stations,
+    ...(state.mapTags?mapTagExport(lines,state.mapTags):{}),
     missing_station_ids:[...ids].filter(id=>id!=='0x0'&&!stations[id]),
-    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups:{...state.mapBranchGroups}, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value,
+    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value, show_unnamed_ids:$('#map-show-ids').checked,
       label_format:mapStyle()==='strip'?'original':$('#map-label-format')?.value||'auto', all_labels:$('#map-all-labels').checked, curved:$('#map-curved').checked, ...mapOpts()}};
 }
 async function exportMapJson() {
@@ -1464,6 +1528,9 @@ function clearExportResults(){
     state.mapFromExport=false;
     state.pendingMap=null;
     state.network=state.mapSvg=state.metroLayout=null;
+    state.mapTags=null;
+    $('#map-tag-panel').hidden=true;
+    $('#map-selection-summary').textContent="No lines loaded";
     $('#map-line-list').textContent=$('#map-canvas').textContent='';
     $('#map-render-panel').hidden=true;
     REALNET.gameLayer?.clearLayers();
@@ -1480,8 +1547,10 @@ function resetSaveViews() {
     network:null, allStations:{}, signals:[], savereaderTrains:[], alignList:[],
     lineTimetable:null, analysis:null, plan:null, gameVersion:null, saveHealth:null,
     saveOverview:null, opsAnalyze:null, reference:null, referenceCandidates:[],
-    mapSvg:null, metroLayout:null, mapSelected:new Set(), binderBinding:null, pendingMap:null, mapFromExport:false
+    mapSvg:null, metroLayout:null, mapSelected:new Set(), mapTags:null, binderBinding:null, pendingMap:null, mapFromExport:false
   });
+  $('#map-tag-panel').hidden=true;
+  $('#map-selection-summary').textContent="No lines loaded";
   for (const layer of [REALNET.gameLayer, REALNET.signalLayer, REALNET.trackLayer]) layer?.clearLayers();
   for (const id of ['#realnet-read-count','#map-canvas','#map-line-list','#timetable-lines','#ttd-w-stoplist',
       '#pair-list','#schedule-list','#binder-fleet-list','#repair-list','#recover-target','#reference-list',
@@ -2232,13 +2301,14 @@ $('#fix-button').addEventListener('click',()=>{
 });
 $('#load-map-save').onclick=()=>$('#realnet-read-save').click();
 $('#realnet-route').onclick=()=>{if(window.autotrackWaypoints(REALNET.pins.map(p=>[p.lng,p.lat])))switchView('autotrack');};
-$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return $('#load-map-save').click(); startTask('map-data',{export:$('#export-select').value}); });
+$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return toast("In Overview, select a game timetable export in JSON.",true); startTask('map-data',{export:$('#export-select').value}); });
 $('#draw-map').addEventListener('click',drawTransitMap);
 $('#export-map-svg').addEventListener('click',exportMapSvg);
 $('#export-map-json').addEventListener('click',()=>{if(mapRedrawTimer)drawTransitMap();exportMapJson();});
 $('#map-export-save').addEventListener('click',()=>saveMapExportFolder());
 $('#map-export-default').addEventListener('click',()=>saveMapExportFolder(true));
 $('#map-all-labels').addEventListener('change',drawTransitMap);
+$('#map-show-ids').addEventListener('change',drawTransitMap);
 $('#map-label-format').addEventListener('change',drawTransitMap);
 $('#map-curved').addEventListener('change',drawTransitMap);
 function updateMapStyleControls() {
@@ -2337,6 +2407,32 @@ $('#map-clear').addEventListener('click',()=>selectVisibleMapLines('none'));
 $('#map-select-service').addEventListener('click',()=>selectVisibleMapLines('service'));
 $('#map-clear-all').addEventListener('click',()=>{state.mapSelected?.clear();renderMapLineList();drawTransitMap();});
 $('#map-line-search').addEventListener('input',renderMapLineList);
+$('#map-tag-expand').addEventListener('click',e=>{
+  e.currentTarget.setAttribute('aria-expanded',String($('#map-tag-picker').hidden));
+  renderMapTagSummary();
+});
+$('#map-tag-search').addEventListener('input',renderMapTagOptions);
+$('#map-tag-reset').addEventListener('click',resetMapTagFilter);
+$('#map-tag-mode').addEventListener('change',e=>{
+  state.mapTags.mode=e.target.value;
+  updateMapTagScope();
+});
+$('#map-tag-descendants').addEventListener('change',e=>{
+  state.mapTags.descendants=e.target.checked;
+  renderMapTagOptions();updateMapTagScope();
+});
+$('#map-tag-options').addEventListener('change',e=>{
+  const input=e.target;
+  if(input.checked)state.mapTags.selected.add(input.value);
+  else state.mapTags.selected.delete(input.value);
+  updateMapTagScope();
+});
+$('#map-tag-active').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  state.mapTags.selected.delete(button.value);
+  renderMapTagOptions();updateMapTagScope();
+});
 $('#map-line-sort').addEventListener('change',renderMapLineList);
 $('#map-only-selected').addEventListener('change',renderMapLineList);
 $('#map-metro-theme').addEventListener('change',()=>{ $('#map-style').value='metro';updateMapStyleControls();$('#map-metro-orientation').value=$('#map-metro-theme').value==='atlas'?'v':'h';$('#map-zoom').value='fit';drawTransitMap(); });

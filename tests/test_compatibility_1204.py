@@ -50,6 +50,37 @@ def network():
             table(7, 1) + ident(7) + b'asset' + tags)
 
 
+def test_map_tags_from_inline_route_fields_and_long_utf8_names():
+    name = '大城市轨道交通运营管理有限公司'.encode()
+    raw = network().replace(b'\x03Bus', u(len(name)) + name)
+    raw = raw.replace(b'payload', b'\x02' + ident(2) + ident(2, 1))
+    raw = raw.replace(b'\x01R\0', u(len(name)) + name + b'\0')
+    routes = sr.read_lines_from_raw(raw, map_metadata=True)
+    assert [ln.tags for ln in routes] == [[], ['0x67']]
+    assert all(ln.code == name.decode() and len(ln.stops) == 2 for ln in routes)
+    assert style.tag_table(raw, max_name=256).tags['0x67']['name'] == name.decode()
+    assert style.tag_table(raw, max_name=256).tags['0x68']['name'] == 'Rail'
+    damaged = raw.replace(b'\x01\xce\x01', b'\x01\xcf\x01', 1)
+    assert sr.read_lines_from_raw(damaged, map_metadata=True)[1].tags is None
+
+
+def test_map_export_line_tags_keep_hierarchy_and_ignore_schedule_and_station_tags(tmp_path):
+    import argparse
+    import json
+    path = tmp_path / 'export.json'
+    path.write_text(json.dumps([
+        dict(id='0x11', name='城市', **{'class': 'Tag'}),
+        dict(id='0x12', name='地铁', parent_id='0x11', **{'class': 'Tag'}),
+        dict(id='a', name='A', lonlat=[20, 10], tags=['0x11'], **{'class': 'Station'}),
+        dict(id='b', name='B', tags=['0x11'], **{'class': 'Schedule'}),
+        *[dict(id=str(i), name='同名', stops=[dict(station_id='a')], **{'class': 'Line'}, **fields)
+          for i, fields in enumerate([dict(tags=['0x12','0x12']), dict(tags=[]), {}, dict(tags='invalid')])]
+    ]), encoding='utf8')
+    result = backend.command_map_data(argparse.Namespace(export=path))
+    assert result['tags'][1]['parent'] == '0x11'
+    assert [l['tags'] for l in result['lines']] == [['0x12'], [], None, None]
+
+
 def depot_network(*, station_icon=b'\0\0\0\1', line_icon=b'\0\0\0\1\1',
                   schedule_icon=b'\0\x05icons\x21textures/line/icon_line_depot.svg\0\1',
                   track=0, shared=False, station_setting=0):

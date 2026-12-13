@@ -1,5 +1,61 @@
 /* Metro schematic: shared station identity, parallel colours on shared edges,
  * and orthogonal/45-degree segments. Display coordinates never modify saves. */
+// Use IDs throughout. Different regions can share tag and line names.
+// Keep verified empty assignments distinct from unsupported/absent fields.
+function mapTagIndex(lines,tags) {
+  const definitions=new Map(tags.map(t=>[String(t.id),t]));
+  const entries=new Map(),direct=new Map(),expanded=new Map();
+  const labels=new Map([['!none','未标记'],['!unknown','标签未识别']]);
+  function entry(id) {
+    if(entries.has(id))return entries.get(id);
+    const path=[],seen=new Set();
+    let key=id;
+    while(key&&key!=='0x0'&&!seen.has(key)){
+      seen.add(key);
+      const def=definitions.get(key);
+      path.push(String(def?.name||labels.get(key)||key));
+      key=String(def?.parent||'');
+    }
+    const label=path.reverse().join(' › ');
+    const option={id,label,ancestors:seen,exact:0,total:0};
+    entries.set(id,option);
+    return option;
+  }
+  for(const line of lines){
+    const own=new Set(!Array.isArray(line.tags)?['!unknown']:line.tags.length?line.tags.map(String):['!none']);
+    const all=new Set();
+    for(const id of own){
+      const item=entry(id);
+      item.exact++;
+      for(const key of item.ancestors)all.add(key);
+    }
+    for(const id of all)entry(id).total++;
+    direct.set(line,own);expanded.set(line,all);
+  }
+  const compare=new Intl.Collator(globalThis.document?.documentElement?.lang||'en',{numeric:true}).compare;
+  const options=[...entries.values()].sort((a,b)=>Number(labels.has(a.id))-Number(labels.has(b.id))||compare(a.label,b.label));
+  return {entries,options,definitions,direct,expanded,selected:new Set(),mode:'any',descendants:true};
+}
+function scopedMapLines(lines,index) {
+  if(!index?.selected.size)return lines;
+  const match=index.descendants?index.expanded:index.direct,keys=[...index.selected];
+  return lines.filter(line=>{
+    const values=match.get(line);
+    return index.mode==='all'?keys.every(id=>values.has(id)):keys.some(id=>values.has(id));
+  });
+}
+function mapTagExport(lines,index) {
+  const ids=new Set();
+  for(const line of lines)for(const id of index.expanded.get(line))ids.add(id);
+  return {tags:[...ids].filter(id=>index.definitions.has(id)).map(id=>index.definitions.get(id)),
+    tag_filter:{ids:[...index.selected],mode:index.mode,include_descendants:index.descendants}};
+}
+function mapStationHasName(id,name) {
+  const value=String(name||'').trim();
+  if(!value)return false;
+  const fallback=value.match(/^(?:[^0-9]*\s)?(0x[\da-f]+)$/i);
+  return !fallback||fallback[1].toLowerCase()!==String(id).toLowerCase();
+}
 function metroBranchFamily(name) {
   return String(name||'').normalize('NFKC').trim()
     .replace(/\s+daily$/i,'')

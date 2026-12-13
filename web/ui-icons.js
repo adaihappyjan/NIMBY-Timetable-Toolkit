@@ -81,6 +81,7 @@
     warning: 'M12 3 2 21h20zM12 10v4m0 3v.3',
     compare: 'M12 3v18M8 6H3v12h5m8-12h5v12h-5',
     sort: 'M3 5h12M3 10h8M3 15h4M17 9v12m-4-4 4 4 4-4',
+    filter: 'M3 4h18l-7 8v6l-4 2v-8z',
     power: 'M12 3v9M7 5a9 9 0 1 0 10 0',
     start: 'M6 4v16l14-8z',
     stop: 'M5 5h14v14H5z',

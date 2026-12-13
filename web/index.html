@@ -682,13 +682,32 @@
               <button class="text-button" id="map-clear-all" data-icon="none">取消全部线路</button>
             </div>
           </div>
+          <section id="map-tag-panel" hidden aria-label="按线路标签筛选">
+            <div class="map-tag-head">
+              <button id="map-tag-expand" type="button" class="text-button" data-icon="filter" aria-expanded="true" aria-controls="map-tag-picker">按线路标签筛选</button>
+              <span id="map-tag-summary" role="status"></span>
+              <button id="map-tag-reset" type="button" class="text-button" data-icon="restore">清除标签筛选</button>
+            </div>
+            <div id="map-tag-active"></div>
+            <div id="map-tag-picker">
+              <div class="map-tag-tools">
+                <input type="search" id="map-tag-search" aria-label="搜索标签或分类" placeholder="搜索标签或分类" autocomplete="off">
+                <select id="map-tag-mode" aria-label="多标签匹配方式">
+                  <option value="any">匹配任一标签</option>
+                  <option value="all">同时匹配全部标签</option>
+                </select>
+                <label class="map-toggle"><input type="checkbox" id="map-tag-descendants" checked>包含子标签</label>
+              </div>
+              <div id="map-tag-options" role="group" aria-label="线路标签"></div>
+            </div>
+          </section>
           <div class="map-list-tools">
             <label>搜索线路<input id="map-line-search" type="search" placeholder="线路名称、编号或沿线站名" autocomplete="off"></label>
             <label>排序<select id="map-line-sort"><option value="name-asc">名称 A–Z（自然排序）</option><option value="name-desc">名称 Z–A</option><option value="code-asc">线路编号 ↑</option><option value="stops-desc">站数 多 → 少</option><option value="stops-asc">站数 少 → 多</option><option value="selected-first">已选优先</option></select></label>
             <label class="map-toggle"><input id="map-only-selected" type="checkbox">只看已选</label>
             <p id="map-selection-summary" role="status">尚未载入线路</p>
           </div>
-          <p class="map-selection-note">搜索只过滤列表，不改变勾选或图表；被隐藏的已选线路仍会绘制和导出。</p>
+          <p class="map-selection-note">标签限定绘图和导出范围，清除筛选可恢复范围外的勾选。文字搜索和“只看已选”仅过滤列表。</p>
           <div id="map-line-list" class="map-line-grid"><div class="placeholder">选择存档后点“从存档绘图”。也可读取游戏导出的 Timetable Export JSON。</div></div>
           <details class="map-branch-controls">
             <summary>同线路分支分组（仅影响地铁线网图）</summary>
@@ -699,7 +718,7 @@
               <button id="map-branch-independent" data-icon="turnout" type="button">将已选设为独立线路</button>
               <button id="map-branch-auto" data-icon="corridor" type="button">已选恢复自动识别</button>
             </div>
-            <p>作用于全部已勾选线路，包括被搜索隐藏的线路；建议先清空勾选，再选择需要分组的分支。同组采用列表数据中第一条线路的颜色，共用相邻站间只画一次，站序不同的区间仍保留。重新载入数据会清除手动分组；导出线路图 JSON 会记录分组。不修改游戏线路或存档。</p>
+            <p>分组作用于标签范围内的所有已选线路，包括被文字搜索隐藏的线路。同组采用列表数据中第一条线路的颜色，共用相邻站间只画一次，站序不同的区间仍保留。重新载入数据会清除手动分组，导出线路图 JSON 会记录分组。此操作不会修改游戏线路或存档。</p>
           </details>
         </article>
         <article class="panel" id="map-render-panel" hidden>
@@ -725,6 +744,7 @@
                 </select>
               </label>
               <label class="map-toggle"><input type="checkbox" id="map-all-labels"> 显示所有站名</label>
+              <label class="map-toggle"><input type="checkbox" id="map-show-ids"> 显示无名站编号</label>
               <label class="map-toggle" id="map-label-format-wrap">站名排版
                 <select id="map-label-format">
                   <option value="auto">双语分行</option>

@@ -1,0 +1,14 @@
+NIMBY Timetable Toolkit v2.5.2
+按标签绘制线路图
+
+• 从存档或游戏时刻表 JSON 读取线路标签。可搜索完整分类路径，默认包含子标签。
+• 多选标签时可匹配任一项，或要求同时满足全部条件。绘图、手动分组和 SVG、JSON 导出均遵循筛选范围。
+• 清除标签筛选后可恢复范围外的勾选。未标记和无法读取标签的线路分别显示。
+• 改进长标签与长线路编号的读取。缺少站名时保留站点，可按需显示编号。绘图不会修改存档。
+
+Filter transit maps by line tags
+
+• Read line tags from a save or a game timetable export. Search full category paths and include child tags by default.
+• Match any or all selected tags. The same filter applies to drawing, manual grouping and SVG and JSON exports.
+• Clear the filter to restore selections outside the current scope. Untagged lines and lines with unreadable tags are listed separately.
+• Improved support for long tags and line codes. Unnamed stations keep their markers with optional ID labels. Drawing a map leaves your save unchanged.

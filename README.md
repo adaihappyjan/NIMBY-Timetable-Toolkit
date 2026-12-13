@@ -10,7 +10,7 @@ A local toolkit by **adaihappyjan** for planning services, editing timetables an
 2. Extract the entire archive and run **NIMBYToolkit.exe**. The package includes Python and Node.js.
 3. Select a save in **Overview & health** and wait for the automatic checks. No JSON export is needed.
 
-[v2.5.1](docs/RELEASE_2.5.1.txt) improves large network maps with stacked bilingual labels, shorter callouts, station search and large SVG exports.
+[v2.5.2](docs/RELEASE_2.5.2.txt) filters maps and exports by line tags, including nested categories and combinations of tags.
 
 [v2.4.2](docs/RELEASE_2.4.2.txt) supports tagged stations. To report a problem, use **Copy feedback log** in the error panel or **Line workspace → Tasks and verification**. You can also download a TXT file. The last 100 entries stay on this device until you choose to share them.
 

@@ -550,15 +550,18 @@ function mapLabelPlan(graph,sourceLines,style) {
   const ends=new Set(sourceLines.flatMap(l=>[String(l.stops[0]),String(l.stops.at(-1))]));
   const all=$('#map-all-labels').checked,format=$('#map-label-format')?.value||'auto';
   const items=[];
+  const showIds=$('#map-show-ids')?.checked;
   for(const [id,node] of graph.nodes){
     const major=node.lines.size>1;
     if(!all&&!major&&!ends.has(id))continue;
-    const rows=mapNameRows(node.name,format).map((text,i)=>{
+    const name=mapStationHasName(id,node.name)?node.name:showIds?id:'';
+    if(!name)continue;
+    const rows=mapNameRows(name,format).map((text,i)=>{
       const fs=i?Math.max(6,Math.round(style.font*0.77)):style.font,weight=i?400:major?700:400;
       return {text,fs,weight,width:metroMeasure(text,fs,weight)};
     });
     const w=Math.max(...rows.map(r=>r.width))+8,h=Math.ceil(rows.reduce((v,r)=>v+r.fs*1.24,0))+5;
-    items.push({id,name:node.name,rows,w,h,priority:major?node.lines.size:ends.has(id)?1:0});
+    items.push({id,name,rows,w,h,priority:major?node.lines.size:ends.has(id)?1:0});
   }
   items.sort((a,b)=>b.priority-a.priority||b.w-a.w||a.id.localeCompare(b.id));
   const widths=items.map(i=>i.w).sort((a,b)=>a-b);

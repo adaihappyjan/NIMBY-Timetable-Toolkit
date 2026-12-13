@@ -100,6 +100,7 @@ class LineRecord:
     code: str | None
     color: str | None
     stops: list[str] = field(default_factory=list)  # ordered station id hex
+    tags: list[str] | None = None  # None = unknown, [] = verified untagged
 
 
 @dataclass
@@ -252,15 +253,18 @@ def _route_color(raw: bytes, cur: int):
     return None, cur
 
 
-def read_lines_from_raw(raw: bytes) -> list[LineRecord]:
+def read_lines_from_raw(raw: bytes, *, map_metadata=False) -> list[LineRecord]:
     """Lines are stored on the name-bearing (Schedule, 0x6) records with stops."""
     recs = _find_name_records(raw, TYPE_SCHEDULE)
+    if map_metadata:
+        from toolkit_linestyle import map_route_fields
     starts = [r[0] for r in recs]
     out: list[LineRecord] = []
     for idx, (start, ident, name, name_end) in enumerate(recs):
         end = starts[idx + 1] if idx + 1 < len(starts) else len(raw)
         cur = name_end
         code = None
+        tags = None
         cr = _read_name(raw, cur, mn=0, mx=40)
         if cr:
             code, cur = cr
@@ -270,11 +274,21 @@ def read_lines_from_raw(raw: bytes) -> list[LineRecord]:
             stops = []
         else:
             color, color_end = _route_color(raw, cur)
+            if map_metadata:
+                # Match the actual record offset, never the display name or list order.
+                # Legacy templates can still draw when this header is unknown.
+                try:
+                    fields = map_route_fields(raw, start, end)
+                except ValueError:
+                    pass
+                else:
+                    if fields[:2] == (ident, name):
+                        code, color, tags, color_end = fields[2:]
             stops = _collect_stops(raw, color_end, end)
         out.append(LineRecord(
             id=hex(ident), name=name, code=code,
             color=("0x%08x" % color) if color else None,
-            stops=[hex(s) for s in stops],
+            stops=[hex(s) for s in stops], tags=tags,
         ))
     return out
 
@@ -464,7 +478,7 @@ class TagRecord:
     parent: str  # "0x0" for a top-level category
 
 
-def _tag_at(raw: bytes, q: int):
+def _tag_at(raw: bytes, q: int, max_name=40):
     """Parse a tag body ``[id*2][id*2][parent*2][namelen][name]`` at offset q.
 
     Tag ids are small integers (not the ``type<<48`` object ids); the id is
@@ -482,13 +496,13 @@ def _tag_at(raw: bytes, q: int):
     if not c or c[0] % 2:
         return None
     par, p = c
-    nm = _read_name(raw, p, mn=1, mx=40)
+    nm = _read_name(raw, p, mn=1, mx=max_name)
     if not nm:
         return None
     return id1 // 2, par // 2, nm[0], nm[1]
 
 
-def read_tags_from_raw(raw: bytes) -> list[TagRecord]:
+def read_tags_from_raw(raw: bytes, *, max_name=40) -> list[TagRecord]:
     """Hierarchical tag taxonomy (train purpose / gauge / power / …).
 
     Definitions sit in one cluster. Some have three zero flag bytes after
@@ -511,7 +525,7 @@ def read_tags_from_raw(raw: bytes) -> list[TagRecord]:
         q = p + 5
         if q + 3 >= n or raw[q + 2] != 0 or (raw[q] != 1 and raw[q:q+2] != bytes(2)):
             continue
-        t = _tag_at(raw, q + 3)
+        t = _tag_at(raw, q + 3, max_name)
         if t and 0 < t[0] < 0x80000:
             out.setdefault(t[0], TagRecord(id=hex(t[0]), name=t[2], parent=hex(t[1])))
             positions.append(p)
@@ -520,7 +534,7 @@ def read_tags_from_raw(raw: bytes) -> list[TagRecord]:
         hi = min(n, max(positions) + 500)
         j = lo
         while j < hi:
-            t = _tag_at(raw, j)
+            t = _tag_at(raw, j, max_name)
             if t and 0 < t[0] < 0x80000 and t[0] not in out:
                 out[t[0]] = TagRecord(id=hex(t[0]), name=t[2], parent=hex(t[1]))
                 j = t[3]
@@ -1141,18 +1155,21 @@ def read_network(
     mark, _, frame, _ = save_snapshot(save_path)
     raw = Zstd().decompress(frame)
     stations = read_stations_from_raw(raw)
-    lines = read_lines_from_raw(raw)
+    from toolkit_linestyle import tag_table
+    lines = read_lines_from_raw(raw, map_metadata=True)
     drawable = [ln for ln in lines if len(ln.stops) >= 2]
+    table = tag_table(raw, max_name=256) if any(ln.tags for ln in drawable) else None
     signals = read_signals_from_raw(raw) if include_signals else []
     trains = read_trains_from_raw(raw) if include_trains else []
     result = {
         "fingerprint": mark,
+        "tags": list(table.tags.values()) if table else [],
         "stations": [
             {"id": s.id, "name": s.name, "lon": s.lon, "lat": s.lat} for s in stations
         ],
         "lines": [
             {"id": ln.id, "name": ln.name, "code": ln.code,
-             "color": ln.color, "stops": ln.stops}
+             "color": ln.color, "stops": ln.stops, "tags": ln.tags}
             for ln in drawable
         ],
         "signals": [{"id": s.id, "lon": s.lon, "lat": s.lat} for s in signals],

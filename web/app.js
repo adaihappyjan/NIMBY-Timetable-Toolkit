@@ -1,4 +1,4 @@
-const APP_BUILD = '2.5.1';
+const APP_BUILD = '2.5.2';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -665,18 +665,62 @@ function calculatePlan() {
   } catch(e){toast(e.message,true);}
 }
 
+function mapScopedLines() {
+  return scopedMapLines(state.network?.lines||[],state.mapTags);
+}
+function renderMapTagOptions() {
+  const index=state.mapTags;
+  if(!index)return;
+  const query=$('#map-tag-search').value.trim().toLocaleLowerCase().split(/\s+/);
+  const matches=index.options.filter(item=>query.every(word=>(item.label+' '+item.id).toLocaleLowerCase().includes(word)));
+  $('#map-tag-options').innerHTML=matches.map(item=>{
+    const count=index.descendants?item.total:item.exact;
+    return `<label><input type="checkbox" value="${escapeHtml(item.id)}" ${index.selected.has(item.id)?'checked':''}><span>${escapeHtml(item.label)}</span><small>${count}</small></label>`;
+  }).join('')||'<div class="placeholder">没有匹配的标签</div>';
+}
+function renderMapTagSummary() {
+  const index=state.mapTags;
+  const count=index.options.length,active=index.selected.size;
+  const empty=!count||index.options.every(item=>item.id==='!unknown');
+  $('#map-tag-panel').hidden=!state.network.lines.length;
+  $('#map-tag-expand').disabled=empty;
+  $('#map-tag-reset').hidden=empty;
+  $('#map-tag-picker').hidden=empty||$('#map-tag-expand').getAttribute('aria-expanded')==='false';
+  $('#map-tag-summary').textContent=empty?'未读到线路标签，可手动勾选线路。':
+    active?`已选 ${active} 项 · 范围内 ${mapScopedLines().length} 条线路`:`全部线路 · ${count} 个筛选项`;
+  $('#map-tag-active').innerHTML=[...index.selected].map(id=>
+    `<button type="button" value="${escapeHtml(id)}">${escapeHtml(index.entries.get(id).label)} ×</button>`).join('');
+}
+function updateMapTagScope() {
+  renderMapTagSummary();
+  renderMapLineList();
+  drawTransitMap();
+}
+function resetMapTagFilter() {
+  const index=state.mapTags;
+  if(!index)return;
+  index.selected.clear();
+  $('#map-tag-search').value='';
+  $('#map-tag-mode').value=index.mode='any';
+  $('#map-tag-descendants').checked=index.descendants=true;
+  renderMapTagOptions();
+  $('#map-tag-options').scrollTop=0;
+  updateMapTagScope();
+}
 function renderMapData(result) {
   state.mapSvg = null; state.metroLayout = null;
-  $('#map-find').value='';
-  state.mapBranchGroups = Object.create(null);
+  $('#map-find').value=$('#map-line-search').value='';
+  $('#map-only-selected').checked=false;
   $('#map-canvas').innerHTML = '';
+  state.mapBranchGroups = Object.create(null);
   state.network = { lines: result.lines || [], stations: result.stations || {} };
   const lines = state.network.lines;
   state.mapSelected = new Set(lines.filter(l => l.stop_count > 1).map(l => String(l.id)));
-  renderMapLineList();
+  state.mapTags=mapTagIndex(lines,result.tags||[]);
+  $('#map-tag-expand').setAttribute('aria-expanded','true');
+  $('#map-render-panel').hidden=!lines.length;
+  resetMapTagFilter();
   if (!lines.length) { $('#map-line-list').innerHTML = '<div class="placeholder">这份导出没有可绘制的线路。</div>'; return; }
-  $('#map-render-panel').hidden = false;
-  drawTransitMap();
   toast(`已载入 ${lines.length} 条线路、${result.station_count} 个车站`);
 }
 function filterMapLines(lines, stations, selected, query='', order='name-asc', onlySelected=false) {
@@ -698,20 +742,27 @@ function filterMapLines(lines, stations, selected, query='', order='name-asc', o
   });
 }
 function visibleMapLines() {
-  return filterMapLines(state.network?.lines || [],state.network?.stations || {},state.mapSelected || new Set(),
+  return filterMapLines(mapScopedLines(),state.network?.stations || {},state.mapSelected || new Set(),
     $('#map-line-search').value,$('#map-line-sort').value,$('#map-only-selected').checked);
 }
 function renderMapLineList() {
   if(!state.network)return;
   const focused=document.activeElement?.classList.contains('map-line-check')?document.activeElement.value:null;
   const lines=visibleMapLines();
-  $('#map-selection-summary').textContent=`显示 ${lines.length} / ${state.network.lines.length} 条 · 共已选 ${state.mapSelected.size} 条`;
+  const selected=selectedMapLines().length,scope=mapScopedLines().length;
+  $('#map-selection-summary').textContent=`列表 ${lines.length} / ${scope} 条 · 范围内已选 ${selected} 条`;
+  if(!scope){
+    $('#map-line-list').innerHTML='<div class="placeholder">没有符合条件的线路。请调整标签或改用“匹配任一标签”。</div>';
+    return;
+  }
   $('#map-line-list').innerHTML = lines.map(l => {
     const c = lineColor(l.color);
     const service = l.stop_count > 1;
     const branch=state.mapBranchGroups?.[String(l.id)];
+    const path=(l.tags||[]).map(id=>state.mapTags.entries.get(String(id)).label).join(' · ');
+    const tags=path?`<small class="map-line-tags" title="${escapeHtml(path)}">${escapeHtml(path)}</small>`:'';
     const badge=branch?` · ${branch==='!independent'?'保持独立':`分组：${branch}`}`:'';
-    return `<label class="map-line-option"><input class="map-line-check" type="checkbox" value="${escapeHtml(l.id)}" data-service="${service ? 1 : 0}" ${state.mapSelected.has(String(l.id)) ? 'checked' : ''}><span class="line-swatch" style="background:${c}"></span><span><strong>${escapeHtml(l.name)}</strong><small>${escapeHtml(l.code || '')}${l.code ? ' · ' : ''}${l.stop_count} 站${escapeHtml(badge)}</small></span></label>`;
+    return `<label class="map-line-option"><input class="map-line-check" type="checkbox" value="${escapeHtml(l.id)}" data-service="${service ? 1 : 0}" ${state.mapSelected.has(String(l.id)) ? 'checked' : ''}><span class="line-swatch" style="background:${c}"></span><span><strong>${escapeHtml(l.name)}</strong><small>${escapeHtml(l.code || '')}${l.code ? ' · ' : ''}${l.stop_count} 站${escapeHtml(badge)}</small>${tags}</span></label>`;
   }).join('') || '<div class="placeholder">没有匹配线路。请修改搜索词或关闭“只看已选”；已有勾选不会因此取消。</div>';
   if(focused!==null){const inputs=$$('.map-line-check');(inputs.find(el=>el.value===focused)||inputs[0]||$('#map-line-search')).focus({preventScroll:true});}
 }
@@ -725,7 +776,7 @@ function selectVisibleMapLines(mode) {
   renderMapLineList();drawTransitMap();
 }
 function selectedMapLines() {
-  return (state.network?.lines || []).filter(l => state.mapSelected?.has(String(l.id)));
+  return mapScopedLines().filter(l => state.mapSelected?.has(String(l.id)));
 }
 function setMapBranchGroup(mode) {
   const lines=selectedMapLines(),name=$('#map-branch-name').value.trim();
@@ -812,6 +863,8 @@ function drawTransitMap() {
       if(hidden)status.textContent+=' 密集处保留站点，悬停可看全名。可缩小字号或减少线路。';
       if(missing)status.textContent+=` ${missing} 个站点引用缺坐标，已断开对应连接。`;
     }
+    if(status&&state.mapSvg&&state.mapUnnamed&&!$('#map-show-ids').checked)
+      status.textContent+=` ${state.mapUnnamed} 个车站缺少名称，已保留站点。可显示编号或从时刻表 JSON 载入站名。`;
   } catch(error) {
     state.mapSvg=null;state.metroLayout=null;
     $('#map-canvas').textContent='这次绘图未完成。请减少所选线路后重试，或将下方错误信息反馈给开发者。';
@@ -827,9 +880,15 @@ function drawTransitMapContent() {
   if (!state.network) {state.mapSvg=null;state.metroLayout=null;$('#map-canvas').textContent='请先从存档或时刻表 JSON 载入线路。';return;}
   const stations = state.network.stations;
   const lines = mapRouteLines(selectedMapLines(),stations).filter(l => l.stops.length >= 2);
+  state.mapUnnamed=new Set(lines.flatMap(l=>l.stops).filter(id=>stations[id]&&!mapStationHasName(id,stations[id].name))).size;
   state.mapDrawnCount=lines.length;
   const canvas = $('#map-canvas');
-  if (!lines.length) { state.mapSvg=null; state.metroLayout=null; canvas.innerHTML = '<div class="placeholder">请至少选择一条有 2 站以上的线路。</div>'; return; }
+  if (!lines.length) {
+    state.mapSvg=null;state.metroLayout=null;
+    canvas.innerHTML=mapScopedLines().length?'<div class="placeholder">请至少选择一条有 2 站以上的线路。</div>':
+      '<div class="placeholder">没有符合条件的线路。请调整标签或改用“匹配任一标签”。</div>';
+    return;
+  }
   if (mapStyle() === 'strip') { state.metroLayout=null; drawStripDiagram(lines, stations); applyMapZoom(); return; }
   if (mapStyle() === 'metro') { drawMetroDiagram(lines, stations); applyMapZoom(); return; }
   state.metroLayout = null;
@@ -934,12 +993,14 @@ function svgEl(name, attrs) {
 }
 // Metro-sticker single-line strip diagram (like the printed line maps at stations).
 // One evenly-spaced strip per selected line, with terminus caps, interchange
-// rings and transfer badges pulled from the whole network. Text uses inline
+// rings and transfer badges pulled from the current tag scope. Text uses inline
 // attributes so the SVG export stays faithful without external CSS.
 function drawStripDiagram(lines, stations) {
   const canvas = $('#map-canvas');
   const vertical = ($('#map-orient')?.value || 'h') === 'v';
-  const allLines = state.network.lines || [];
+  const allLines = mapScopedLines();
+  const showIds=$('#map-show-ids').checked;
+  const stationText=id=>mapStationHasName(id,stations[id].name)?stations[id].name:showIds?id:'';
   const stationLines = {};
   allLines.forEach(l => [...new Set(l.stops)].forEach(id => { (stationLines[id] || (stationLines[id] = [])).push(l); }));
   const rows = lines.map(l => ({ line: l, stops: l.stops.filter(id => stations[id]) })).filter(r => r.stops.length >= 2);
@@ -988,7 +1049,7 @@ function drawStripDiagram(lines, stations) {
     // Space above each strip for the (angled) full station names, space below for
     // the vertical stack of every transfer badge; horizontal gap widens so a
     // station's badge column never touches its neighbour's.
-    const maxNameW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stations[id].name, nameFS))));
+    const maxNameW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stationText(id), nameFS))));
     const maxBadgeW = Math.max(0, ...rows.flatMap(r => r.stops.flatMap(id => badgesFor[r.line.id + '|' + id].map(b => pillW(b.label, badgeFS)))));
     const maxTransfers = Math.max(0, ...rows.flatMap(r => r.stops.map(id => badgesFor[r.line.id + '|' + id].length)));
     const localGap = Math.max(gap, maxBadgeW + 12);
@@ -1017,7 +1078,7 @@ function drawStripDiagram(lines, stations) {
         dot(x, yMid, term, badges.length > 0, color);
         const ny = yMid - 20;
         const nm = svgEl('text', { x: (x + 4).toFixed(1), y: ny.toFixed(1), 'text-anchor': 'start', transform: `rotate(-55 ${(x + 4).toFixed(1)} ${ny.toFixed(1)})`, 'font-family': FONT, 'font-size': term || badges.length ? nameFS : 13, 'font-weight': term || badges.length ? 800 : 500, fill: '#12202b' });
-        nm.textContent = stations[id].name; svg.appendChild(nm);
+        nm.textContent = stationText(id); svg.appendChild(nm);
         badges.forEach((b, k) => pill(x, yMid + 28 + k * (badgeFS * 1.75 + 6), b.label, b.color, badgeFS));
       });
     });
@@ -1025,7 +1086,7 @@ function drawStripDiagram(lines, stations) {
     // Each station on its own row: full name to the right, every transfer badge
     // laid out to the left. Column width grows to fit the widest name and the
     // busiest interchange so nothing overlaps.
-    const nameMaxW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stations[id].name, nameFS))));
+    const nameMaxW = Math.max(...rows.flatMap(r => r.stops.map(id => estWidth(stationText(id), nameFS))));
     const leftArea = Math.max(60, ...rows.flatMap(r => r.stops.map(id => badgeRowW(badgesFor[r.line.id + '|' + id])))) + 18;
     const maxLinePillW = Math.max(...lineLabels.map(t => pillW(t, lineFS)));
     const colW = Math.max(leftArea + 24 + nameMaxW + 44, maxLinePillW + 30);
@@ -1046,7 +1107,7 @@ function drawStripDiagram(lines, stations) {
         const badges = badgesFor[r.line.id + '|' + id];
         dot(xMid, y, term, badges.length > 0, color);
         const nm = svgEl('text', { x: (xMid + 20).toFixed(1), y: (y + 5).toFixed(1), 'text-anchor': 'start', 'font-family': FONT, 'font-size': term || badges.length ? nameFS : 13, 'font-weight': term || badges.length ? 800 : 500, fill: '#12202b' });
-        nm.textContent = stations[id].name; svg.appendChild(nm);
+        nm.textContent = stationText(id); svg.appendChild(nm);
         let bx = xMid - dotR - 12;
         badges.forEach(b => { const w = pillW(b.label, badgeFS); pill(bx - w / 2, y, b.label, b.color, badgeFS, w); bx -= (w + 7); });
       });
@@ -1081,13 +1142,16 @@ async function exportMapSvg() {
 function buildMapJsonData() {
   const lines = selectedMapLines();
   if (!lines.length) throw Error('请先载入路网并勾选需要导出的线路');
+  const lineIds=new Set(lines.map(line=>String(line.id)));
+  const branch_groups=Object.fromEntries(Object.entries(state.mapBranchGroups||{}).filter(([id])=>lineIds.has(id)));
   const ids = new Set(lines.flatMap(line => line.stops || []).map(String));
   const stations = Object.fromEntries(Object.entries(state.network.stations).filter(([id]) => ids.has(id)));
   return {schema:'nimby-toolkit-line-map.v1', exported_at:new Date().toISOString(),
     schematic_layout: mapStyle() === 'metro' ? state.metroLayout || null : null,
     toolkit_version:state.bootstrap?.app_version || '', lines, stations,
+    ...(state.mapTags?mapTagExport(lines,state.mapTags):{}),
     missing_station_ids:[...ids].filter(id=>id!=='0x0'&&!stations[id]),
-    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups:{...state.mapBranchGroups}, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value,
+    drawing:{style:mapStyle(), metro_theme:$('#map-metro-theme').value, metro_orientation:$('#map-metro-orientation').value, metro_layout:$('#map-metro-layout').value, merge_branches:$('#map-merge-branches').checked, branch_groups, transfer_style:$('#map-transfer-style').value, orientation:$('#map-orient').value, show_unnamed_ids:$('#map-show-ids').checked,
       label_format:mapStyle()==='strip'?'original':$('#map-label-format')?.value||'auto', all_labels:$('#map-all-labels').checked, curved:$('#map-curved').checked, ...mapOpts()}};
 }
 async function exportMapJson() {
@@ -1462,6 +1526,9 @@ function clearExportResults(){
     state.mapFromExport=false;
     state.pendingMap=null;
     state.network=state.mapSvg=state.metroLayout=null;
+    state.mapTags=null;
+    $('#map-tag-panel').hidden=true;
+    $('#map-selection-summary').textContent='尚未载入线路';
     $('#map-line-list').textContent=$('#map-canvas').textContent='';
     $('#map-render-panel').hidden=true;
     REALNET.gameLayer?.clearLayers();
@@ -1478,8 +1545,10 @@ function resetSaveViews() {
     network:null, allStations:{}, signals:[], savereaderTrains:[], alignList:[],
     lineTimetable:null, analysis:null, plan:null, gameVersion:null, saveHealth:null,
     saveOverview:null, opsAnalyze:null, reference:null, referenceCandidates:[],
-    mapSvg:null, metroLayout:null, mapSelected:new Set(), binderBinding:null, pendingMap:null, mapFromExport:false
+    mapSvg:null, metroLayout:null, mapSelected:new Set(), mapTags:null, binderBinding:null, pendingMap:null, mapFromExport:false
   });
+  $('#map-tag-panel').hidden=true;
+  $('#map-selection-summary').textContent='尚未载入线路';
   for (const layer of [REALNET.gameLayer, REALNET.signalLayer, REALNET.trackLayer]) layer?.clearLayers();
   for (const id of ['#realnet-read-count','#map-canvas','#map-line-list','#timetable-lines','#ttd-w-stoplist',
       '#pair-list','#schedule-list','#binder-fleet-list','#repair-list','#recover-target','#reference-list',
@@ -2228,13 +2297,14 @@ $('#fix-button').addEventListener('click',()=>{
 });
 $('#load-map-save').onclick=()=>$('#realnet-read-save').click();
 $('#realnet-route').onclick=()=>{if(window.autotrackWaypoints(REALNET.pins.map(p=>[p.lng,p.lat])))switchView('autotrack');};
-$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return $('#load-map-save').click(); startTask('map-data',{export:$('#export-select').value}); });
+$('#load-lines').addEventListener('click',()=>{ if(!$('#export-select').value)return toast('请先在“总览与体检”选择游戏导出的时刻表 JSON。',true); startTask('map-data',{export:$('#export-select').value}); });
 $('#draw-map').addEventListener('click',drawTransitMap);
 $('#export-map-svg').addEventListener('click',exportMapSvg);
 $('#export-map-json').addEventListener('click',()=>{if(mapRedrawTimer)drawTransitMap();exportMapJson();});
 $('#map-export-save').addEventListener('click',()=>saveMapExportFolder());
 $('#map-export-default').addEventListener('click',()=>saveMapExportFolder(true));
 $('#map-all-labels').addEventListener('change',drawTransitMap);
+$('#map-show-ids').addEventListener('change',drawTransitMap);
 $('#map-label-format').addEventListener('change',drawTransitMap);
 $('#map-curved').addEventListener('change',drawTransitMap);
 function updateMapStyleControls() {
@@ -2333,6 +2403,32 @@ $('#map-clear').addEventListener('click',()=>selectVisibleMapLines('none'));
 $('#map-select-service').addEventListener('click',()=>selectVisibleMapLines('service'));
 $('#map-clear-all').addEventListener('click',()=>{state.mapSelected?.clear();renderMapLineList();drawTransitMap();});
 $('#map-line-search').addEventListener('input',renderMapLineList);
+$('#map-tag-expand').addEventListener('click',e=>{
+  e.currentTarget.setAttribute('aria-expanded',String($('#map-tag-picker').hidden));
+  renderMapTagSummary();
+});
+$('#map-tag-search').addEventListener('input',renderMapTagOptions);
+$('#map-tag-reset').addEventListener('click',resetMapTagFilter);
+$('#map-tag-mode').addEventListener('change',e=>{
+  state.mapTags.mode=e.target.value;
+  updateMapTagScope();
+});
+$('#map-tag-descendants').addEventListener('change',e=>{
+  state.mapTags.descendants=e.target.checked;
+  renderMapTagOptions();updateMapTagScope();
+});
+$('#map-tag-options').addEventListener('change',e=>{
+  const input=e.target;
+  if(input.checked)state.mapTags.selected.add(input.value);
+  else state.mapTags.selected.delete(input.value);
+  updateMapTagScope();
+});
+$('#map-tag-active').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  state.mapTags.selected.delete(button.value);
+  renderMapTagOptions();updateMapTagScope();
+});
 $('#map-line-sort').addEventListener('change',renderMapLineList);
 $('#map-only-selected').addEventListener('change',renderMapLineList);
 $('#map-metro-theme').addEventListener('change',()=>{ $('#map-style').value='metro';updateMapStyleControls();$('#map-metro-orientation').value=$('#map-metro-theme').value==='atlas'?'v':'h';$('#map-zoom').value='fit';drawTransitMap(); });

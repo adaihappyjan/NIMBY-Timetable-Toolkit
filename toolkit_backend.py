@@ -1329,11 +1329,23 @@ def command_map_data(args: argparse.Namespace) -> dict:
     emit_progress("map", 1, 2, "正在读取线路与车站坐标…")
     objects = load_objects(args.export)
     lines, stations = extract_network(objects)
+    tags = []
+    assignments = {}
+    for obj in objects:
+        if obj.get("class") == "Tag" and obj.get("id") and obj.get("name"):
+            tags.append({"id": obj["id"], "name": obj["name"], "parent": obj.get("parent_id") or "0x0"})
+        elif obj.get("class") == "Line":
+            values = obj.get("tags")
+            if isinstance(values, list) and all(isinstance(v, str) and v and v != "0x0" for v in values):
+                assignments[obj["id"]] = list(dict.fromkeys(values))
+    for line in lines:
+        line["tags"] = assignments.get(line["id"])
     referenced = {sid for line in lines for sid in line["stops"]}
     stations = {sid: data for sid, data in stations.items() if sid in referenced}
     emit_progress("map", 2, 2, "线路数据就绪")
     return {
         "action": "map-data",
+        "tags": tags,
         "export": str(args.export),
         "lines": lines,
         "stations": stations,
@@ -1933,6 +1945,7 @@ def command_network_read(args: argparse.Namespace) -> dict:
             "color": ln["color"] or "",
             "stops": ln["stops"],
             "stop_count": len(ln["stops"]),
+            "tags": ln.get("tags"),
         }
         for ln in net["lines"]
     ]
@@ -1942,6 +1955,7 @@ def command_network_read(args: argparse.Namespace) -> dict:
     emit_progress("network", 3, 3, "路网数据就绪")
     return {
         "action": "network-read",
+        "tags": net.get("tags", []),
         "fingerprint": net["fingerprint"],
         "save": str(args.save),
         "lines": lines,

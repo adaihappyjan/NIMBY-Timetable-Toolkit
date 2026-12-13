@@ -158,6 +158,16 @@ and points manually. Original saves are not overwritten.
 Read the save directly or load a game timetable export. Send 2–40 ordered map
 pins to Auto Track as waypoints and review the route before writing a blueprint.
 
+Use **Filter by line tags** to narrow both the map and exports. The picker
+lists tags assigned to lines and their parent categories. It includes child
+tags by default. For a city and a service type, choose **Match all tags**.
+Use **Match any tag** to combine several cities. Clear the filter to restore
+the previous selections outside the current scope. **Clear all lines**
+clears every check, including those outside the filter. Untagged lines and
+lines with unreadable tag data are separate. If tag data is unavailable,
+select lines manually. Stations without stored names keep their markers.
+Enable **Show unnamed station IDs** to see their IDs.
+
 Select lines, then draw a geographic, octolinear, metro,
 grid or strip map. Search/sort does not cancel hidden selections. Branch grouping
 merges shared sections of the same line, not unrelated lines with the same origin.
