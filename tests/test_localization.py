@@ -51,6 +51,8 @@ def test_backend_message_catalog_is_complete():
 
 
 def test_display_translation_preserves_player_data_and_template_captures():
+    assert locale.translate_message('[STATION-RECORD] 仅识别出 1 / 2 条记录，首个未识别的位置为 1。') == (
+        '[STATION-RECORD] Recognized only 1 / 2 records. First unread record at position 1.')
     data = {'error':'所选站点不在当前存档，请重新自动读取',
             'name':'所选站点不在当前存档，请重新自动读取',
             'station_name':'中央车站', 'path':'D:/铁路/最新存档.nimbyrails5',

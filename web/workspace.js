@@ -89,7 +89,9 @@
       <div class="ws-tools"><button id="ws-diag-status" data-icon="diagnostic">检查文件安装状态</button><button id="ws-diag-install" data-icon="import">安装只读诊断模组</button></div><p id="ws-diag-state">安装状态未读取；游戏内启用状态无法从文件存在与否推断。</p>
       <details><summary>安装工具箱生成的规则 / 车辆包</summary><p>先在“脚本规则”或“车辆工坊”生成包，再刷新列表。仅允许安装带本工具生成凭证且未被改动的包，不覆盖同名模组。</p><select id="ws-mod-package" aria-label="生成的模组包"></select><button id="ws-mod-refresh" data-icon="refresh">刷新生成包</button><button id="ws-mod-install" data-icon="import">安装选中包</button></details>
       <label>日志内容<textarea id="ws-log" rows="6" placeholder="粘贴包含 NIMBY_DIAG| 的日志，最多 500 KB"></textarea></label><button id="ws-log-parse" data-icon="diagnostic">解读日志</button><div id="ws-log-result"></div></article>
-    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>任务中心与分步验收</h3><p>存档写入串行保护；兼容导出检查最多使用两个进程，并对大存档降低并行数。写入期间不能强制取消。</p><button id="ws-tasks-refresh" data-icon="refresh">刷新任务历史</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
+    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>任务中心与分步验收</h3>
+      ${feedbackControls()}
+      <p>存档写入串行保护；兼容导出检查最多使用两个进程，并对大存档降低并行数。写入期间不能强制取消。</p><button id="ws-tasks-refresh" data-icon="refresh">刷新任务历史</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
   const filters=$('#ws-search').parentElement;
   const stage=document.createElement('article');stage.id='ws-stage';stage.className='ws-notice';stage.hidden=true;filters.before(stage);
@@ -121,7 +123,7 @@
           <button data-go="autotrack" ${!ok||r.track.error?'disabled':''}>自动铺轨 · ${r.track.count||0} 节点</button>
           <button data-go="linestyle">${v.save_release==='1.19.10'?'游戏标签库':'给线路换图标'}</button>
           <button data-go="refresh">重新检查</button></div>
-          <p>图标 · ${r.icons?`${r.icons.paired} / ${r.icons.count} 条通过配对`:'未确认'}　标签库 · ${r.tags?`${r.tags.count} 个 · ${r.tags.writable?'可新增':'只读'}`:'未确认'}</p>
+          <p>图标 · ${r.icons?`${r.icons.paired} / ${r.icons.count} 条通过配对`:esc(r.icon_check?.error || '未确认')}　标签库 · ${r.tags?`${r.tags.count} 个 · ${r.tags.writable?'可新增':'只读'}`:'未确认'}</p>
           <p>时刻表 · ${t.error?'未读出':ok&&!t.issues.length?'可预览修改':'需逐项检查'}　轨道 · ${r.track.error?'未读出':ok?'可预览蓝图':'只读'}　写入前仍会校验所选对象。</p>
           <small>${t.error?esc(t.error):`堆积 ${t.stacked} · 共享 ${t.shared} · 异常 ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
             ${r.track.error?esc(r.track.error):` · 蓝图节点 ${r.track.planned}${r.track.mod_types?` · ${r.track.mod_types} 种模组轨道`:''}${r.track.free_slots?` · 已保留轨道空槽 ${r.track.free_slots}`:''}`}</small>

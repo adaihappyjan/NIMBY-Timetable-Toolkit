@@ -1,4 +1,4 @@
-const APP_BUILD = '2.4.1';
+const APP_BUILD = '2.4.2';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -33,12 +33,71 @@ function formatBytes(bytes = 0) {
   if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`;
   return `${(bytes / 1073741824).toFixed(2)} GB`;
 }
-function toast(message, error = false) {
+function toast(message, error = false, task = null) {
   const el = $('#toast'); el.textContent = message; el.className = `toast${error ? ' error' : ''}`; el.hidden = false;
-  if (error) showErrorHelp(message);
+  if (error) showErrorHelp(message, task);
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 5500);
 }
-function showErrorHelp(message) {
+function feedbackControls() {
+  return `<div class="feedback-panel">
+    <div class="feedback-actions">
+      <button type="button" data-feedback="copy" data-icon="copy">Copy feedback log</button>
+      <button type="button" data-feedback="download" data-icon="save">Download log</button>
+      <button type="button" data-feedback="view" data-icon="preview" aria-expanded="false">View log</button>
+    </div>
+    <small>Only the last 100 entries are kept locally. Logs exclude paths, station names and save contents. Nothing is uploaded automatically.</small>
+    <div role="status"></div>
+    <textarea readonly hidden rows="7" aria-label="Feedback log"></textarea>
+  </div>`;
+}
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-feedback]');
+  if (!button) return;
+  const panel = button.closest('.feedback-panel'), action = button.dataset.feedback;
+  const status = panel.querySelector('[role="status"]'), output = panel.querySelector('textarea');
+  function display(text) {
+    output.value = text;
+    output.hidden = false;
+    output.scrollTop = output.scrollHeight;
+    panel.querySelector('[data-feedback="view"]').setAttribute('aria-expanded','true');
+  }
+  if (action === 'view' && !output.hidden) {
+    output.hidden = true;
+    button.setAttribute('aria-expanded','false');
+    return;
+  }
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    const {log} = await api('/api/feedback');
+    if (action === 'view') display(log);
+    if (action === 'copy') {
+      try {
+        await navigator.clipboard.writeText(log);
+        status.textContent = "Log copied. You can paste it into your report.";
+      } catch {
+        display(log);
+        output.focus();
+        output.select();
+        status.textContent = "Press Ctrl+C to copy the selected log.";
+      }
+    }
+    if (action === 'download') {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['\ufeff', log], {type:'text/plain;charset=utf-8'}));
+      link.download = `NIMBY-Toolkit-feedback-${timestamp()}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  } catch {
+    status.textContent = "Could not load the log. Check that the toolkit is still running.";
+  } finally {
+    button.disabled = false;
+  }
+});
+function showErrorHelp(message, task = null) {
   let box = $('#error-help');
   if (!box) {
     box = document.createElement('aside'); box.id = 'error-help'; box.className = 'error-help';
@@ -47,13 +106,21 @@ function showErrorHelp(message) {
   const detail = String(message);
   let next = "Keep the diagnostic information below. If a new copy exists, inspect it in game before deciding to use it. Do not overwrite the original.";
   if (/更新|回滚|恢复不完整|update|rollback|restor/i.test(detail)) next = "Check the installation/recovery status below. If restoration is incomplete, stop using the app, retain logs and backups, and extract a complete release again. This is an application-update issue; re-exporting game timetables will not fix it.";
+  else if (/^\[(STATION|REGISTRY|LINE|SCHEDULE|RECORD|OBJECT|TRACK)[A-Z-]*\]/.test(detail)) next = "The save failed a structural check. The operation stopped. Keep the original save and send the feedback log to the author.";
   else if (/JSON|export|不匹配|missing from export/i.test(detail)) next = "Check the file type first. For timetable data, pause and save in game, keep it paused and export Timetable Export JSON. Refresh the overview and verify that save/export pair.";
   else if (/Permission|权限|拒绝访问/i.test(detail)) next = "Choose a writable folder, check free space and file locks, then retry. Do not disable system security.";
   else if (/Node|组件缺失/i.test(detail)) next = "Extract the complete portable package again, retaining runtime. Source installations need Node.js 22+. Re-exporting timetables is not required.";
   else if (/指纹|预览.*变化|存档.*变化|fingerprint|(?:preview|save|file).*changed/i.test(detail)) next = "Input files changed after preview. Refresh, reload and preview again before writing. Do not bypass verification.";
   else if (/轨道表|索引|结构|版本|track table|index|structure|version/i.test(detail)) next = "This structure cannot be recognized reliably, so writing is blocked. Keep the original save and diagnostics for investigation. Re-exporting JSON may not resolve this.";
   else if (/Order ID|Timing|Enter|Exit/.test(detail)) next = "Check the order fields. Leave new order IDs blank for automatic assignment. The line, entry stop, exit stop and timing point must use the same line's stop sequence.";
-  box.innerHTML = `<button type="button" data-icon="close" aria-label="Close error details">Off</button><strong>Operation incomplete</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>This message does not confirm a successful write or rollback. Check the task result and output files.</p><details><summary>Show diagnostics (copy when reporting issues)</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  const id = task?.task_id?.slice(0,8);
+  box.innerHTML = `<button type="button" data-icon="close" aria-label="Close error details">Dismiss</button>
+    <strong>Operation incomplete</strong>${id ? ` · #${escapeHtml(id)}` : ''}
+    <p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p>
+    ${detail.length>300 ? `<details><summary>View full error</summary><pre>${escapeHtml(detail)}</pre></details>` : ''}
+    <p>${escapeHtml(next)}</p>
+    ${task?.feedback_saved === false ? "<p>This event could not be logged. Please keep a screenshot of the error.</p>" : ''}
+    ${feedbackControls()}`;
   window.ToolkitIcons?.mount(box);
   box.querySelector('button').onclick = () => box.remove();
 }
@@ -1919,7 +1986,7 @@ async function pollOnce() {
       else { toast(`New save created: ${s.result.output_save?.split(/[\\/]/).pop() || "Operation complete"}`); await refreshFileLists(); refreshOutputNames(); }
       return;
     }
-    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || "Background operation failed"); if(taskContext?.demand) window.demandError?.(s.result?.error || "Background operation failed"); else if(taskContext?.tagTree) window.tagTreeError?.(s.result?.error || "Background operation failed"); else if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || "Background operation failed"); else window.workspaceFailure?.(s.result?.error || "Background operation failed"); toast(s.result?.error || "Background operation failed", true); return; }
+    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || "Background operation failed"); if(taskContext?.demand) window.demandError?.(s.result?.error || "Background operation failed"); else if(taskContext?.tagTree) window.tagTreeError?.(s.result?.error || "Background operation failed"); else if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || "Background operation failed"); else window.workspaceFailure?.(s.result?.error || "Background operation failed"); toast(s.result?.error || "Background operation failed", true, s); return; }
   } catch (e) {
     if(!state.taskActive || state.taskSource!==source){ toast(e.message,true); return; }
     state.pollFailures = (state.pollFailures || 0) + 1;

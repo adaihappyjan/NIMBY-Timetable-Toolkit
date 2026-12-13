@@ -71,6 +71,9 @@ def patterns():
 def translate_message(text,language='en'):
     if language!='en' or not isinstance(text,str):return text
     if text in messages():return messages()[text]
+    diagnostic = re.match(r'^\[[A-Z]+(?:-[A-Z]+)?\] ', text)
+    if diagnostic:
+        return diagnostic[0] + translate_message(text[diagnostic.end():], language)
     if not re.search(r'[\u3400-\u9fff]',text):return text
     for _,pattern,target in patterns():
         match=pattern.fullmatch(text)

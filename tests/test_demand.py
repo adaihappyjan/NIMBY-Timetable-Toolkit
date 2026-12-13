@@ -60,6 +60,17 @@ def test_demand_scope_and_stale_preview(tmp_path, modern):
     assert patched == original and ws.read_save(source)[2] == raw
 
 
+def test_modern_demand_resource_list_after_setting_four():
+    trailer = struct.pack('<d', 1.25)
+    def sample(setting, flag=1):
+        resources = uv(setting) + uv(1) + string('resource') + uv(flag) + bytes(3)
+        return table(True).replace(bytes(3) + trailer, resources + trailer)
+    assert len(demand.locate(sample(4), True)) == 3
+    for malformed in (sample(6), sample(4, 2), sample(4).replace(trailer, bytes(8))):
+        with pytest.raises(ValueError):
+            demand.locate(malformed, True)
+
+
 def test_demand_unknown_or_ambiguous_layout_blocked():
     raw = table(True)
     for invalid in (raw+raw,raw[:1300],raw.replace(demand.ANCHOR,bytes(6)),

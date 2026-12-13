@@ -596,7 +596,7 @@ def parse_log(text: str) -> dict:
             'scope': '仅显示采集到的事件；没有日志不代表没有调度问题。最多显示最近 2000 条。'}
 
 
-def readiness(path):
+def readiness(path, *, diagnostics=None):
     """Small independent checks. A format match alone never grants a write."""
     import toolkit_autotrack as at
     import toolkit_scheduleconfig as sc
@@ -604,6 +604,11 @@ def readiness(path):
     mark, header, raw, _ = read_save(path)
     version = save_version_info(header)
     report = dict(game_version=version, fingerprint=mark, save=str(path))
+    def failed(operation, exc):
+        if diagnostics is not None:
+            from toolkit_feedback import failure
+            diagnostics[operation] = failure(exc)
+        return dict(error=str(exc))
     import toolkit_tags as tags
     from toolkit_linestyle import read_routes
     from toolkit_binary import SAVE_1204
@@ -621,8 +626,8 @@ def readiness(path):
             try:
                 rows = read_routes(raw)
                 report['icons'] = dict(count=len(rows), paired=sum(r.public()['paired'] for r in rows.values()))
-            except (ValueError, RuntimeError, IndexError):
-                pass
+            except (ValueError, RuntimeError, IndexError) as exc:
+                report['icon_check'] = failed('line-style', exc)
     try:
         ids, _, _, nodes = at.layout(raw)
         from toolkit_binary import read_uvarint
@@ -634,7 +639,7 @@ def readiness(path):
         if available:
             report['track']['mod_types'] = available
     except (ValueError, RuntimeError, IndexError) as exc:
-        report['track'] = dict(error=str(exc))
+        report['track'] = failed('track', exc)
     try:
         groups = sc.read_operating_groups(raw)
         rows = [g for g in groups if not g.owner_line_id and g.entries]
@@ -648,7 +653,7 @@ def readiness(path):
                                   stacked=sum(any(e.stacked_entries for e in g.entries) for g in rows),
                                   shared=sum(g.order_list_count>1 for g in rows), issues=issues)
     except (ValueError, RuntimeError, IndexError) as exc:
-        report['timetable'] = dict(error=str(exc))
+        report['timetable'] = failed('timetable', exc)
     if fingerprint(path) != mark:
         raise ValueError('文件已改变，请重新检查')
     return report

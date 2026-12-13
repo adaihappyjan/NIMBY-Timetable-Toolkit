@@ -3871,6 +3871,9 @@ def main() -> None:
     except Exception as exc:
         payload = {"ok": False, "error": str(exc), "command": args.command}
         with contextlib.suppress(Exception):
+            from toolkit_feedback import failure
+            payload["diagnostic"] = failure(exc)
+        with contextlib.suppress(Exception):
             emit_progress("error", 100, 100, f"失败：{exc}")
         if args.result_file:
             with contextlib.suppress(Exception):

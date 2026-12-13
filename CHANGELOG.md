@@ -2,6 +2,13 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.4.2](docs/RELEASE_2.4.2.txt)
+
+- 支持读取带标签的车站，修复部分存档无法改站名、读取自动铺轨站点和配对车库图标的问题。补充 1.20.4 客流曲线格式支持。
+- 报错窗口和“任务与验收”可查看、复制或下载本机反馈日志。结构错误会显示诊断代码。
+- Tagged stations now work with station renaming, Auto Track and depot icons. The demand editor recognizes an additional 1.20.4 layout.
+- View, copy or download a local feedback log from the error panel or Tasks and verification.
+
 ## [v2.4.1](docs/RELEASE_2.4.1.txt)
 
 - 补齐侧栏、快捷入口、线路工作台和 Ctrl+K 搜索图标，增加自动铺轨结构图标与可折叠导航。

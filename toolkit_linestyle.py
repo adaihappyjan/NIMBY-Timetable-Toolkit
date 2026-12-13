@@ -22,6 +22,14 @@ STATION_BUILTIN = b'\0\5icons!textures/station/icon_station.svg\1'
 MAX_OBJECTS = 300_000
 
 
+class StructureError(ValueError):
+    """Stable, non-player-specific context for a failed structural check."""
+
+    def __init__(self, code, message, **counts):
+        self.code, self.counts = code, counts
+        super().__init__(f'[{code}] {message}')
+
+
 def check(ok, reason='无法唯一确认线路结构，已停止写入。'):
     if not ok:
         raise ValueError(reason)
@@ -99,7 +107,9 @@ def _registry(raw, kind):
                 found.append((start, r.pos, ids))
             except ValueError:
                 continue
-    check(len(found) == 1)
+    if len(found) != 1:
+        raise StructureError('REGISTRY', f'无法唯一定位对象表，类型 {kind}，匹配数 {len(found)}。',
+                             kind=kind, matches=len(found))
     return found[0]
 
 
@@ -177,9 +187,17 @@ def _records(raw, begin, end, ids, kind, parse):
             record = parse(raw, m.start())
         except ValueError:
             continue
-        check(ident // 2 not in records)
+        if ident // 2 in records:
+            raise StructureError('RECORD-DUPLICATE', f'对象表中有重复记录，类型 {kind}。', kind=kind)
         records[ident // 2] = record
-    check(list(records) == ids)
+    if list(records) != ids:
+        code = {2: 'STATION', 4: 'LINE', 6: 'SCHEDULE'}[kind]
+        if len(records) != len(ids):
+            first = next(i for i, key in enumerate(ids, 1) if key not in records)
+            raise StructureError(code + '-RECORD',
+                                 f'仅识别出 {len(records)} / {len(ids)} 条记录，首个未识别的位置为 {first}。',
+                                 kind=kind, found=len(records), expected=len(ids), first=first)
+        raise StructureError(code + '-ORDER', '记录顺序与对象表不一致。', kind=kind)
     return records
 
 
@@ -259,6 +277,16 @@ def _icon(raw, route, end, start2, end2):
     route.icon_spans = ((end - len(line), len(line)), (p, len(schedule)))
 
 
+@dataclass(frozen=True)
+class StationHeader:
+    start: int
+    name: str
+    coord: int
+    vector_end: int
+    tags: tuple
+    tracks: tuple
+
+
 def _station_header(raw, start):
     r = Reader(raw, start)
     r.ident(2)
@@ -270,28 +298,41 @@ def _station_header(raw, start):
     check(abs(x) < 20_100_000 and abs(y) < 20_100_000)
     r.pos += 16
     name = r.text(multiline=True)
-    name_end = r.pos
     # A station ID also occurs inside references. Validate its track vector
     # before accepting a match, including on large depots with short metadata.
     r.num(1)
     r.num()
-    r.num(0)
-    r.vector(1)
-    return start, name, name_end, coord, r.pos
+    tags = r.vector()
+    check(all(tag < 0x80000 for tag in tags))
+    tracks = r.vector(1)
+    return StationHeader(start, name, coord, r.pos, tags, tracks)
+
+
+def station_headers(raw, begin, end, ids):
+    headers = _records(raw, begin, end, ids, 2, _station_header)
+    limits = [h.start for h in headers.values()][1:] + [end]
+    if headers[ids[0]].start != begin or any(
+            h.vector_end > limit for h, limit in zip(headers.values(), limits)):
+        raise StructureError('STATION-BOUNDARY', '车站记录与对象表边界不一致。')
+    # Only scan the tag table once, and only when a station references it.
+    refs = {hex(tag) for h in headers.values() for tag in h.tags}
+    if refs:
+        missing = refs.difference(verified_tags(raw))
+        if missing:
+            raise StructureError('STATION-TAGS', f'无法核实的车站标签数量为 {len(missing)}。',
+                                 missing=len(missing))
+    return headers
 
 
 def _depot_station(raw, sid, header, end, track_ids):
-    _, name, pos, _, _ = header
-    r = Reader(raw, pos)
-    r.num(1)
-    r.num()
-    check(r.num() == 0)
-    tracks = r.vector()
-    check(track_ids and track_ids.issubset(tracks) and all(t >> 48 == 1 for t in tracks))
+    r = Reader(raw, header.vector_end)
+    check(track_ids and track_ids.issubset(header.tracks))
     check(r.num() == 0)
     check(all(item >> 48 == 8 for item in r.vector()))
     r.pos += 8
-    check(r.num() in (0, 8))
+    # Model 246 also uses 4 here. Still require a unique owner, matching
+    # track set, flags and a complete icon ending at the next station.
+    check(r.num() in (0, 4, 8))
     r.num()
     check(r.num() == 1 and r.num() == 0)
     # Station has one trailing flag, unlike the two on Line and Schedule.
@@ -301,7 +342,7 @@ def _depot_station(raw, sid, header, end, track_ids):
     else:
         key = _resource_key(r)
         check(raw[start:end] == _station_binding(key))
-    return DepotStation(sid, name, key, (start, end-start))
+    return DepotStation(sid, header.name, key, (start, end-start))
 
 
 def _link_depots(raw, lines, ends):
@@ -311,11 +352,10 @@ def _link_depots(raw, lines, ends):
         _, begin, ids = _registry(raw, 2)
         end = _registry(raw, 3)[0]
         check(begin < end < next(iter(lines.values())).start)
-        headers = _records(raw, begin, end, ids, 2, _station_header)
-        check(headers[ids[0]][0] == begin)
+        headers = station_headers(raw, begin, end, ids)
     except ValueError:
         return  # unknown station table makes only depot icons read-only
-    boundaries = dict(zip(ids, [h[0] for h in headers.values()][1:] + [end]))
+    boundaries = dict(zip(ids, [h.start for h in headers.values()][1:] + [end]))
     # Both copies of the depot's single stop must agree, including its stop
     # key. Never infer ownership by station name or by the first nearby ID.
     station_id = re.compile(rb'[\x80-\xff]{7}\x02')
@@ -355,7 +395,8 @@ def read_routes(raw):
     _, begin, line_ids = _registry(raw, 4)
     end, _, _ = _registry(raw, 5)
     _, section, schedule_ids = _registry(raw, 6)
-    check(begin < end < section)
+    if not begin < end < section:
+        raise StructureError('LINE-BOUNDARY', '线路、列车和时刻表的边界顺序异常。')
     lines = _records(raw, begin, end, line_ids, 4, _route)
     try:
         section_end = _registry(raw, 7)[0]
@@ -366,12 +407,15 @@ def read_routes(raw):
     boundaries = [item[0] for item in schedules.values()]
     following = dict(zip(schedule_ids, boundaries[1:] + [section_end]))
     ends = [route.start for route in lines.values()][1:] + [end]
-    for row, limit in zip(lines.values(), ends):
-        check(row.schedule in schedules)
+    for index, (row, limit) in enumerate(zip(lines.values(), ends), 1):
+        if row.schedule not in schedules:
+            raise StructureError('LINE-SCHEDULE', f'第 {index} 条线路引用的时刻表缺失。', first=index)
         start, name, code, color, owner = schedules[row.schedule]
-        check((name, code, color, owner) == (row.name, row.code, row.color, row.id))
-        check(not row.parent or (row.parent in lines and row.id in lines[row.parent].children))
-        check(all(c in lines and lines[c].parent == row.id for c in row.children))
+        if (name, code, color, owner) != (row.name, row.code, row.color, row.id):
+            raise StructureError('LINE-OWNER', f'第 {index} 条线路与关联时刻表的信息不一致。', first=index)
+        if ((row.parent and (row.parent not in lines or row.id not in lines[row.parent].children))
+                or any(c not in lines or lines[c].parent != row.id for c in row.children)):
+            raise StructureError('LINE-BRANCH', f'第 {index} 条线路的主线与支线关系不一致。', first=index)
         _icon(raw, row, limit, start, following[row.schedule])
     _link_depots(raw, lines, ends)
     return {hex(row.id): row for row in lines.values()}

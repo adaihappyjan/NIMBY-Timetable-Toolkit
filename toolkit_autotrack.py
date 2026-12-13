@@ -173,7 +173,9 @@ def registry(raw, offset, kind):
                 raise ValueError(f'对象表空槽标记无效，位置 {slot}')
             continue
         if ident >> 48 != kind:
-            raise ValueError(f'对象表 ID 类型不匹配，位置 {slot}，预期 {kind}，实际 {ident >> 48}')
+            from toolkit_linestyle import StructureError
+            raise StructureError('OBJECT-TYPE', f'对象表 ID 类型不匹配，位置 {slot}，预期 {kind}，实际 {ident >> 48}',
+                                 slot=slot, expected=kind, actual=ident >> 48)
         ids.append(ident)
     objects, start = _registry_uint(raw, cursor)
     check(objects == len(ids), '对象表有效索引、数量不一致')
@@ -192,7 +194,9 @@ def layout(raw):
         missing = registered - nodes.keys()
         first = next((ident for ident in ids if ident in missing), None)
         detail = f"首个未识别节点 {hex(first)}" if first is not None else f"首个额外节点 {hex(min(nodes.keys() - registered))}"
-        raise ValueError(f"存在尚未识别的轨道类型或记录，已禁止写入。已识别 {len(ids)-len(missing)}/{len(ids)}，{detail}")
+        from toolkit_linestyle import StructureError
+        raise StructureError('TRACK-RECORD', f"存在尚未识别的轨道类型或记录，已禁止写入。已识别 {len(ids)-len(missing)}/{len(ids)}，{detail}",
+                             expected=len(ids), found=len(ids)-len(missing))
     check(len({n.position for n in nodes.values()}) == len(ids), '轨道记录重复')
     check(list(nodes) == ids and nodes[ids[0]].position == start, '轨道对象顺序与索引不一致')
     check(all(other is None or (other != node.ident and other in nodes and node.ident in nodes[other].connections)

@@ -3,7 +3,15 @@
 .task-shortcuts a:focus-visible {outline:3px solid #72dac4;outline-offset:3px;}
 .error-help {position:fixed;right:24px;bottom:24px;z-index:5000;width:min(480px,calc(100vw - 48px));max-height:65vh;overflow:auto;background:#172733;color:#f0f5f7;border:1px solid #e3aa75;border-radius:14px;padding:20px;box-shadow:0 15px 60px #0008;font-size:14px;}
 .error-help button {float:right;color:inherit;background:transparent;border:1px solid #607887;border-radius:6px;padding:4px 10px;cursor:pointer;}
-.error-help p {line-height:1.6;}
+.error-help p {line-height:1.6;overflow-wrap:anywhere;}
+.feedback-panel {margin:14px 0 0;min-width:0;}
+.feedback-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+.error-help .feedback-actions button {float:none;padding:7px 10px;}
+.error-help .feedback-actions button:first-child {color:#10262b;background:#8be4d8;border-color:#8be4d8;}
+.feedback-panel small {display:block;line-height:1.55;opacity:.85;}
+.feedback-panel [role="status"]:not(:empty) {margin-top:8px;font-weight:600;}
+.feedback-panel textarea {margin-top:10px;width:100%;box-sizing:border-box;font:12px/1.5 Consolas,monospace;resize:vertical;}
+.feedback-panel textarea[hidden] {display:none;}
 .error-help pre {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;}
 #cleanup-protection input {width:18px;height:18px;flex-shrink:0;}
 #cleanup-protection .cleanup-item {justify-content:flex-start;gap:12px;}

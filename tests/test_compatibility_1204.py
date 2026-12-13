@@ -52,10 +52,10 @@ def network():
 
 def depot_network(*, station_icon=b'\0\0\0\1', line_icon=b'\0\0\0\1\1',
                   schedule_icon=b'\0\x05icons\x21textures/line/icon_line_depot.svg\0\1',
-                  track=0, shared=False):
+                  track=0, shared=False, station_setting=0):
     def station(i, icon):
         return (ident(2, i) + u(20198) + b'\1' + bytes(16) + b'\x04Yard' + bytes(3)
-                + b'\1' + ident(1, i+track) + b'\0\1' + ident(8, i) + bytes(9)
+                + b'\1' + ident(1, i+track) + b'\0\1' + ident(8, i) + bytes(8) + u(station_setting)
                 + b'\x32\1\0' + icon)
     # Two stations have the same name. Only the second owns the depot track.
     stations = (table(2, 2) + station(0, b'\0\0\0\1') + station(1, station_icon)
@@ -90,8 +90,42 @@ def test_depot_writes_all_three_icons_and_repairs_previously_partial_assignments
     assert assign(depot_network(station_icon=REF+b'\1'), '')[0] == raw
 
 
+@pytest.mark.parametrize('setting', [0, 4, 8])
+def test_tagged_stations_preserve_tags_on_rename_and_depot_icon_round_trip(tmp_path, setting):
+    import toolkit_coordedit as coords
+    tags = style._tag_list([104, 103])
+    raw = depot_network(station_setting=setting).replace(b'\x04Yard' + bytes(3), b'\x04Yard' + bytes(2) + tags)
+    source, output = [tmp_path / (x + '.nimbyrails5') for x in ('source', 'out')]
+    source.write_bytes(HEADER + binary.Zstd().compress(raw))
+    stations = coords.verified_name_stations(raw)
+    assert len(stations) == 2
+    names = {stations[0].id: 'New yard'}
+    preview = coords.set_station_names(source, output, names, only_unnamed=False, preview=True)
+    coords.set_station_names(source, output, names, only_unnamed=False,
+                             expected_fingerprint=preview['fingerprint'])
+    assert ws.read_save(output)[2] == raw.replace(b'\x04Yard', b'\x08New yard', 1)
+    assert ws.read_save(source)[2] == raw
+
+    def assign(data, key):
+        return style.plan(data, style.read_routes(data), style.verified_tags(data),
+                          {KEY: {'station': True}}, dict(icon_assignments={LINE_ID: key}))[0]
+    patched = assign(raw, KEY)
+    assert patched.count(REF) == 3 and patched.count(tags) == 2
+    assert assign(patched, '') == raw
+
+
+@pytest.mark.parametrize('bad', [style._tag_list([999]), style._tag_list([0]), style._tag_list([103, 103]),
+                                 b'\1' + u(207), b'\1' + ident(2), u(16385)])
+def test_invalid_station_tag_references_block_writes(bad):
+    import toolkit_coordedit as coords
+    raw = depot_network().replace(b'\x04Yard' + bytes(3), b'\x04Yard' + bytes(2) + bad, 1)
+    with pytest.raises(style.StructureError, match='STATION-(TAGS|RECORD)'):
+        coords.verified_name_stations(raw)
+    assert not style.read_routes(raw)[LINE_ID].public()['paired']
+
+
 def test_depot_rejects_unsupported_station_icons_and_unverified_station_links():
-    for raw in [depot_network(shared=True), depot_network(track=2),
+    for raw in [depot_network(shared=True), depot_network(track=2), depot_network(station_setting=6),
                 depot_network(station_icon=b'\0\0\0\0'),
                 depot_network().replace(b'\1\1'+u(302)+ident(2,1), b'\1\1'+u(302)+ident(2))]:
         rows = style.read_routes(raw)

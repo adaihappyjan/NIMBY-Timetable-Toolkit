@@ -70,7 +70,9 @@ def locate(raw, modern):
                 rows = [_curve(r, modern) for _ in range(count)]
                 check(len({row['id'] for row in rows}) == count)
                 # Adjacent settings signature observed in both supported models.
-                check(r.num() in (0, 2))
+                # Model 246 also stores 4 before the resource list. The
+                # complete list and fixed trailer still have to match.
+                check(r.num() in ((0, 2, 4) if modern else (0, 2)))
                 if modern:
                     for _ in range(r.num(4096)):
                         check(r.text() and r.num() == 1 and r.num() == r.num() == 0)

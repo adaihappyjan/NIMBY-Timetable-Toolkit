@@ -106,6 +106,7 @@ from toolkit_scriptgen import build_mod_zip, validate_script_source  # noqa: E40
 from toolkit_modcatalog import get_vehicle_mod, scan_vehicle_mods  # noqa: E402
 from toolkit_vehiclegen import build_vehicle_mod_zip  # noqa: E402
 from toolkit_workspace import project_state, atomic_store, parse_log
+import toolkit_feedback as feedback
 from toolkit_livefiles import StableFiles
 LIVE_FILES = StableFiles()
 import toolkit_tilemap as tilemap
@@ -1062,6 +1063,7 @@ class TaskManager:
             if self.task:
                 self._record_completed()
             args = self._build_args(action, payload)
+            info = feedback.context(action, payload, SAVE_DIR)
             TASK_DIR.mkdir(parents=True, exist_ok=True)
             token = uuid.uuid4().hex
             result_path = TASK_DIR / f"{token}.result.json"
@@ -1097,6 +1099,7 @@ class TaskManager:
                 raise
             self.task = {
                 "id": token,
+                "feedback": info,
                 "action": action,
                 "process": process,
                 "result_path": result_path,
@@ -1108,6 +1111,7 @@ class TaskManager:
                 "last_progress": None,
                 "protected_write": action in {'batch-migrate', 'fix-tasks', 'extension', 'recover-template', 'align-coords', 'timetable-write', 'station-name-write', 'operating-rule-write'} or (action in {'workspace', 'autotrack'} and bool(payload.get('apply'))),
             }
+            feedback.record(SETTINGS_DIR, APP_VERSION, info, 'started', token=token)
             return {"task_id": token, "action": action}
 
     def status(self) -> dict:
@@ -1144,6 +1148,7 @@ class TaskManager:
             self._record_completed(result)
             return {
                 "state": "complete" if result.get("ok") else "failed",
+                "feedback_saved": task.get("feedback_saved"),
                 "task_id": task["id"],
                 "action": task["action"],
                 "progress": progress,
@@ -1157,6 +1162,7 @@ class TaskManager:
             if self.task.get('protected_write'):
                 raise RuntimeError('存档写入任务不可强制中断；请等待原子写入和反读校验结束。原存档不会被覆盖。')
             self.task["process"].kill()
+            self.task["cancelled"] = True
             return {"cancelled": True}
 
     def _record_completed(self, result=None):
@@ -1173,6 +1179,13 @@ class TaskManager:
                 result = json.loads(task['result_path'].read_text('utf-8'))
             except Exception:
                 result = {'ok': False, 'error': '任务取消或未返回结果'}
+        status = 'ok' if result.get('ok') else ('cancelled' if task.get('cancelled') else 'failed')
+        diagnostic = result.get('diagnostic')
+        if status == 'failed' and not diagnostic:
+            diagnostic = dict(code='NO-RESULT', exit=task['process'].returncode)
+        task['feedback_saved'] = feedback.record(
+            SETTINGS_DIR, APP_VERSION, task.get('feedback', {'action': task['action']}), status,
+            token=task['id'], started=task['started'], result=result, diagnostic=diagnostic)
         history = project_state(SETTINGS_DIR, 'task-history').get('tasks', [])
         history.append({'id': task['id'], 'action': task['action'], 'started': task['started'],
                         'finished': time.time(), 'ok': bool(result.get('ok')), 'error': result.get('error'),
@@ -1184,6 +1197,11 @@ class TaskManager:
     def is_running(self) -> bool:
         with self.lock:
             return self.updating or bool(self.task and self.task["process"].poll() is None)
+
+    def flush_completed(self):
+        # The window can be reloaded or suspended before the final status poll.
+        with self.lock:
+            self._record_completed()
 
 
 TASKS = TaskManager()
@@ -1281,6 +1299,15 @@ class Handler(BaseHTTPRequestHandler):
                 result['game_start'] = tilewatch_status(SETTINGS_DIR)
                 self.send_json({'ok': True, 'cache': result})
                 return
+            if route == '/api/feedback':
+                if not self.same_origin():
+                    self.send_json({'ok': False}, HTTPStatus.FORBIDDEN)
+                    return
+                with contextlib.suppress(Exception):
+                    TASKS.flush_completed()
+                language = normalize_language(self.headers.get('X-NIMBY-Language', 'zh-CN'))
+                self.send_json({'ok': True, 'log': feedback.export(SETTINGS_DIR, APP_VERSION, language)})
+                return
             if route == "/api/bootstrap":
                 files = recent_files()
                 settings = read_settings()
@@ -1357,13 +1384,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.serve_static(route)
         except Exception as exc:
+            action = route.removeprefix('/api/')
+            if action in feedback.ACTIONS:
+                feedback.record(SETTINGS_DIR, APP_VERSION, dict(action=action, phase='request'),
+                                'failed', diagnostic=feedback.failure(exc))
             self.send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def do_POST(self) -> None:  # noqa: N802
         route = urlparse(self.path).path
+        payload = {}
         try:
             if not self.same_origin():
                 self.send_json({"ok": False, "error": "跨站请求已被拒绝"}, HTTPStatus.FORBIDDEN)
+                return
+            if route == '/api/feedback/ui':
+                event = feedback.ui_event(self.read_json(512))
+                if event:
+                    feedback.record(SETTINGS_DIR, APP_VERSION, event, 'failed')
+                self.send_json({'ok': True})
                 return
             if route in ('/api/icons/generate', '/api/icons/local'):
                 from toolkit_iconpack import build_icon_pack, edit_pack, MAX_BODY
@@ -1401,8 +1439,13 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/api/readiness':
                 from toolkit_workspace import readiness
                 path = validate_input_path(payload.get('save',''), '.nimbyrails5')
+                diagnostics = {}
                 with READINESS_LOCK:
-                    report = readiness(Path(path))
+                    report = readiness(Path(path), diagnostics=diagnostics)
+                for operation, diagnostic in diagnostics.items():
+                    info = feedback.context('readiness', payload, SAVE_DIR)
+                    feedback.record(SETTINGS_DIR, APP_VERSION, dict(info, operation=operation),
+                                    'blocked', diagnostic=diagnostic)
                 self.send_json({'ok':True, **report})
                 return
             if route == '/api/tilecache/action':
@@ -1548,6 +1591,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raise RuntimeError("未知操作")
         except Exception as exc:
+            action = route.removeprefix('/api/')
+            if action in feedback.ACTIONS:
+                info = (feedback.context(payload.get('action'), payload)
+                        if action == 'task/start' and isinstance(payload, dict) else {'action': action})
+                feedback.record(SETTINGS_DIR, APP_VERSION, dict(info, phase='request'), 'failed',
+                                diagnostic=feedback.failure(exc))
             self.send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def serve_static(self, route: str) -> None:

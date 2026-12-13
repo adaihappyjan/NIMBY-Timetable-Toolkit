@@ -89,7 +89,9 @@
       <div class="ws-tools"><button id="ws-diag-status" data-icon="diagnostic">Check installed files</button><button id="ws-diag-install" data-icon="import">Install read-only diagnostic mod</button></div><p id="ws-diag-state">Installation status not checked. File presence alone cannot determine whether the mod is enabled in game.</p>
       <details><summary>Install generated rule / vehicle packages</summary><p>Generate a package in Script rules or Vehicle workshop, then refresh. Only unmodified packages with toolkit creation records can be installed. Existing mods with the same name are not overwritten.</p><select id="ws-mod-package" aria-label="Generated mod packages"></select><button id="ws-mod-refresh" data-icon="refresh">Refresh generated packages</button><button id="ws-mod-install" data-icon="import">Install selected package</button></details>
       <label>Log contents<textarea id="ws-log" rows="6" placeholder="Paste data containing NIMBY_DIAG| log; maximum 500 KB"></textarea></label><button id="ws-log-parse" data-icon="diagnostic">Analyze log</button><div id="ws-log-result"></div></article>
-    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>Task center and verification checklist</h3><p>Save writes are serialized for safety. Compatible-export checks use at most two workers, with lower concurrency for large saves. A write cannot be forcibly cancelled.</p><button id="ws-tasks-refresh" data-icon="refresh">Refresh task history</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
+    <article class="ws-panel" data-ws-panel="tasks" hidden><h3>Task center and verification checklist</h3>
+      ${feedbackControls()}
+      <p>Save writes are serialized for safety. Compatible-export checks use at most two workers, with lower concurrency for large saves. A write cannot be forcibly cancelled.</p><button id="ws-tasks-refresh" data-icon="refresh">Refresh task history</button><div id="ws-tasks"></div><div id="ws-acceptance"></div></article>`;
   $('main').append(section);
   const filters=$('#ws-search').parentElement;
   const stage=document.createElement('article');stage.id='ws-stage';stage.className='ws-notice';stage.hidden=true;filters.before(stage);
@@ -121,7 +123,7 @@
           <button data-go="autotrack" ${!ok||r.track.error?'disabled':''}>Automatic track laying · ${r.track.count||0} Nodes</button>
           <button data-go="linestyle">${v.save_release==='1.19.10'?"Game tags":"Change line icons"}</button>
           <button data-go="refresh">Check again</button></div>
-          <p>Icons · ${r.icons?`${r.icons.paired} / ${r.icons.count} paired`:"Unconfirmed"}　Tag library · ${r.tags?`${r.tags.count} items · ${r.tags.writable?"Can add":"Read-only"}`:"Unconfirmed"}</p>
+          <p>Icons · ${r.icons?`${r.icons.paired} / ${r.icons.count} paired`:esc(r.icon_check?.error || "Unconfirmed")}　Tag library · ${r.tags?`${r.tags.count} items · ${r.tags.writable?"Can add":"Read-only"}`:"Unconfirmed"}</p>
           <p>Timetable · ${t.error?"Unavailable":ok&&!t.issues.length?"Changes can be previewed":"Check individually"}　Tracks · ${r.track.error?"Unavailable":ok?"Blueprint preview available":"Read-only"}　Selected objects are checked again before writing.</p>
           <small>${t.error?esc(t.error):`Stacking ${t.stacked} · Shared ${t.shared} · Issue ${t.issues.length} ${esc(t.issues.slice(0,8).join(' / '))}`}
             ${r.track.error?esc(r.track.error):` · Blueprint nodes ${r.track.planned}${r.track.mod_types?` · ${r.track.mod_types} mod track types`:''}${r.track.free_slots?` · Preserved empty track slots ${r.track.free_slots}`:''}`}</small>

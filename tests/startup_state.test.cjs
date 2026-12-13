@@ -33,3 +33,11 @@ test('errors are bounded and unhandled startup rejection is captured',()=>{
  assert.equal(h.window.toolkitStartup.errors.length,10);
  assert.equal(h.window.toolkitStartup.errors[0].length,1200);
 });
+test('feedback records a unique UI location without exception text or paths',()=>{
+ const h=harness(),sent=[];
+ h.window.fetch=async(url,options)=>sent.push([url,JSON.parse(options.body)]);
+ h.window.toolkitStartup.ready();
+ for(let i=0;i<3;i++)h.listeners.error({message:'private name',filename:'http://localhost/app.js?v=private',
+   error:{name:'TypeError',stack:'private stack'},lineno:501});
+ assert.deepEqual(sent,[['/api/feedback/ui',{phase:'runtime',event:'error',error:'TypeError',script:'app',line:'501'}]]);
+});

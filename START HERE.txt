@@ -22,6 +22,9 @@ individual files are verified. Saves and personal settings are retained.
 Stable updates do not install beta releases. Source checkouts use Git instead.
 
 Troubleshooting
+- To report a problem, use View log in the error panel or Line workspace → Tasks and verification.
+- Copy the feedback log or download a TXT file. Include the task ID and what you clicked.
+- The latest 100 entries stay in %LOCALAPPDATA%\NIMBY_Timetable_Toolkit\logs\feedback.json. Nothing is sent automatically.
 - Keep every extracted file; do not launch from inside the ZIP.
 - If the window fails to open, run Diagnostics.exe (故障诊断.exe is an alias).
 - Logs: %LOCALAPPDATA%\NIMBY_Timetable_Toolkit\logs.

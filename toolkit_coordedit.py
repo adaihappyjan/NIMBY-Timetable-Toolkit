@@ -458,18 +458,16 @@ def valid_station_name(name):
 
 def registered_stations(raw, expected_start=None, *, end=None):
     """Decode variable-width metadata only inside a bounded station table."""
-    from toolkit_linestyle import _records, _registry, _station_header, check
+    from toolkit_linestyle import _registry, station_headers, StructureError
     start, begin, ids = _registry(raw, 2)
     if end is None:
         end = _registry(raw, 3)[0]
-    check((expected_start is None or start == expected_start) and begin < end)
-    headers = _records(raw, begin, end, ids, 2, _station_header)
-    boundaries = [h[0] for h in headers.values()][1:] + [end]
-    check(headers[ids[0]][0] == begin)
+    if (expected_start is not None and start != expected_start) or begin >= end:
+        raise StructureError('STATION-BOUNDARY', '车站记录与对象表边界不一致。')
+    headers = station_headers(raw, begin, end, ids)
     records = []
-    for ident, limit in zip(ids, boundaries):
-        _, name, _, offset, vector_end = headers[ident]
-        check(vector_end <= limit)
+    for ident, header in headers.items():
+        name, offset = header.name, header.coord
         lon, lat = mercator_to_lonlat(*struct.unpack_from('<dd', raw, offset))
         records.append(StationRecord(hex(ident), name or f'车站 {hex(ident)}', lon, lat, offset))
     return records

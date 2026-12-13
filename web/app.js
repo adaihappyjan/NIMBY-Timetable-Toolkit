@@ -1,4 +1,4 @@
-const APP_BUILD = '2.4.1';
+const APP_BUILD = '2.4.2';
 console.log('[NIMBY toolkit] app.js build', APP_BUILD, document.querySelector('script[src*="app.js"]')?.src || '');
 const state = { bootstrap: null, analysis: null, cleanup: null, cleanMode: 'automatic', taskAction: null, plan: null, vehicleCatalog: null, vehicleMod: null, binderBinding: null, update: null };
 const $ = (selector) => document.querySelector(selector);
@@ -33,12 +33,71 @@ function formatBytes(bytes = 0) {
   if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`;
   return `${(bytes / 1073741824).toFixed(2)} GB`;
 }
-function toast(message, error = false) {
+function toast(message, error = false, task = null) {
   const el = $('#toast'); el.textContent = message; el.className = `toast${error ? ' error' : ''}`; el.hidden = false;
-  if (error) showErrorHelp(message);
+  if (error) showErrorHelp(message, task);
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 5500);
 }
-function showErrorHelp(message) {
+function feedbackControls() {
+  return `<div class="feedback-panel">
+    <div class="feedback-actions">
+      <button type="button" data-feedback="copy" data-icon="copy">复制反馈日志</button>
+      <button type="button" data-feedback="download" data-icon="save">下载日志</button>
+      <button type="button" data-feedback="view" data-icon="preview" aria-expanded="false">查看日志</button>
+    </div>
+    <small>仅在本机保留最近 100 条记录。日志不含文件路径、站名或存档内容，不会自动上传。</small>
+    <div role="status"></div>
+    <textarea readonly hidden rows="7" aria-label="反馈日志"></textarea>
+  </div>`;
+}
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-feedback]');
+  if (!button) return;
+  const panel = button.closest('.feedback-panel'), action = button.dataset.feedback;
+  const status = panel.querySelector('[role="status"]'), output = panel.querySelector('textarea');
+  function display(text) {
+    output.value = text;
+    output.hidden = false;
+    output.scrollTop = output.scrollHeight;
+    panel.querySelector('[data-feedback="view"]').setAttribute('aria-expanded','true');
+  }
+  if (action === 'view' && !output.hidden) {
+    output.hidden = true;
+    button.setAttribute('aria-expanded','false');
+    return;
+  }
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    const {log} = await api('/api/feedback');
+    if (action === 'view') display(log);
+    if (action === 'copy') {
+      try {
+        await navigator.clipboard.writeText(log);
+        status.textContent = '反馈日志已复制，可以粘贴给作者。';
+      } catch {
+        display(log);
+        output.focus();
+        output.select();
+        status.textContent = '请按 Ctrl+C 复制选中的日志。';
+      }
+    }
+    if (action === 'download') {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['\ufeff', log], {type:'text/plain;charset=utf-8'}));
+      link.download = `NIMBY-Toolkit-feedback-${timestamp()}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  } catch {
+    status.textContent = '无法读取反馈日志，请检查工具箱是否仍在运行。';
+  } finally {
+    button.disabled = false;
+  }
+});
+function showErrorHelp(message, task = null) {
   let box = $('#error-help');
   if (!box) {
     box = document.createElement('aside'); box.id = 'error-help'; box.className = 'error-help';
@@ -47,13 +106,21 @@ function showErrorHelp(message) {
   const detail = String(message);
   let next = '请保留下面的诊断信息。若已有新副本，只在游戏中加载检查后再决定使用；不要覆盖原档。';
   if (/更新|回滚|恢复不完整|update|rollback|restor/i.test(detail)) next = '先查看下方安装/恢复状态。若旧程序恢复不完整，请不要继续使用，保留日志和备份，再重新完整解压安装包。这是程序更新问题，不需要重新导出游戏时刻表。';
+  else if (/^\[(STATION|REGISTRY|LINE|SCHEDULE|RECORD|OBJECT|TRACK)[A-Z-]*\]/.test(detail)) next = '未通过存档结构检查，已停止操作。请保留原存档，把下方反馈日志发给作者。';
   else if (/JSON|export|不匹配|missing from export/i.test(detail)) next = '先确认文件类型。需要游戏时刻表数据时，在游戏中暂停并保存，再保持暂停导出 Timetable Export JSON；回总览刷新并核对这对文件。';
   else if (/Permission|权限|拒绝访问/i.test(detail)) next = '选择你有写入权限的文件夹，检查磁盘空间和文件占用后重试。不要关闭系统安全功能。';
   else if (/Node|组件缺失/i.test(detail)) next = '零基础包请重新完整解压（保留 runtime 目录）；源码版再检查 Node.js 22+。不需要重新导出时刻表。';
   else if (/指纹|预览.*变化|存档.*变化|fingerprint|(?:preview|save|file).*changed/i.test(detail)) next = '输入文件在预览后发生变化。刷新并重新读取、预览后再写入，不要绕过检查。';
   else if (/轨道表|索引|结构|版本|track table|index|structure|version/i.test(detail)) next = '当前结构无法可靠识别，不能强行写入。保留原存档与诊断信息用于排查；重新导出 JSON 不一定能解决。';
   else if (/Order ID|Timing|Enter|Exit/.test(detail)) next = '检查对应指令字段。新指令的编号请留空自动分配；线路、进入站、退出站和校时点必须来自同一线路的站序。';
-  box.innerHTML = `<button type="button" data-icon="close" aria-label="关闭错误说明">关闭</button><strong>操作未完成</strong><p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p><p>${escapeHtml(next)}</p><p>此提示不代表已成功写入或已回滚；请以任务结果及输出文件为准。</p><details><summary>展开诊断信息（可复制反馈）</summary><pre>${escapeHtml(detail)}</pre></details>`;
+  const id = task?.task_id?.slice(0,8);
+  box.innerHTML = `<button type="button" data-icon="close" aria-label="关闭错误说明">关闭提示</button>
+    <strong>操作未完成</strong>${id ? ` · #${escapeHtml(id)}` : ''}
+    <p>${escapeHtml(detail.slice(0,300))}${detail.length>300?'…':''}</p>
+    ${detail.length>300 ? `<details><summary>查看完整报错</summary><pre>${escapeHtml(detail)}</pre></details>` : ''}
+    <p>${escapeHtml(next)}</p>
+    ${task?.feedback_saved === false ? '<p>本次日志未能保存，请保留报错截图。</p>' : ''}
+    ${feedbackControls()}`;
   window.ToolkitIcons?.mount(box);
   box.querySelector('button').onclick = () => box.remove();
 }
@@ -1915,7 +1982,7 @@ async function pollOnce() {
       else { toast(`新存档已创建：${s.result.output_save?.split(/[\\/]/).pop() || '操作完成'}`); await refreshFileLists(); refreshOutputNames(); }
       return;
     }
-    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || '后台操作失败'); if(taskContext?.demand) window.demandError?.(s.result?.error || '后台操作失败'); else if(taskContext?.tagTree) window.tagTreeError?.(s.result?.error || '后台操作失败'); else if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || '后台操作失败'); else window.workspaceFailure?.(s.result?.error || '后台操作失败'); toast(s.result?.error || '后台操作失败', true); return; }
+    if (s.state === 'failed') { finishTask(); if(s.action === 'autotrack') window.autotrackFailure?.(s.result?.error || '后台操作失败'); if(taskContext?.demand) window.demandError?.(s.result?.error || '后台操作失败'); else if(taskContext?.tagTree) window.tagTreeError?.(s.result?.error || '后台操作失败'); else if(taskContext?.lineStyle) window.lineStyleError?.(s.result?.error || '后台操作失败'); else window.workspaceFailure?.(s.result?.error || '后台操作失败'); toast(s.result?.error || '后台操作失败', true, s); return; }
   } catch (e) {
     if(!state.taskActive || state.taskSource!==source){ toast(e.message,true); return; }
     state.pollFailures = (state.pollFailures || 0) + 1;

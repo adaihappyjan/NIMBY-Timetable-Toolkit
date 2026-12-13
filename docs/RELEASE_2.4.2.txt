@@ -1,0 +1,18 @@
+NIMBY Timetable Toolkit v2.4.2
+带标签的车站与反馈日志
+
+• 读取车站时会核对车站标签和轨道编号。带标签的车站可以正常预览改名、读取坐标和用于自动铺轨。
+• 补充一种车库车站记录格式。只有在车库、车站与轨道的关联能唯一确认时，才能同步修改图标。
+• 兼容 1.20.4 中另一种客流设置。关联模组的曲线保持只读。
+• 在报错窗口或“线路工作台 → 任务与验收”中查看、复制反馈日志或下载 TXT。反馈时请附上操作步骤和报错旁的任务编号。
+• 本机保留最近 100 条记录，包括版本、任务、耗时、对象数量、诊断代码或程序位置。反馈日志不收集存档内容、文件路径或自定义名称，不自动上传。历史任务与启动诊断报告另行存储，分享前请检查隐私信息。
+• 写入仍会生成新副本。请在游戏内加载检查，保留原存档。
+
+Tagged stations and feedback logs
+
+• The station reader checks tags and track IDs so tagged stations work with renaming, coordinates and Auto Track.
+• Depot icons support an additional station layout. Shared or ambiguous depot links remain protected.
+• The demand editor recognizes another 1.20.4 settings layout. Linked mod curves remain read-only.
+• View, copy or download a TXT log in the error panel or Line workspace → Tasks and verification. Please include the steps you took and the task ID.
+• The latest 100 events stay on this device. They include versions, tasks, timings, counts and diagnostic codes or code locations. The feedback log excludes file paths, custom names and save contents. Nothing is uploaded automatically. Check separate task history and startup reports for private information before sharing.
+• Writes still create a new copy. Keep the original and check the copy in game.
