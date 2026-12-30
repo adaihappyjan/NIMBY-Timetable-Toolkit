@@ -231,7 +231,7 @@
         ${counts.map(([k,n])=>`<option value="${k}">${titles[k]} (${n})</option>`).join('')}</select>
         <select id="dl-case" aria-label="选择等待记录"></select></div>`}
       <div id="dl-report"></div>
-      <p class="dl-note">只读检查 1.20.4 存档。单次快照只能提示疑似循环。请让游戏运行几分钟后另存，再比对同一组列车是否仍相互等待。信号编号取自存档内部。</p>`;
+      <p class="dl-note">只读检查 1.20.4 / 1.20.5 存档。单次快照只能提示疑似循环。请让游戏运行几分钟后另存，再比对同一组列车是否仍相互等待。信号编号取自存档内部。</p>`;
     if(sample){item=data.cases[0];show('033');}
     else if(data.waiting){
       $('#dl-search').oninput=filter;$('#dl-kind').onchange=filter;$('#dl-case').onchange=pick;

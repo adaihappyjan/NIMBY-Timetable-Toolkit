@@ -1,4 +1,12 @@
-# NIMBY Rails 1.20.4 · 线路图标与标签
+# NIMBY Rails 1.20.4 / 1.20.5 · 图标、标签与乘客设置
+
+## 乘客设置
+
+1.20.5 的存档头前 12 字节为 4e4d42590200010014000500，偏移 16 的小端模型号为 246。乘客分类和寻路编辑需要同时通过需求表和乘客设置结构校验。检查失败时只保留可独立确认的曲线功能。
+
+1. 在图标包编辑器里选择「仅乘客分类」或「以上用途及乘客分类」。已有图标包保留原用途，缩小用途前需要确认。
+2. 在游戏中启用并另存后，在「运营分析 → 乘客与需求管理」读取副本，点击分类名称并选择图标。工具箱可分配游戏内置图标和已识别的乘客分类 PNG 图标。即使本地缺少图标，修改其他项目时也会保留原引用。
+3. 调整分类权重、寻路参数或通勤设置后，请先核对改动，再写入新副本。详见[客流调节](USER_GUIDE.zh-CN.md#客流调节)。
 
 ## 制作图标包
 
@@ -33,7 +41,7 @@
 
 ## 在工具箱中操作
 
-1. 在游戏中启用本地或创意工坊线路图标包，用 1.20.4 另存一份。关闭游戏前先确认存档已完成。
+1. 在游戏中启用本地或创意工坊线路图标包，用 1.20.4 或 1.20.5 另存一份。关闭游戏前先确认存档已完成。
 2. 打开 **线路图标与标签**，选择刚保存的文件，自动读取线路。需要时点 **读取线路** 刷新。这里不需要 JSON。
 3. 用线路名、编号、标签或图标名筛选，勾选线路或点 **全选筛选结果**。切换筛选会保留已选线路，留意隐藏数量。
 4. 先选图标分组。按编号匹配仅处理组内唯一且线路编号无冲突的候选。只读项会列出跳过原因。点图标或 **恢复默认**。默认情况下勾选会自动清空，分配保留在 **待导出图标** 中。换一批线路，继续选择其他图标。重新分配会更新该线路的选择，可逐条移出或撤销上次分配。
@@ -50,8 +58,8 @@
 
 ## 支持范围
 
-- 识别 1.20.4 存档头和时刻表导出模型 246。继续支持 [1.19.10](COMPATIBILITY_1.19.10.md) 的原有操作。1.19.10 也支持游戏标签库和客流调节。线路图标和标签分配仍需 1.20.4。
-- 可选图标来自当前存档已启用的本地或 Steam 创意工坊图标包。要求图标分组声明支持线路，当前支持 PNG。只保存资源引用，分享存档时对方也需要安装相同模组。
+- 识别 1.20.4 和 1.20.5 存档头和时刻表导出模型 246。继续支持 [1.19.10](COMPATIBILITY_1.19.10.md) 的原有操作。1.19.10 也支持游戏标签库和客流调节。线路图标和标签分配仍需 1.20.4 或 1.20.5。
+- 可选图标来自当前存档已启用的本地或 Steam 创意工坊图标包。分组须声明支持相应用途，当前支持 PNG。只保存资源引用，分享存档时对方也需要安装相同模组。
 - 游戏标签库可新建多级标签，详见[使用指南](USER_GUIDE.zh-CN.md)。也可以直接勾选线路，在「追加」或「替换全部」下输入新路径，和图标一起预览、写入同一副本。已识别的自定义标签属性按原值保留，未确认的属性只供查看。父子线路涉及标签继承，暂时只允许独立线路修改游戏标签。
 - 图标绑定按真实 Line ID 与关联 Schedule ID 双向匹配。遇到独立自定义时刻表图标、无法确认记录边界或未知来源时，保留原图标。
 - 预览与写入核对源文件、勾选范围、标签和图标内容。写入前回读所有线路，再压缩、解压比对，并生成同名清单。结构验证无法替代游戏加载和运行验收。
@@ -75,4 +83,4 @@ Open **Create icon pack** to import PNG, JPEG or WebP images up to 8 MB each, de
 
 For depots, the editor checks the station ID, stop key and tracks, then updates the line, schedule and station together. Choose an icon that supports both lines and stations. **Fill missing depot icons** queues matching defaults across the whole save, preserving custom station icons and pending assignments. Review the preview and save a copy.
 
-Open **Line icons and tags**, read a 1.20.4 save, filter and select lines, choose an icon or tags, preview changes and save a copy. The editor resolves PNG line icons from installed local and Steam Workshop packs enabled in that save. It checks both the line and its linked schedule before changing either icon. Use Add or Replace all to create a tag path and assign it to independent lines in the same copy. Local filter groups stay in the toolkit. Load the copy in game with the same mods to check results.
+Open **Line icons and tags**, read a 1.20.4 or 1.20.5 save, filter and select lines, choose an icon or tags, preview changes and save a copy. The editor resolves PNG line icons from installed local and Steam Workshop packs enabled in that save. It checks both the line and its linked schedule before changing either icon. Use Add or Replace all to create a tag path and assign it to independent lines in the same copy. Local filter groups stay in the toolkit. Load the copy in game with the same mods to check results.

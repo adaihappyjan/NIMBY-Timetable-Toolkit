@@ -9,7 +9,7 @@ import struct
 import toolkit_autotrack as at
 import toolkit_deadlock as dl
 import toolkit_linestyle as ls
-from toolkit_binary import SAVE_1204, uvarint
+from toolkit_binary import MODERN_SAVE_PREFIXES, uvarint
 from toolkit_coordedit import lonlat_to_mercator, mercator_to_lonlat
 from toolkit_obstacles import segment_distance
 from toolkit_player_obstacles import Index, bounds, overlaps
@@ -282,8 +282,8 @@ def plan(data, header, result, request, stations):
     if mode == 'off':
         return data
     check(result['track_count'] == 2, '单线会让、折返及车库需手动复核，请关闭自动信号。')
-    check(header[:12] == SAVE_1204 and int.from_bytes(header[16:20],'little') == 246,
-          '自动信号仅支持 1.20.4 模型 246，请关闭自动信号。')
+    check(header[:12] in MODERN_SAVE_PREFIXES and int.from_bytes(header[16:20],'little') == 246,
+          '自动信号仅支持 1.20.4 / 1.20.5 模型 246，请关闭自动信号。')
     spacing, clearance = request.get('signal_spacing_m',500), request.get('signal_clearance_m',120)
     ids,_,end,nodes = at.layout(data)
     start = len(ids)-result['nodes']

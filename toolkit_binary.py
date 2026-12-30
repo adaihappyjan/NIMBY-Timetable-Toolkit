@@ -22,15 +22,18 @@ EMPTY_SCHEDULE_ZERO_TAIL = b"\x00" * 43
 
 # Exact Windows save signatures. The JSON schema alone cannot identify a save.
 SAVE_1204 = bytes.fromhex("4e4d42590200010014000400")
+SAVE_1205 = bytes.fromhex("4e4d42590200010014000500")
+MODERN_SAVE_PREFIXES = (SAVE_1204, SAVE_1205)
 VERIFIED_SAVE_PREFIXES = {
     bytes.fromhex("4e4d42590200010013000a00"): "1.19.10",
     SAVE_1204: "1.20.4",
+    SAVE_1205: "1.20.5",
 }
 
 
 def save_version_info(header: bytes) -> dict:
     release = VERIFIED_SAVE_PREFIXES.get(header[:12])
-    if header[:12] == SAVE_1204 and int.from_bytes(header[16:20], 'little') != 246:
+    if header[:12] in MODERN_SAVE_PREFIXES and int.from_bytes(header[16:20], 'little') != 246:
         release = None
     valid = len(header) >= 12 and header[:4] == b"NMBY"
     hint = (".".join(str(int.from_bytes(header[i:i + 2], "little"))

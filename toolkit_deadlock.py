@@ -1,4 +1,4 @@
-"""Read-only signal-wait analysis for NIMBY Rails 1.20.4.
+"""Read-only signal-wait analysis for NIMBY Rails 1.20.4 / 1.20.5.
 
 Motion, track and signal IDs are full generation-bearing IDs. A wait edge
 requires a stationary train at an explicit waiting signal AND an intersecting
@@ -498,8 +498,8 @@ def analyze(g, trains, signals, stations, today):
 def diagnose(path, progress=lambda *_: None):
     mark, header, raw, _ = read_save(path)
     info = binary.save_version_info(header)
-    if info['status'] != 'supported' or info['save_release'] != '1.20.4':
-        raise ValueError('死锁排查目前仅支持 1.20.4 格式的游戏存档。')
+    if info['status'] != 'supported' or header[:12] not in binary.MODERN_SAVE_PREFIXES:
+        raise ValueError('死锁排查目前仅支持 1.20.4 / 1.20.5 格式的游戏存档。')
     progress(20, '正在核对列车位置和信号记录…')
     try:
         trains, signals, skipped, count = read_objects(raw)

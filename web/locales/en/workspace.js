@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">Waiting to load</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="Search line, timetable or train names, or ID…" aria-label="Search operating objects"><label><input type="checkbox" id="ws-templates">Show line templates</label><button id="ws-select-visible" data-icon="select">Select filtered results</button><button id="ws-select-none" data-icon="none">Deselect all</button><span id="ws-count">0 timetables selected</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>Not read yet.</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Adjust travel demand"],['accounting',"Operating rankings"],['departures',"Station departures"],['extendLine',"Extend line"],['deadlock',"Deadlock check"],['serviceCheck',"Service checks"],['stationOwners',"Station ownership"],['fleetNames',"Fleet naming"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch',"Batch configuration"],['audit',"Connections & depots"],['corridor',"Shared-track coordination"],['demand',"Passengers & demand"],['accounting',"Operating rankings"],['departures',"Station departures"],['extendLine',"Extend line"],['deadlock',"Deadlock check"],['serviceCheck',"Service checks"],['stationOwners',"Station ownership"],['fleetNames',"Fleet naming"],['diagnostic',"Diagnostic assistant"],['tasks',"Tasks and verification"]].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>Batch presets · Preview before writing</h3><p>Change only specified fields in selected timetables. Blank fields retain their values; depot loops can be limited to one run.</p>
       <div class="ws-fields"><label>Operating days<select id="ws-days"><option value="">Leave unchanged</option><option value="127">Every day</option><option value="31">Monday–Friday</option><option value="15">Monday–Thursday</option><option value="96">Saturday and Sunday</option><option value="custom">Enable manually</option></select></label>
@@ -57,22 +57,24 @@
       <div class="ws-fields"><label>Window start<input id="ws-window-start" value="07:00"></label><label>Window end<input id="ws-window-end" value="09:30"></label><label>A Headway (s)<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B Headway (s)<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B Offset (s)<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
       <div class="ws-tools"><button id="ws-add-window" data-icon="add">Add time window</button><button id="ws-clear-windows" data-icon="cleanup">Clear time windows</button><button id="ws-corridor" data-icon="corridor" class="primary-button">Calculate merged departures</button><button id="ws-download-corridor" data-icon="import" disabled>Export sequence CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
     <article class="ws-panel" data-ws-panel="demand" hidden>
-      <h3>Travel demand · demand curves</h3>
-      <p>For network-wide changes, use Global demand factor in Company options. To adjust hours or distances, read a save and write a new copy, or edit an exported demand curve as a separate TSV.</p>
-      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">Read curves from selected save</button><button class="secondary-button" id="dc-load" data-icon="read">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <h3>Passengers & demand</h3>
+      <p>Load a save to adjust passenger categories, routing preferences and demand curves. Review changes before saving a copy. You can also edit a standalone curve TSV.</p>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">Read passengers & demand</button><button class="secondary-button" id="dc-load" data-icon="read">Load demand curve TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
       <div id="dc-source" class="ws-fields" hidden><label>Demand curves in this save<select id="dc-curve"></select></label></div>
       <div id="dc-controls" hidden>
+        <div id="dc-pax" hidden></div>
+        <h3>Demand curves</h3>
         <div id="dc-examples" class="ws-tools"><button id="dc-morning" data-icon="up">Preview weekdays 07–09 plus 20%</button><button id="dc-midday" data-icon="down">Preview weekdays 10–16 minus 20%</button><small>Preview origin weights only, capped at 100%. This does not directly set passenger counts.</small></div>
         <div class="ws-fields">
           <label>Adjust<select id="dc-field"><option value="origin">Origin demand</option><option value="destination">Destination attraction</option><option value="distance">Distance weight</option></select></label>
           <label id="dc-days">Days<select id="dc-day"><option value="all">Every day</option><option value="work">Monday–Friday</option><option value="weekend">Weekend</option></select></label>
           <label><span id="dc-from-label"></span><select id="dc-from"></select></label>
           <label><span id="dc-to-label"></span><select id="dc-to"></select></label>
-          <label>Adjustment<select id="dc-mode"><option value="scale">Multiply by</option><option value="set">Set percentage</option></select></label>
+          <label>Adjustment<select id="dc-mode"><option value="scale">Multiply by</option><option value="set">Set a fixed value</option></select></label>
           <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
         </div>
-        <p>End time is exclusive. Weights are capped at 100%. Destination and distance weights affect trip distribution. Fares, routes and capacity also affect actual boardings.</p>
-        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">Apply adjustment</button><button id="dc-undo" data-icon="undo">Undo</button><button id="dc-reset" data-icon="restore">Reset to original</button><button id="dc-export" data-icon="export" class="primary-button">Export applied curve as TSV</button></div>
+        <p>The end time is exclusive. Commuter share controls how many passengers return. Set the return interval in minutes. Ridership also depends on fares, routes and capacity.</p>
+        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">Apply adjustment</button><button id="dc-undo" data-icon="undo">Undo</button><button id="dc-reset" data-icon="restore">Reset curve</button><button id="dc-export" data-icon="export" class="primary-button">Export applied curve as TSV</button></div>
         <p id="dc-state" role="status"></p><div id="dc-chart"></div>
         <details><summary>Compare values</summary><div class="ws-scroll" id="dc-table"></div></details>
         <p id="dc-guide"></p>

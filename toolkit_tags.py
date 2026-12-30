@@ -114,7 +114,7 @@ def dispatch(path: Path, request: dict):
     from toolkit_workspace import read_save
     mark, header, raw, offset = read_save(path)
     core.require_verified_save(header)
-    check(int.from_bytes(header[16:20], 'little') == (246 if header[:12] == core.SAVE_1204 else 230),
+    check(int.from_bytes(header[16:20], 'little') == (246 if header[:12] in core.MODERN_SAVE_PREFIXES else 230),
           INVALID)
     model = int.from_bytes(header[16:20], 'little')
     if 'paths' not in request and not request.get('apply'):

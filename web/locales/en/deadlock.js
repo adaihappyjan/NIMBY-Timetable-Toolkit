@@ -231,7 +231,7 @@
         ${counts.map(([k,n])=>`<option value="${k}">${titles[k]} (${n})</option>`).join('')}</select>
         <select id="dl-case" aria-label="Choose wait record"></select></div>`}
       <div id="dl-report"></div>
-      <p class="dl-note">Read-only scan of 1.20.4 saves. A snapshot can only suggest a loop. Run the game for a few minutes and save a new copy to check whether the same trains still wait for each other. Signal numbers are internal save indices.</p>`;
+      <p class="dl-note">Inspect 1.20.4 / 1.20.5 saves in read-only mode. One snapshot can only suggest a cycle. Run the game for a few minutes, save again and check whether the same trains are still waiting for one another. Signal IDs come from the save.</p>`;
     if(sample){item=data.cases[0];show('033');}
     else if(data.waiting){
       $('#dl-search').oninput=filter;$('#dl-kind').onchange=filter;$('#dl-case').onchange=pick;

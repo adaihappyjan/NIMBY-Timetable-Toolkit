@@ -55,3 +55,20 @@ test('1.20 TSV keeps both weekly commuter arrays with their original values',()=
   assert.throws(()=>parse(source.slice(0,-28)));
   assert.throws(()=>parse(source.replace('167\t16200','167\t=bad')));
 });
+
+test('weekly commuter edits keep seconds, percentages, field order and undo state',()=>{
+  const extra=['','hour\tcommuter_p', ...sample.origin.map((_,i)=>i+'\t2.50'),
+    '', 'hour\treturn_s', ...sample.origin.map((_,i)=>i+'\t16200.5')];
+  const input=parse(serialize({...sample,extra}));
+  const a=adjust(input,{...opts,mode:'set',field:'return_s',amount:28800});
+  assert.equal(a.changed,15);
+  assert.equal(a.data.return_s[7],'28800');
+  assert.equal(a.data.return_s[6],'16200.5');
+  const b=adjust(a.data,{...opts,mode:'set',field:'commuter_p',amount:35});
+  assert.equal(b.data.commuter_p[7],'35');
+  assert.equal(a.data.commuter_p[7],'2.50');
+  assert.deepEqual(input.extra, extra);
+  assert.deepEqual(parse(serialize(b.data)),b.data);
+  assert.throws(()=>adjust(sample,{...opts,field:'return_s'}));
+  assert.throws(()=>adjust(input,{...opts,field:'return_s',amount:86401,mode:'set'}));
+});

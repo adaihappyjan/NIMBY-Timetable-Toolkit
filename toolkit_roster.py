@@ -35,7 +35,7 @@ def _vehicle(raw, start):
     span = p, r.pos - p
     check(raw[p:r.pos] == string(name) + string(code))
     model = r.num()
-    r.num(1)
+    r.num(3)  # Four observed variants, followed by a vector and a separate boolean.
     for _ in range(r.num(4096)):
         r.num()
     r.num(1)
@@ -213,8 +213,8 @@ def plan(raw, fleet, rows, tags, root, edits):
 def dispatch(path, request):
     from toolkit_backend import write_output
     mark, header, raw, offset = read_save(path)
-    check(binary.require_verified_save(header)['save_release'] == '1.20.4',
-          '批量管理目前支持 1.20.4 存档。')
+    check(header[:12] in binary.MODERN_SAVE_PREFIXES and binary.require_verified_save(header)['safe_to_write'],
+          '批量管理目前支持 1.20.4 / 1.20.5 存档。')
     fleet = request['operation'] == 'fleetNames'
     rows = vehicles(raw) if fleet else stations(raw)
     tags = branches(raw) if not fleet else {}

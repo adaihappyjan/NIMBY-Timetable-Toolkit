@@ -63,7 +63,7 @@
         <button class="nav-sub" data-jump="extendLine"><span class="nav-label">延伸线路</span></button>
         <button class="nav-sub" data-jump="deadlock"><span class="nav-label">死锁排查</span></button>
         <button class="nav-sub" data-jump="serviceCheck"><span class="nav-label">运营核对</span></button>
-        <button class="nav-sub" data-jump="demand"><span class="nav-label">调整出行需求</span></button>
+        <button class="nav-sub" data-jump="demand"><span class="nav-label">乘客与需求管理</span></button>
         </details>
         <details class="nav-drawer"><summary>模组与高级工具</summary>
         <button class="nav-item" data-view="binder" title="生成规则包及对象绑定清单；部分规则仍需游戏内勾选"><span class="nav-label">批量绑定</span></button>
@@ -199,7 +199,7 @@
               <label>目标间距（米）<input id="at-signal-spacing" type="number" min="150" max="5000" value="500" disabled></label>
               <label>两端留空（米）<input id="at-signal-clearance" type="number" min="60" max="1000" value="120" disabled></label>
             </div>
-            <p>仅支持 1.20.4 模型 246 的新建双线。按所选左右行车方向分段，避开接站段、坡度变化和邻近轨道。单线会让、站内咽喉、折返和车库请手动布设。</p>
+            <p>仅支持 1.20.4 / 1.20.5 模型 246 的新建双线。按所选左右行车方向分段，避开接站段、坡度变化和邻近轨道。单线会让、站内咽喉、折返和车库请手动布设。</p>
             <h4>分段限速 · 仅预览</h4>
             <p id="at-existing-speeds"></p>
             <p>按预览区间编号，从裁剪后起点按米计，双向共用。方案仅保存在清单中，新轨仍由游戏自动限速，不改旧轨或信号脚本。</p>
@@ -318,7 +318,7 @@
         </div>
         <article class="panel" id="tt-panel" hidden>
           <div class="ls-heading"><h3>游戏标签库</h3><button id="tt-read" data-icon="read">读取标签</button><button id="tt-export" data-icon="export" disabled>导出自定义标签 JSON</button></div>
-          <p>支持 1.19.10 和 1.20.4。只新增标签，不改变线路和列车的分配。跨存档复用时只传递名称和层级。</p>
+          <p>支持 1.19.10 和 1.20.4 / 1.20.5。只新增标签，不改变线路和列车的分配。跨存档复用时只传递名称和层级。</p>
           <div id="tt-content" hidden>
             <div class="tt-columns">
               <section>
@@ -397,6 +397,7 @@
                   <label>图标包名称<input id="ic-name" maxlength="48" placeholder="我的线路图标"></label>
                   <label>作者<input id="ic-author" maxlength="48" placeholder="Local"></label>
                 </div>
+                <label>图标用途<select id="ic-model"><option value="line,schedule,station">线路、时刻表和车站</option><option value="line,schedule,station,pax_category">以上用途及乘客分类</option><option value="pax_category">仅乘客分类</option></select></label>
                 <div class="ic-count"><b id="ic-count">0 / 128</b><label><input id="ic-recolor" type="checkbox">允许游戏重新着色</label><button id="ic-clear" data-icon="cleanup" disabled>清空</button></div>
                 <div class="ls-actions">
                   <button id="ic-undo" data-icon="undo">撤销</button><button id="ic-redo" data-icon="redo">重做</button>
@@ -680,7 +681,7 @@
           <span class="phase-badge safe">只读分析</span>
         </div>
           <article class="panel"><p id="analytics-source"></p>
-          <div class="job-links"><button id="analytics-read" data-icon="read">读取存档概览</button><button data-jump="deadlock">死锁排查</button><button data-jump="accounting">运营排行 · TSV</button><button data-jump="history">对比两份导出</button><button data-jump="demand">调整出行需求</button><button data-jump="exports">核对时刻表 JSON</button></div></article>
+          <div class="job-links"><button id="analytics-read" data-icon="read">读取存档概览</button><button data-jump="deadlock">死锁排查</button><button data-jump="accounting">运营排行 · TSV</button><button data-jump="history">对比两份导出</button><button data-jump="demand">乘客与需求管理</button><button data-jump="exports">核对时刻表 JSON</button></div></article>
           <div class="metric-grid" id="analytics-kpi"><div class="placeholder">逐表运营明细需要游戏导出的时刻表数据。请展开“总览与体检 › 需要时刻表数据？先在游戏内导出”，按步骤生成并选择文件，再核对存档与游戏导出。班距估算可直接在总览查看，无需导出。</div></div>
         <article class="panel" id="analytics-panel" hidden>
           <div class="panel-heading">
@@ -1438,6 +1439,7 @@
   <script src="/management.js"></script>
   <script src="/linestyle.js"></script>
   <script src="/tagtree.js"></script>
+  <script src="/pax.js"></script>
   <script src="/demand.js"></script>
   <script src="/iconpack.js"></script>
   <script src="/tutorial.js"></script>

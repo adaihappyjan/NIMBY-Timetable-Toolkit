@@ -173,7 +173,8 @@ def test_depot_rejects_unsupported_station_icons_and_unverified_station_links():
 def test_model_gates():
     meta = lambda n: [{'class':'ExportMeta','model_version':n}]
     assert backend.detect_game_version(meta(246), HEADER)['safe_to_write']
-    for modified in (HEADER[:12], HEADER[:10]+b'\x05\0'+HEADER[12:], HEADER[:16]+bytes(20)):
+    assert backend.detect_game_version(meta(246), binary.SAVE_1205+HEADER[12:])['safe_to_write']
+    for modified in (HEADER[:12], HEADER[:10]+b'\x06\0'+HEADER[12:], HEADER[:16]+bytes(20)):
         assert not binary.save_version_info(modified)['safe_to_write']
     for n in (230, 231, 245, 247, '246'):
         assert not backend.detect_game_version(meta(n), HEADER)['safe_to_write']

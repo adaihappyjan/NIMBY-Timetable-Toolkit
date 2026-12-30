@@ -80,6 +80,27 @@ def test_only_locally_installed_and_enabled_pack_is_available(tmp_path):
         install_generated_archive(tmp_path/'test.zip', tmp_path)
 
 
+@pytest.mark.parametrize('model', ['pax_category','line,schedule,station,pax_category'])
+def test_passenger_pack_enabled_only_and_model_change_confirmation(tmp_path, model):
+    package, meta = build_icon_pack(dict(payload(), model=model))
+    assert meta['model'] == model and meta['mod_id'] != build_icon_pack(payload())[1]['mod_id']
+    path = tmp_path / 'pax.zip'
+    path.write_bytes(package)
+    record_generated_archive(path)
+    install_generated_archive(path, tmp_path)
+    raw = metadata(meta)
+    root = tmp_path / 'mods'
+    assert style.icon_catalog(raw, [], private_root=root, model='pax_category')
+    assert not style.icon_catalog(b'', [], private_root=root, model='pax_category')
+    assert bool(style.icon_catalog(raw, [], private_root=root)) == ('line' in model)
+    current = edit_pack(tmp_path,'open',meta)
+    assert current['model'] == model
+    with pytest.raises(ValueError):
+        edit_pack(tmp_path,'save',dict(current,model='line,schedule,station'))
+    with pytest.raises(ValueError):
+        build_icon_pack(dict(payload(),model='line\n[Icons]'))
+
+
 def test_private_icons_readback_on_depot_line_schedule_and_station(tmp_path):
     meta = install(tmp_path)
     raw = depot_network() + metadata(meta)

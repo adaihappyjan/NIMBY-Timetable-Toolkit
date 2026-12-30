@@ -14,7 +14,7 @@ or export drafts first. Game data and player-defined names are never translated.
 
 ## Line icons and tags
 
-For [1.20.4 saves](COMPATIBILITY_1.20.4.md), select **Line icons and tags**.
+For 1.20.5 or [1.20.4 saves](COMPATIBILITY_1.20.4.md), select **Line icons and tags**.
 Use **Create icon pack** to import images, draw text badges or create badges from selected
 line codes and colors. Build the pack, download its ZIP or install it locally.
 Enable the mod in the game and save a new copy. Read that copy here to find your
@@ -44,10 +44,10 @@ switching saves. Custom categories stay local to the toolkit.
 
 ### Game tags
 
-Open **Line icons and tags → Game tags** on a 1.19.10 or 1.20.4 save.
+Open **Line icons and tags → Game tags** on a 1.19.10, 1.20.4 or 1.20.5 save.
 Enter one path per line, such as `Metro > North > Depot`. Only `>` separates
 levels. Slashes are literal. Choose a parent to nest the entire batch under it.
-Preview and write a copy to build a standalone library. In 1.20.4 you can also
+Preview and write a copy to build a standalone library. In 1.20.4 and 1.20.5 you can also
 check independent lines, choose Add, enter a path and pick an icon in one step.
 Review skipped items, preview and save one copy. Continue editing that copy
 and load it in the game. Filtering by a parent includes descendants.
@@ -60,10 +60,15 @@ bytes per name. It only adds tags.
 
 ## Passenger demand
 
-Open **Line workspace → Passenger demand**. Read the selected save or open
+In 1.20.4 and 1.20.5, click a category to edit its name, icon and routing profile. The 20 categories and four routing profiles apply across the network. Check which categories share each profile before changing it. Set minimum speed or the per-km fare cap to zero to disable the corresponding limit.
+
+Category weights apply to one origin curve. For example, weights of 100 and 36 with all others zero give shares of 73.53% and 26.47%. Passenger settings are included automatically in the review. Save a copy before switching curves. For custom icons, create a pack with passenger category support, enable it in game and save a copy before reloading.
+
+If the curve includes commuter data, you can adjust commuter share and return intervals by hour and weekday. Fixed intervals use minutes in the form and seconds in the save and TSV. Standalone TSV files do not include category or routing settings.
+
+Open **Operating analysis → Passengers & demand**. Read the selected save or open
 a demand TSV. Check both the curve name and ID. The population curve has key
-`0x0` in the supported layouts, even if renamed. Linked mod curves are
-read-only. A custom curve changes demand only where it is used.
+`0x0` in the supported layouts, even if renamed. Time and distance values in linked mod curves are read-only. A custom curve changes demand only where it is used.
 
 1. Choose origin demand, destination attraction or distance weights.
 2. Select weekdays and hours, or an inclusive range of distance nodes.
@@ -184,7 +189,7 @@ The diagram rotates and expands local track spacing. Nearby stations are geograp
 
 ## Station ownership and fleet naming
 
-Select a 1.20.4 save (model 246) in **Overview & health**. Open either tool under **Line management** and choose **Read selected save**.
+Select a 1.20.4 or 1.20.5 save (model 246) in **Overview & health**. Open either tool under **Line management** and choose **Read selected save**.
 
 - **Station ownership** uses an existing tag tree. Select a root such as a country. Suggestions use assigned services and their scheduled stop ranges. Automatic fill applies only to filtered stations with no owner where all recognized services agree on one leaf. Assign shared stations, idle stations and depots manually. Changes replace tags in the selected tree and preserve other trees and built-in tags.
 - **Fleet naming** lets you filter by system, line or model resource ID. Select trains and enter `EX {n}` as the short code template with a starting number of 1 and three digits for EX 001, EX 002 and so on. Empty templates keep the original field. Use `{name}` and `{code}` for original values. Resolve new duplicate names or codes by full train ID before saving.
@@ -193,7 +198,7 @@ Selections persist across pages. Review all changes and save a verified copy. To
 
 ## Service checks
 
-Open **Operating analysis → Service checks**. These read-only tools use 1.20.4 saves without a timetable export.
+Open **Operating analysis → Service checks**. These read-only tools use 1.20.4 or 1.20.5 saves without a timetable export.
 
 1. **Depot paths** checks passenger legs and access between each bay and terminal for recognized mirrored services. Look up route numbers for opposing movements and crossings within 2 km of the bays. Inspect signals inside conflict areas first. Candidate paths cannot predict real-time reservations. Save during a jam to follow trains in **Deadlock check**.
 2. **Terminal waits** flags gaps of at least 60 minutes by default between estimated passenger arrival and a scheduled depot departure. Proposed arrival deadlines include the depot travel allowance and roll over weekdays. Only matched single runs are screened. Check actual travel times, assignment offsets and delays before using the preview.

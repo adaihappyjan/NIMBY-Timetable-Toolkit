@@ -1,0 +1,17 @@
+NIMBY Timetable Toolkit v2.8.0 · 乘客与需求管理 / Passengers & demand
+
+简体中文
+• 支持 NIMBY Rails 1.20.5 存档（模型 246）。修复部分列车变体导致车队读取失败的问题。
+• 在「运营分析 → 乘客与需求管理」编辑 20 个乘客分类的名称、图标和寻路方案，按出发曲线调整权重并查看实际占比。
+• 4 套全网寻路方案支持调整票价敏感度、换乘惩罚、票价限制、最低车速和低速宽限。修改时会列出共用该方案的分类。
+• 按星期和小时调整通勤比例和返程间隔。存档与包含对应数据的 TSV 均可使用。
+• 本地图标包可选仅用于乘客分类，也可同时用于线路、车站和时刻表。需在游戏启用并另存后再分配。
+• 乘客设置支持 1.20.4 和 1.20.5。无法确认结构时停用对应编辑。请核对预览，写入新副本后在游戏中检查。
+
+English
+• Adds NIMBY Rails 1.20.5 saves (model 246) and fixes fleet loading for additional vehicle variants.
+• Open Operating analysis → Passengers & demand to edit names, icons and routing profiles for 20 passenger categories. Review relative weights and percentages per origin curve.
+• Four shared routing profiles cover price sensitivity, transfer penalties, fare limits, minimum speed and slow train allowances. Check the linked categories before editing.
+• Edit weekly commuter shares and return intervals from a save or TSV with the corresponding fields.
+• Create passenger-only or multi-purpose icon packs. Enable them in game and save a copy before assigning icons.
+• Passenger settings support 1.20.4 and 1.20.5. Unrecognized settings stay locked. Review changes and test the new copy in game.

@@ -611,7 +611,7 @@ def readiness(path, *, diagnostics=None):
         return dict(error=str(exc))
     import toolkit_tags as tags
     from toolkit_linestyle import read_routes
-    from toolkit_binary import SAVE_1204
+    from toolkit_binary import MODERN_SAVE_PREFIXES
     model = int.from_bytes(header[16:20], 'little')
     report['icons'] = report['tags'] = None
     if version.get('safe_to_write'):
@@ -622,7 +622,7 @@ def readiness(path, *, diagnostics=None):
             report['tags']['writable'] = True
         except (ValueError, RuntimeError, IndexError):
             pass
-        if header[:12] == SAVE_1204 and model == 246:
+        if header[:12] in MODERN_SAVE_PREFIXES and model == 246:
             try:
                 rows = read_routes(raw)
                 report['icons'] = dict(count=len(rows), paired=sum(r.public()['paired'] for r in rows.values()))

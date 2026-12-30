@@ -2219,7 +2219,7 @@ const taskRoutes={
   offset:['timetable','均匀发车偏移','plan-name'],exports:['dashboard','游戏时刻表 JSON 导出与核对','adv-json-box'],
   stations:['dashboard','修改站名','stationname-panel'],maker:['linestyle','制作图标包','ic-studio'],
   audit:['workspace','七天接续与车库'],corridor:['workspace','共线协调'],batch:['workspace','批量排班'],
-  demand:['workspace','客流与出行需求'],accounting:['workspace','运营排行与统计 TSV'],
+  demand:['workspace','乘客与需求管理'],accounting:['workspace','运营排行与统计 TSV'],
   departures:['workspace','车站发车'], extendLine:['workspace','延伸线路'],
   deadlock:['workspace','死锁排查'],
   stationOwners:['workspace','车站归属'], fleetNames:['workspace','车队命名'], serviceCheck:['workspace','运营核对'],

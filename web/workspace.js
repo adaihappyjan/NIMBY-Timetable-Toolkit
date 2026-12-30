@@ -23,7 +23,7 @@
     <div id="ws-status" class="ws-notice" role="status" aria-live="polite">等待读取</div>
     <div class="ws-tools"><input id="ws-search" type="search" placeholder="搜索线路、时刻表、车辆名称或 ID…" aria-label="搜索运营对象"><label><input type="checkbox" id="ws-templates">显示线路模板</label><button id="ws-select-visible" data-icon="select">勾选筛选结果</button><button id="ws-select-none" data-icon="none">清空勾选</button><span id="ws-count">已选 0 张表</span></div>
     <div id="ws-catalog" class="ws-catalog"><p>尚未读取。</p></div>
-    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','调整出行需求'],['accounting','运营排行'],['departures','车站发车'],['extendLine','延伸线路'],['deadlock','死锁排查'],['serviceCheck','运营核对'],['stationOwners','车站归属'],['fleetNames','车队命名'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
+    <div class="ws-tabs" role="tablist">${[['batch','批量配置'],['audit','接续与车库'],['corridor','共线协调'],['demand','乘客与需求管理'],['accounting','运营排行'],['departures','车站发车'],['extendLine','延伸线路'],['deadlock','死锁排查'],['serviceCheck','运营核对'],['stationOwners','车站归属'],['fleetNames','车队命名'],['diagnostic','诊断助手'],['tasks','任务与验收']].map(([id,name],i)=>`<button role="tab" aria-selected="${i===0}" data-ws-tab="${id}">${name}</button>`).join('')}</div>
     <article class="ws-panel" data-ws-panel="batch">
       <h3>批量预设 · 先预览，再写入</h3><p>只改勾选表中的指定字段。留空即保留原值；车库循环可固定为一次。</p>
       <div class="ws-fields"><label>运营日<select id="ws-days"><option value="">保持原样</option><option value="127">每天</option><option value="31">周一至周五</option><option value="15">周一至周四</option><option value="96">周六、周日</option><option value="custom">自行勾选</option></select></label>
@@ -57,22 +57,24 @@
       <div class="ws-fields"><label>时段开始<input id="ws-window-start" value="07:00"></label><label>时段结束<input id="ws-window-end" value="09:30"></label><label>A 班距秒数<input id="ws-headway-a" type="number" value="420" min="10"></label><label>B 班距秒数<input id="ws-headway-b" type="number" value="840" min="10"></label><label>B 错开秒数<input id="ws-phase-b" type="number" value="210" min="0"></label></div>
       <div class="ws-tools"><button id="ws-add-window" data-icon="add">加入时段</button><button id="ws-clear-windows" data-icon="cleanup">清空时段</button><button id="ws-corridor" data-icon="corridor" class="primary-button">计算合流序列</button><button id="ws-download-corridor" data-icon="import" disabled>导出序列 CSV</button></div><div id="ws-windows"></div><div id="ws-corridor-result"></div></article>
     <article class="ws-panel" data-ws-panel="demand" hidden>
-      <h3>调整出行需求 · 需求曲线</h3>
-      <p>全网增减可在游戏的公司选项调整全球需求系数。精调时段或距离时，可以读取所选存档并另存副本，也可以单独编辑游戏导出的 TSV。</p>
-      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">读取所选存档的曲线</button><button class="secondary-button" id="dc-load" data-icon="read">读取需求曲线 TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
+      <h3>乘客与需求管理</h3>
+      <p>读取存档后可调整乘客分类、寻路偏好和需求曲线，核对后另存副本。也可单独编辑游戏导出的曲线 TSV。</p>
+      <div class="ws-tools"><button class="secondary-button" id="dc-save" data-icon="read">读取乘客与需求</button><button class="secondary-button" id="dc-load" data-icon="read">读取需求曲线 TSV</button><input id="dc-file" type="file" accept=".tsv" hidden><span id="dc-name"></span></div>
       <div id="dc-source" class="ws-fields" hidden><label>存档需求曲线<select id="dc-curve"></select></label></div>
       <div id="dc-controls" hidden>
+        <div id="dc-pax" hidden></div>
+        <h3>需求曲线</h3>
         <div id="dc-examples" class="ws-tools"><button id="dc-morning" data-icon="up">试算工作日 07–09 时增加 20%</button><button id="dc-midday" data-icon="down">试算工作日 10–16 时减少 20%</button><small>仅预览出发需求权重，最高 100%，不直接设置客流人数。</small></div>
         <div class="ws-fields">
           <label>调整对象<select id="dc-field"><option value="origin">出发需求</option><option value="destination">目的地吸引力</option><option value="distance">距离权重</option></select></label>
           <label id="dc-days">星期<select id="dc-day"><option value="all">每天</option><option value="work">周一至周五</option><option value="weekend">周末</option></select></label>
           <label><span id="dc-from-label"></span><select id="dc-from"></select></label>
           <label><span id="dc-to-label"></span><select id="dc-to"></select></label>
-          <label>计算方式<select id="dc-mode"><option value="scale">乘以倍率</option><option value="set">设为百分比</option></select></label>
+          <label>计算方式<select id="dc-mode"><option value="scale">乘以倍率</option><option value="set">设为固定值</option></select></label>
           <label><span id="dc-label"></span><input id="dc-value" type="number" min="0" max="10" step="any" value="1.2"></label>
         </div>
-        <p>时段不含结束时间。权重限制在 0–100%。调整目的地或距离会改变出行分布，实际乘车人次还受票价、路径和运力影响。</p>
-        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">加入本次调整</button><button id="dc-undo" data-icon="undo">撤销一步</button><button id="dc-reset" data-icon="restore">还原导入值</button><button id="dc-export" data-icon="export" class="primary-button">导出已应用的曲线 TSV</button></div>
+        <p>时段不含结束时间。通勤比例决定有多少乘客返程，返程间隔按分钟设置。实际乘车人次还受票价、路径和运力影响。</p>
+        <div class="ws-tools"><button id="dc-apply" data-icon="add" class="secondary-button">加入本次调整</button><button id="dc-undo" data-icon="undo">撤销一步</button><button id="dc-reset" data-icon="restore">还原曲线</button><button id="dc-export" data-icon="export" class="primary-button">导出已应用的曲线 TSV</button></div>
         <p id="dc-state" role="status"></p><div id="dc-chart"></div>
         <details><summary>逐项对照</summary><div class="ws-scroll" id="dc-table"></div></details>
         <p id="dc-guide"></p>

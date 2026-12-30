@@ -18,7 +18,7 @@
   const draftCall=(id,content)=>api('/api/icons/draft',{method:'POST',body:JSON.stringify({ref:id,content})});
   function snapshot(){
     // Canvases are replaced, never mutated. Undo shares unchanged pixel data.
-    return {name:el('name').value,author:el('author').value,recolor:el('recolor').checked,
+    return {name:el('name').value,author:el('author').value,model:el('model').value,recolor:el('recolor').checked,
       icons:items.map(item=>({...item,badge:item.badge&&{...item.badge}}))};
   }
   function resetHistory(){
@@ -29,6 +29,7 @@
     editing=replacing=null;
     items.splice(0,items.length,...data.icons.map(item=>({...item})));
     el('name').value=data.name;el('author').value=data.author;el('recolor').checked=data.recolor;
+    el('model').value=data.model || current?.model || 'line,schedule,station';
   }
   function remember(){
     if(!restoring&&last){
@@ -353,7 +354,7 @@
   el('cancel').onclick = () => {editing=null; render(false);};
   el('text').onclick = () => mode(false);
   for (const id of ['label','shape','bg','fg']) el(id).oninput = draw;
-  for (const id of ['name','author','recolor']) el(id).oninput = () => invalidate();
+  for (const id of ['name','author','recolor','model']) el(id).oninput = () => invalidate();
   el('add').onclick = () => {
     const text = el('label').value.trim();
     if (!text) return status("Enter badge text.",true);
@@ -401,14 +402,14 @@
       const bytes = item.canvas.getContext('2d').getImageData(0,0,64,64).data;
       return {name:item.name.trim(), badge:item.badge, rgba:btoa(String.fromCharCode(...bytes))};
     });
-    return {name,author:el('author').value.trim(),recolor:el('recolor').checked,icons,
+    return {name,author:el('author').value.trim(),model:el('model').value,recolor:el('recolor').checked,icons,
       mod_id:current?.mod_id,revision:current?.revision};
   }
   function workshop(pack) {
     el('title').value = pack.name;
     el('description').value = [
       pack.name + ' · NIMBY Rails 1.20+',
-      "Line, schedule and station icons" + ' × ' + pack.count,
+      (pack.model === 'pax_category' ? "Passenger category icons" : pack.model?.includes('pax_category') ? "Line, schedule, station and passenger category icons" : "Line, schedule and station icons") + ' × ' + pack.count,
       pack.recolor ? "Supports in-game recoloring" : "Original icon colors",
       "Author" + ' · ' + pack.author
     ].join('\n');
@@ -502,6 +503,7 @@
     el('name').value = pack?.name || '';
     el('author').value = pack?.author || '';
     el('recolor').checked = !!pack?.recolor;
+    el('model').value = pack?.model || 'line,schedule,station';
     el('local').value = pack?.mod_id || '';
     if (pack) workshop(pack);
     else el('workshop').open = false;
@@ -561,10 +563,12 @@
     if (!current) return;
     const payload = draft();
     const removed = current.icons.filter(icon => !payload.icons.some(i=>i.name===icon.name));
-    const warning = removed.length ? '\n' + "These files were removed or renamed. Older saves may no longer find their icons." +
+    const narrower = current.model.split(',').some(k=>!payload.model.split(',').includes(k));
+    const warning = narrower ? '\n' + "Removing an icon use may break icon references in existing saves." : '';
+    const missing = removed.length ? '\n' + "These files were removed or renamed. Older saves may no longer find their icons." +
       '\n' + removed.map(i=>i.name).join(', ') : '';
-    if (!confirm("Save to the original pack and back up the current version?" + '\n' + current.name + warning)) return;
-    payload.confirm_remove = !!removed.length;
+    if (!confirm("Save to the original pack and back up the current version?" + '\n' + current.name + warning + missing)) return;
+    payload.confirm_remove = narrower || !!removed.length;
     const result=await local('save',payload);
     await rememberOrder(result);
     await saved(result,"Local pack saved. Reload the mod in the game.");

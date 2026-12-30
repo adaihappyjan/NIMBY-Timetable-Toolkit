@@ -78,7 +78,13 @@ def _png(encoded, badge=None):
             + extra + _chunk(b'IDAT', zlib.compress(scan, 9)) + _chunk(b'IEND', b''))
 
 
+MODELS = ('line,schedule,station', 'line,schedule,station,pax_category', 'pax_category')
+
+
 def _pack_files(payload, originals):
+    model = payload.get('model', MODELS[0])
+    if model not in MODELS:
+        raise ValueError('请选择有效的图标用途。')
     name = _name(payload.get('name'))
     author = _name(payload.get('author') or 'Local')
     items = payload.get('icons')
@@ -105,7 +111,7 @@ def _pack_files(payload, originals):
 
     mod = (f'[ModMeta]\nschema=1\nname={name}\nauthor={author}\n'
            f'desc=Local icon pack\nversion=1.0.0\n\n'
-           f'[Icons]\nname={name}\nmodel=line,schedule,station\n'
+           f'[Icons]\nname={name}\nmodel={model}\n'
            f'recolor={str(recolor).lower()}\nfolder=icons\n')
     return {'mod.txt':mod.encode('utf-8'), **files}, name, author, recolor
 
@@ -114,20 +120,23 @@ def build_icon_pack(payload):
     files, name, author, recolor = _pack_files(payload, {})
     # Keep the resource identifier private. User-facing names never include it.
     digest = hashlib.sha256(f'{name}\0{author}\0{recolor}'.encode())
+    if payload.get('model', MODELS[0]) != MODELS[0]:
+        digest.update(b'\0' + payload['model'].encode())
     for path, content in sorted(files.items()):
         if path == 'mod.txt':
             continue
         digest.update(b'\0' + path.encode() + b'\0' + hashlib.sha256(content).digest())
     folder = 'tkt_icons_' + digest.hexdigest()[:12]
-    return _archive(folder, files, name)
+    return _archive(folder, files, name, payload.get('model', MODELS[0]))
 
 
-def _archive(folder, files, name):
+def _archive(folder, files, name, model):
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as out:
         for path, content in files.items():
             out.writestr(f'{folder}/{path}', content)
-    return archive.getvalue(), dict(mod_id=folder, name=name, group=name, count=len(files)-1)
+    return archive.getvalue(), dict(mod_id=folder, name=name, group=name, count=len(files)-1,
+                                    model=model)
 
 
 def _location(save_dir, ident):
@@ -164,7 +173,7 @@ def _read(folder, ident):
             or meta.get('schema') != '1' or meta.get('version') != '1.0.0'
             or meta.get('desc') not in ('Local icon pack', 'Local icon pack '+suffix)
             or group.get('name') not in (name, name+' - '+suffix)
-            or group.get('folder') != 'icons' or group.get('model') != 'line,schedule,station'
+            or group.get('folder') != 'icons' or group.get('model') not in MODELS
             or group.get('recolor') not in ('true','false')):
         raise ValueError(error)
     images = sorted(directory.iterdir(), key=lambda p:p.name.casefold())
@@ -179,7 +188,7 @@ def _read(folder, ident):
             raise ValueError(error)
         files['icons/'+file.name] = data
     summary = dict(mod_id=ident, name=name, author=author, count=len(images),
-                   recolor=group['recolor']=='true', legacy=group['name']!=name)
+                   model=group['model'], recolor=group['recolor']=='true', legacy=group['name']!=name)
     return files, summary
 
 
@@ -322,10 +331,12 @@ def edit_pack(save_dir, action, payload):
                 # Keep the exact legacy files in the backup, but restore a clean display name.
                 after = _pack_files(_view(after, old, backups), after)[0]
         elif action in ('save','export'):
+            payload = {'model':summary['model'], **payload}
             after, name, _, _ = _pack_files(payload, {k:v for k,v in files.items() if k != 'mod.txt'})
             if action == 'export':
-                return _archive(ident, after, name)
-            if files.keys() - after.keys() and payload.get('confirm_remove') is not True:
+                return _archive(ident, after, name, payload['model'])
+            removed_models = set(summary['model'].split(',')) - set(payload['model'].split(','))
+            if (removed_models or files.keys() - after.keys()) and payload.get('confirm_remove') is not True:
                 raise ValueError('删除或改名会影响旧存档中的图标引用，请先确认。')
         else:
             raise ValueError('图标包操作无效。')

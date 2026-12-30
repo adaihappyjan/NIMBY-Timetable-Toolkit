@@ -267,7 +267,7 @@
   function read() {
     if (!source.value || state.taskActive) return toast("Select a save and wait for the current task to finish.", true);
     if(tagLibraryOnly()){
-      status("You can manage the game tag library on this version. To assign icons or tags, save a copy in 1.20.4 and read it again.");
+      status("This version supports the in-game tag library. To change icons or assign tags, save a copy in 1.20.4 / 1.20.5 and reopen it.");
       $('#tt-panel').hidden?$('#tt-open').click():$('#tt-read').click();
       return;
     }
@@ -390,7 +390,7 @@
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
-    field('version').textContent='1.20.4';
+    field('version').textContent=result.save_release;
     field('new-tag').value='';
     showSkipped([]);
     inactivePacks(data.inactive_packs || []);

@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 
 import toolkit_binary as core
+import toolkit_pax as pax
 from toolkit_linestyle import Reader, check, uv
 
 # Km, last km (inclusive), step. Each segment also stores the number of nodes.
@@ -44,11 +45,11 @@ def _curve(r, modern):
         check(count == (end-start)//step+1)
         weights('distance', count)
     if modern:
-        # Keep both additional weekly arrays byte-for-byte, including sub-hour precision.
-        extra = struct.unpack_from('<336f', r.buf, r.pos)
-        check(all(math.isfinite(x) and x >= 0 for x in extra[:168]))
-        check(all(0 <= x <= 1 for x in extra[168:]))
-        r.pos += 4*336
+        seconds = struct.unpack_from('<168f', r.buf, r.pos)
+        check(all(math.isfinite(x) and x >= 0 for x in seconds))
+        offsets['return_s'] = list(range(r.pos, r.pos+168*4, 4))
+        r.pos += 168*4
+        weights('commuter_p', 168)
     return dict(id=hex(key), name=name, linked=bool(linked), offsets=offsets)
 
 
@@ -85,8 +86,12 @@ def locate(raw, modern):
     return tables[0]
 
 
+def _scale(field):
+    return 1 if field == 'return_s' else 100
+
+
 def public(raw, curve):
-    data = {field: [format(struct.unpack_from('<f',raw,pos)[0]*100, '.9g') for pos in offsets]
+    data = {field: [format(struct.unpack_from('<f',raw,pos)[0]*_scale(field), '.9g') for pos in offsets]
             for field, offsets in curve['offsets'].items()}
     return dict(id=curve['id'], name=curve['name'], linked=curve['linked'], data=data)
 
@@ -96,30 +101,50 @@ def dispatch(path: Path, request: dict):
     from toolkit_workspace import read_save
     mark, header, raw, offset = read_save(path)
     core.require_verified_save(header)
-    modern = header[:12] == core.SAVE_1204
+    modern = header[:12] in core.MODERN_SAVE_PREFIXES
     check(int.from_bytes(header[16:20], 'little') == (246 if modern else 230), INVALID)
     curves = locate(raw, modern)
-    if 'changes' not in request and not request.get('apply'):
-        return dict(save=str(path), fingerprint=mark, curves=[public(raw, row) for row in curves])
+    if 'changes' not in request and 'pax_changes' not in request and not request.get('apply'):
+        result = dict(save=str(path), fingerprint=mark, curves=[public(raw, row) for row in curves],
+                      save_release=core.save_version_info(header)['save_release'])
+        if modern:
+            try:
+                _, _, snapshot = pax.locate(raw, curves)
+            except ValueError:
+                result['pax_warning'] = pax.INVALID
+            else:
+                result['pax'] = dict(**snapshot, icons=list(pax.catalog(raw, path).values()))
+        return result
     check(request.get('fingerprint') == mark, '存档已变化，请重新读取后再写入')
     target = next((c for c in curves if c['id'] == request.get('curve')), None)
-    changes = request.get('changes')
-    check(target and not target['linked'] and isinstance(changes,list) and 0 < len(changes) <= 421, BAD)
+    changes = request.get('changes', [])
+    settings = request.get('pax_changes', [])
+    check(target and isinstance(changes, list) and isinstance(settings, list)
+          and (changes or settings) and (not changes or not target['linked'])
+          and len(changes) <= (757 if modern else 421), BAD)
     edits, report = {}, []
     for entry in changes:
         check(isinstance(entry,list) and len(entry) == 3, BAD)
         field, index, value = entry
         check(isinstance(field,str) and field in target['offsets'] and type(index) is int
               and 0 <= index < len(target['offsets'][field])
-              and type(value) in (int,float) and 0 <= value <= 100, BAD)
+              and type(value) in (int,float) and 0 <= value <= (86400 if field == 'return_s' else 100), BAD)
         position = target['offsets'][field][index]
-        encoded = struct.pack('<f', value/100)
+        scale = _scale(field)
+        encoded = struct.pack('<f', value/scale)
         check(position not in edits and encoded != raw[position:position+4], BAD)
         edits[position] = encoded
-        report.append(dict(field=field, index=index, before=struct.unpack_from('<f',raw,position)[0]*100,
-                           after=struct.unpack('<f',encoded)[0]*100))
-    digest = hashlib.sha256(json.dumps([mark,target['id'],changes]).encode()).hexdigest()
-    result = dict(source_fingerprint=mark, curve=target['id'], name=target['name'], changes=report)
+        report.append(dict(field=field, index=index, before=struct.unpack_from('<f',raw,position)[0]*scale,
+                           after=struct.unpack('<f',encoded)[0]*scale))
+    pax_report, resources = [], {}
+    if settings:
+        check(modern, pax.INVALID)
+        start, end, snapshot = pax.locate(raw, curves)
+        revised, pax_report, resources = pax.revise(snapshot, target, settings, pax.catalog(raw, path))
+        block = pax.encode(revised)
+    digest = hashlib.sha256(json.dumps([mark,target['id'],changes,settings,resources]).encode()).hexdigest()
+    result = dict(source_fingerprint=mark, curve=target['id'], name=target['name'], changes=report,
+                  pax_changes=pax_report)
     if not request.get('apply'):
         return dict(**result, preview=True, preview_hash=digest)
     check(request.get('preview_hash') == digest, '方案已经改变或没有预览，请先重新预览')
@@ -132,5 +157,12 @@ def dispatch(path: Path, request: dict):
         check(result_bytes[pos:pos+4] == value, BAD)
         patched[pos:pos+4] = raw[pos:pos+4]
     check(patched == raw, BAD)
+    if settings:
+        patched = result_bytes[:start] + block + result_bytes[end:]
+        shifted = locate(patched, modern)
+        check(pax.locate(patched, shifted) == (start, start+len(block), revised), pax.INVALID)
+        check([public(patched, row) for row in shifted] ==
+              [public(result_bytes, row) for row in curves], INVALID)
+        result_bytes = patched
     return write_output(path, Path(request['output']), header, raw, result_bytes,
                         dict(**result, action='demand', game_loaded=False, operation_verified=False), offset, 3)

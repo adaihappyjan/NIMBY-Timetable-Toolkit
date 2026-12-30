@@ -417,7 +417,7 @@ def schedule_record_boundaries(
 
 
 def validate_save_export(raw: bytes, objects: list[dict], header: bytes | None = None) -> dict:
-    if header is not None and (header[:12] == core.SAVE_1204 or
+    if header is not None and (header[:12] in core.MODERN_SAVE_PREFIXES or
                                any(o.get('class') == 'ExportMeta' and o.get('model_version') == 246 for o in objects)):
         if not detect_game_version(objects, header)['safe_to_write']:
             raise RuntimeError('存档和导出版本不匹配，请重新导出。')
@@ -529,7 +529,7 @@ def detect_game_version(objects: list[dict], header: bytes | None = None) -> dic
         result.update(save_release=save_info['save_release'], save_format=save_info)
         result['safe_to_write'] = result['safe_to_write'] and save_info['safe_to_write']
         if save_info['safe_to_write'] and version is not None and (
-            (version == 246) != (save_info['save_release'] == '1.20.4')
+            (version == 246) != (header[:12] in core.MODERN_SAVE_PREFIXES)
         ):
             result.update(safe_to_write=False, status='unknown', note='存档和导出版本不匹配，请重新导出。')
         elif not save_info['safe_to_write']:

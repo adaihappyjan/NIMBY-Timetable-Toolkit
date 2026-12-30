@@ -267,7 +267,7 @@
   function read() {
     if (!source.value || state.taskActive) return toast('请选择存档，并等待当前任务完成。', true);
     if(tagLibraryOnly()){
-      status('此版本可管理游戏标签库。要换图标或分配标签，请在 1.20.4 中另存并重新读取。');
+      status('此版本可管理游戏标签库。要换图标或分配标签，请在 1.20.4 / 1.20.5 中另存并重新读取。');
       $('#tt-panel').hidden?$('#tt-open').click():$('#tt-read').click();
       return;
     }
@@ -390,7 +390,7 @@
     catch (error) { return status(error.message,true); }
     if (context.revision !== revision) return;
     data = result;
-    field('version').textContent='1.20.4';
+    field('version').textContent=result.save_release;
     field('new-tag').value='';
     showSkipped([]);
     inactivePacks(data.inactive_packs || []);

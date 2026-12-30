@@ -2223,7 +2223,7 @@ const taskRoutes={
   offset:['timetable',"Even departure offsets",'plan-name'],exports:['dashboard',"Game timetable JSON export and verification",'adv-json-box'],
   stations:['dashboard',"Rename stations",'stationname-panel'],maker:['linestyle',"Create icon pack",'ic-studio'],
   audit:['workspace',"Weekly connections and depots"],corridor:['workspace',"Shared-track coordination"],batch:['workspace',"Batch scheduling"],
-  demand:['workspace',"Passengers and demand"],accounting:['workspace',"Operations rankings and statistics TSV"],
+  demand:['workspace',"Passengers & demand"],accounting:['workspace',"Operations rankings and statistics TSV"],
   departures:['workspace',"Station departures"], extendLine:['workspace',"Extend line"],
   deadlock:['workspace',"Deadlock check"],
   stationOwners:['workspace',"Station ownership"], fleetNames:['workspace',"Fleet naming"], serviceCheck:['workspace',"Service checks"],

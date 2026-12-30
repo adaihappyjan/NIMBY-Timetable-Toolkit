@@ -2,6 +2,11 @@
 
 [简体中文说明](README.zh-CN.md) · [English README](README.md) · [下载 / Releases](https://github.com/adaihappyjan/NIMBY-Timetable-Toolkit/releases)
 
+## [v2.8.0](docs/RELEASE_2.8.0.txt)
+
+- 支持 1.20.5 存档，新增 20 个乘客分类、4 套寻路方案、通勤比例和返程间隔编辑。图标包也能用于乘客分类。修复部分列车漏读。
+- The toolkit supports 1.20.5 saves and adds editing for 20 passenger categories, four routing profiles, commuter shares and return intervals. Icon packs can now include passenger categories. Fixed missing vehicle variants in the fleet reader.
+
 ## [v2.7.1](docs/RELEASE_2.7.1.txt)
 
 - 修复车站落在孤立支线旁时，相邻两个区间同时寻路失败的问题。预览可以对照新旧吸附点，改用正线需要单独确认。

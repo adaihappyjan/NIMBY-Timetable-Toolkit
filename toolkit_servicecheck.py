@@ -136,8 +136,8 @@ def wait_report(raw, threshold, allowance):
 
 def snapshot(path):
     mark, header, raw, _ = read_save(path)
-    ls.check(binary.require_verified_save(header)['save_release']=='1.20.4',
-             '运营核对目前支持 1.20.4 存档。')
+    ls.check(header[:12] in binary.MODERN_SAVE_PREFIXES and binary.require_verified_save(header)['safe_to_write'],
+             '运营核对目前支持 1.20.4 / 1.20.5 存档。')
     return mark, raw
 
 

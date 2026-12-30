@@ -1,4 +1,4 @@
-"""Read and patch Line, Schedule and linked depot Station icons in 1.20.4."""
+"""Read and patch Line, Schedule and linked depot Station icons in 1.20.4 / 1.20.5."""
 from __future__ import annotations
 
 import base64
@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from toolkit_binary import SAVE_1204, uvarint as uv
+from toolkit_binary import MODERN_SAVE_PREFIXES, uvarint as uv, save_version_info
 from toolkit_savereader import ROUTE_FLAGS, _try_uv, _read_name
 from toolkit_timetable_writer import _apply_spans
 
@@ -476,8 +476,8 @@ def _enabled_toolkit_packs(raw):
     return enabled
 
 
-def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_packs=None, unsupported=None):
-    """Only offer declared line icons in enabled local and Workshop packs."""
+def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_packs=None, unsupported=None, model="line"):
+    """Only offer icons declared for the requested model in enabled local and Workshop packs."""
     from toolkit_autoroute import steam_roots
     from toolkit_modcatalog import mod_sections
     from toolkit_iconpack import PACK_ID
@@ -505,7 +505,7 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                 sections = mod_sections(file.read_text('utf-8-sig'))
                 meta = next(s for s in sections if s['section'] == 'ModMeta')
                 name = str(meta['name'])
-                if not any(g['section']=='Icons' and 'line' in str(g.get('model','')).replace(' ','').split(',') for g in sections):
+                if not any(g['section']=='Icons' and model in str(g.get('model','')).replace(' ','').split(',') for g in sections):
                     continue
                 pack = raw.find(marker + string(name))
                 managed = (source == 2 and PACK_ID.fullmatch(mod) and
@@ -524,7 +524,7 @@ def icon_catalog(raw, roots=None, *, private_root=None, inactive=None, enabled_p
                     private_groups = _private_groups(raw, pack) if source == 2 else None
                 before = len(icons)
                 for group in sections:
-                    if group['section'] != 'Icons' or 'line' not in str(group.get('model', '')).replace(' ', '').split(','):
+                    if group['section'] != 'Icons' or model not in str(group.get('model', '')).replace(' ', '').split(','):
                         continue
                     folder = str(group.get('folder', '')).replace('\\', '/')
                     group_name = str(group.get('name', ''))
@@ -706,8 +706,8 @@ def dispatch(path: Path, request: dict):
     from toolkit_backend import write_output
     from toolkit_workspace import read_save, fingerprint
     mark, header, raw, offset = read_save(path)
-    check(header[:12] == SAVE_1204 and int.from_bytes(header[16:20], 'little') == 246,
-          '请用 NIMBY Rails 1.20.4 另存一份，再读取线路图标与标签。')
+    check(header[:12] in MODERN_SAVE_PREFIXES and int.from_bytes(header[16:20], 'little') == 246,
+          '请用 NIMBY Rails 1.20.4 / 1.20.5 另存一份，再读取线路图标与标签。')
     rows = read_routes(raw)
     tags = verified_tags(raw)
     inactive, unsupported = [], []
@@ -730,7 +730,7 @@ def dispatch(path: Path, request: dict):
                 if candidate.is_file() and candidate.resolve().is_relative_to(root.resolve()):
                     backups[key] = str(candidate)
                     break
-        return dict(missing=missing, backup_files=backups, unsupported=unsupported, save=str(path), fingerprint=mark, lines=[row.public() for row in rows.values()],
+        return dict(save_release=save_version_info(header)["save_release"], missing=missing, backup_files=backups, unsupported=unsupported, save=str(path), fingerprint=mark, lines=[row.public() for row in rows.values()],
                     tags=list(tags.values()), icons=list(icons.values()), inactive_packs=inactive,
                     enabled_icon_packs=sorted(enabled))
     check(request.get('fingerprint') == mark, '存档已变化，请重新读取后再写入')
